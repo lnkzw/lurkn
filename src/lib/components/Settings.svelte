@@ -1392,7 +1392,10 @@
 
   /* The settings window on macOS: room for the traffic lights over the header. */
   header.mac {
-    padding-left: 78px;
+    /* Matches framed() in commands/window.rs; keep native and web chrome level. */
+    height: 58px;
+    flex: 0 0 auto;
+    padding: 0 1.25rem 0 88px;
   }
 
   .cog {

@@ -96,8 +96,8 @@ fn open_settings(app: &AppHandle, section: Option<String>) -> Result<(), String>
         .title("Lurkn settings")
         .inner_size(780.0, 720.0)
         .min_inner_size(520.0, 420.0);
-    // The settings header is a little over 50px tall.
-    framed(builder, 20.0).build().map(|_| ()).map_err(|error| {
+    // Matches header.mac in Settings.svelte.
+    framed(builder, 58.0).build().map(|_| ()).map_err(|error| {
         tracing::error!(%error, "could not open the settings window");
         "Could not open the settings window.".to_owned()
     })
@@ -108,21 +108,26 @@ fn open_settings(app: &AppHandle, section: Option<String>) -> Result<(), String>
 /// Undecorated, because the window's own header is its title bar — it drags
 /// the window and its ✕ closes it — and a system bar above it would be a
 /// second one. On macOS the traffic lights stay, over the left of that header
-/// (which leaves them room), as in the main window; `lights_y` sets them
-/// level with it.
+/// (which leaves them room), as in the main window.
+///
+/// Wry sets the native title-bar container's height to the button height (14pt)
+/// plus the supplied y value, and AppKit centres the buttons in that container.
+/// It is not a top inset: subtract the button height from the whole header,
+/// rather than halving the remaining space. The main window uses the same
+/// calculation in tauri.macos.conf.json: 36 - 14 = 22.
 fn framed<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
-    lights_y: f64,
+    header_height: f64,
 ) -> WebviewWindowBuilder<'a, R, M> {
     #[cfg(target_os = "macos")]
     let builder = builder
         .decorations(true)
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(14.0, lights_y));
+        .traffic_light_position(tauri::LogicalPosition::new(14.0, header_height - 14.0));
     #[cfg(not(target_os = "macos"))]
     let builder = {
-        let _ = lights_y;
+        let _ = header_height;
         builder.decorations(false)
     };
 
@@ -167,7 +172,7 @@ pub async fn activity_window(app: AppHandle, open: bool) -> Result<(), String> {
             .inner_size(340.0, 640.0)
             .min_inner_size(240.0, 240.0),
             // The feed's header is one rail row, 36px.
-            11.0,
+            36.0,
         )
         .build()
         .map(|_| ())

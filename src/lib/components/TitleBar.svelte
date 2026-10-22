@@ -109,7 +109,7 @@
 
   /* Room for the traffic lights, which macOS draws over this end of the bar. */
   .titlebar.mac {
-    padding-left: 78px;
+    padding-left: 88px;
   }
 
   .brand {

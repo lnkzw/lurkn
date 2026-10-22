@@ -191,7 +191,7 @@
 
   /* On macOS the traffic lights sit over the left of the header. */
   header.mac {
-    padding-left: 78px;
+    padding-left: 88px;
   }
 
   .channel {
