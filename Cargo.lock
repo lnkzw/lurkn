@@ -2700,7 +2700,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lurkn"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "dirs",
@@ -2739,7 +2739,7 @@ dependencies = [
 
 [[package]]
 name = "lurkn-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs",
  "keyring",
@@ -2758,7 +2758,7 @@ dependencies = [
 
 [[package]]
 name = "lurkn-browser"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lurkn-core",
  "plist",
@@ -2772,7 +2772,7 @@ dependencies = [
 
 [[package]]
 name = "lurkn-chat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -2791,7 +2791,7 @@ dependencies = [
 
 [[package]]
 name = "lurkn-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "serde",
@@ -2805,7 +2805,7 @@ dependencies = [
 
 [[package]]
 name = "lurkn-emotes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "lurkn-core",
@@ -2822,7 +2822,7 @@ dependencies = [
 
 [[package]]
 name = "lurkn-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs",
  "lurkn-core",
@@ -2837,7 +2837,7 @@ dependencies = [
 
 [[package]]
 name = "lurkn-twitch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "lurkn-auth",
@@ -2856,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "lurkn-watch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.3.4",
  "lurkn-core",

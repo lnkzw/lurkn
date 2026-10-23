@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/) — while Lurkn is at
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-10-22
+
 ### Fixed
 
 - Align the macOS window buttons with the title bar in the main, settings and
