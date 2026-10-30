@@ -25,4 +25,8 @@ describe('unseen', () => {
   it('keeps an empty batch empty', () => {
     expect(unseen([line('a')], [])).toEqual([]);
   });
+
+  it('drops duplicate ids within a single batch too', () => {
+    expect(unseen([], [line('a'), line('a'), line('b')]).map((m) => m.id)).toEqual(['a', 'b']);
+  });
 });

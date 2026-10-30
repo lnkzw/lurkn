@@ -36,7 +36,7 @@ const DISCONNECTED: ChatStatus = {
  * Chat read-model. Rust parses messages into tokens; this only appends and trims.
  * See docs/architecture.md §8.1.
  */
-class ChatStore {
+export class ChatStore {
   messages = $state<ChatMessage[]>([]);
   status = $state<ChatStatus>(DISCONNECTED);
   sending = $state(false);
@@ -92,18 +92,21 @@ class ChatStore {
   jumpRequest = $state(0);
 
   async start(): Promise<void> {
+    let receivedStatus = false;
     this.#unlisten.push(
       await events.chatBatch.listen((event) => {
-        this.#append(event.payload.messages);
+        // A final queued batch can cross a channel switch on the IPC bridge.
+        this.#append(event.payload.messages.filter((m) => this.#isCurrent(m.channelId)));
       }),
     );
     this.#unlisten.push(
       await events.chatHistory.listen((event) => {
-        this.#prepend(event.payload.messages);
+        if (this.#isCurrent(event.payload.channelId)) this.#prepend(event.payload.messages);
       }),
     );
     this.#unlisten.push(
       await events.chatStateChanged.listen((event) => {
+        receivedStatus = true;
         this.status = event.payload;
       }),
     );
@@ -112,7 +115,8 @@ class ChatStore {
     );
 
     const status = await commands.chatStatus();
-    if (status.status === 'ok') {
+    // Events are newer than the startup snapshot, even if its reply arrives last.
+    if (status.status === 'ok' && !receivedStatus) {
       this.status = status.data;
     }
   }
@@ -163,6 +167,11 @@ class ChatStore {
     return this.#requested;
   }
 
+  #isCurrent(channelId: string): boolean {
+    return this.status.channelId === channelId &&
+      (this.#requested === null || this.status.channelLogin === this.#requested);
+  }
+
   #append(incoming: ChatMessage[]): void {
     const fresh = unseen(this.messages, incoming);
     if (fresh.length === 0) return;
@@ -192,7 +201,8 @@ class ChatStore {
     if (fresh.length === 0) return;
 
     this.messages = fresh.concat(this.messages);
-    this.history = fresh.length;
+    this.history += fresh.length;
+    this.#trim(this.#holding ? MAX_HELD : MAX_RENDERED);
   }
 
   /**
@@ -244,7 +254,7 @@ class ChatStore {
     this.#arrival = null;
 
     const result = await commands.selectChannel(login);
-    if (result.status === 'error') {
+    if (result.status === 'error' && this.#requested === login) {
       this.sendError = result.error;
       // Let a later attempt retry rather than pinning a channel that failed.
       this.#requested = null;
@@ -319,7 +329,11 @@ export function unseen(existing: ChatMessage[], incoming: ChatMessage[]): ChatMe
   // A throwaway lookup inside one call; nothing reactive reads it.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const seen = new Set(existing.map((m) => m.id));
-  return incoming.filter((m) => !seen.has(m.id));
+  return incoming.filter((m) => {
+    if (seen.has(m.id)) return false;
+    seen.add(m.id);
+    return true;
+  });
 }
 
 /** Twitch's own limit; the composer shows a counter as it approaches. */
