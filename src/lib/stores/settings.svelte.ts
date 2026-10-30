@@ -31,6 +31,7 @@ export type CommandRule = Full<CustomCommand>;
  */
 export type ResolvedSettings = {
   theme: NonNullable<Settings['theme']>;
+  language: NonNullable<Settings['language']>;
   customTheme: string;
   chat: NonNullable<Settings['chat']>;
   notifications: NonNullable<Settings['notifications']>;
@@ -63,6 +64,7 @@ export type ResolvedSettings = {
 /** Mirrors the Rust defaults so the UI renders before the first round trip. */
 const DEFAULTS: ResolvedSettings = {
   theme: 'system',
+  language: 'en',
   customTheme: '',
   chat: {
     fontSize: 13,
@@ -174,6 +176,7 @@ function full<T extends object>(blank: () => Full<T>, items: T[] | undefined): F
 export function normalise(settings: Settings): ResolvedSettings {
   return {
     theme: settings.theme ?? DEFAULTS.theme,
+    language: settings.language ?? DEFAULTS.language,
     customTheme: settings.customTheme ?? DEFAULTS.customTheme,
     chat: { ...DEFAULTS.chat, ...settings.chat },
     notifications: { ...DEFAULTS.notifications, ...settings.notifications },
@@ -210,7 +213,7 @@ function unwrap<T>(result: IpcResult<T, unknown>, fallback: T): T {
   return result.status === 'ok' ? result.data : fallback;
 }
 
-class SettingsStore {
+export class SettingsStore {
   current = $state<ResolvedSettings>(DEFAULTS);
   saveError = $state<string | null>(null);
   open = $state(false);
@@ -230,20 +233,27 @@ class SettingsStore {
   #unlistenTheme: (() => void) | null = null;
   #media: MediaQueryList | null = null;
   #themeVars: string[] = [];
+  #revision = 0;
   #onSystemChange = () => this.applyTheme();
 
   async start(): Promise<void> {
+    const revision = this.#revision;
+    let receivedTheme = false;
     this.#unlisten = await events.settingsChanged.listen((event) => {
+      this.#revision += 1;
       this.current = normalise(event.payload);
       this.applyTheme();
     });
     this.#unlistenTheme = await events.themeChanged.listen((event) => {
+      receivedTheme = true;
       this.themeFile = event.payload;
       this.applyTheme();
     });
 
-    this.current = normalise(unwrap(await commands.settingsGet(), DEFAULTS));
-    this.themeFile = unwrap(await commands.themeCurrent(), this.themeFile);
+    const snapshot = await commands.settingsGet();
+    if (revision === this.#revision) this.current = normalise(unwrap(snapshot, DEFAULTS));
+    const theme = await commands.themeCurrent();
+    if (!receivedTheme) this.themeFile = unwrap(theme, this.themeFile);
 
     // Follow the OS while the preference is "system".
     try {
@@ -269,6 +279,7 @@ class SettingsStore {
 
   applyTheme(): void {
     const root = document.documentElement;
+    root.lang = this.current.language;
     // A theme file only counts while it is still the one chosen: Rust's echo
     // of a newly picked theme can trail the settings change by a poll.
     const file = this.themeFile.theme;
@@ -285,12 +296,15 @@ class SettingsStore {
 
   /** Optimistic: apply locally, then persist. Rust re-sanitises and echoes back. */
   async update(patch: Partial<ResolvedSettings>): Promise<void> {
+    const revision = ++this.#revision;
     const next: ResolvedSettings = { ...this.current, ...patch };
     this.current = next;
     this.applyTheme();
     this.saveError = null;
 
     const result = await commands.settingsSet(next);
+    // A newer edit or a broadcast from another window wins over a late reply.
+    if (revision !== this.#revision) return;
     if (result.status === 'error') {
       this.saveError = result.error;
     } else {

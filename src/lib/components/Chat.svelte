@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte';
 
   import ChatMessageRow from '$lib/components/ChatMessage.svelte';
-  import SidebarIcon from '$lib/components/SidebarIcon.svelte';
+  import ChatHeader from '$lib/components/ChatHeader.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleCommands from '$lib/components/TitleCommands.svelte';
   import UserCard from '$lib/components/UserCard.svelte';
@@ -42,7 +42,6 @@
 
   let { channel }: Props = $props();
 
-  const channelName = $derived(channel?.channel.user.displayName ?? 'Lurkn');
   const streamTitle = $derived(channel?.channel.title ?? null);
   /** The `!commands` this stream's title advertises, offered by the composer. */
   const advertised = $derived(titleCommands(streamTitle));
@@ -798,9 +797,6 @@
   let appMenu = $state<{ x: number; y: number; align?: 'start' | 'end' } | null>(null);
 
   const windowSettings = $derived(settings.current.window);
-  const headerFont = $derived(
-    chatFontStack(windowSettings.headerFont, windowSettings.headerCustomFont),
-  );
 
   const appItems = $derived.by((): MenuItem[] => {
     const hidden = !windowSettings.showHeader;
@@ -884,75 +880,8 @@
 
 <section class="chat">
   {#if windowSettings.showHeader}
-  <header
-    data-tauri-drag-region={windowSettings.hideTitleBar ? '' : undefined}
-    style:font-size="{windowSettings.headerFontSize}px"
-    style:--header-font={headerFont}
-  >
-    {#if !settings.current.sidebar.collapsed}
-      <button
-        class="icon"
-        onclick={() => follows.toggleDrawer()}
-        aria-label="Followed channels"
-        aria-expanded={follows.drawerOpen}
-        title="Followed channels"
-      >
-        <SidebarIcon size={Math.round(windowSettings.headerFontSize * 1.1)} />
-      </button>
-    {/if}
-
-    <h2>{channelName}</h2>
-
-    {#if streamTitle}
-      <span class="title" title={streamTitle}>{streamTitle}</span>
-    {/if}
-
-    <span class="spacer"></span>
-
-    {#if channel}
-      <button
-        class="icon watch"
-        onclick={() => follows.watch(channel.channel.user.login)}
-        aria-label="Watch the stream"
-        title="Watch the stream"
-      >
-        <!-- Material Icons `live_tv` (Apache-2.0), the glyph react-icons ships as
-             MdLiveTv: a set with an antenna and a play mark, which says "watch
-             this live" where a plain screen only says "screen". -->
-        <svg class="filled" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z"
-          />
-        </svg>
-      </button>
-    {/if}
-
-    <!-- The open menu closes on any pointerdown outside it, this button
-         included: without stopping it, a click meant to close the menu would
-         close it and then open it again. -->
-    <button
-      class="icon"
-      class:on={appMenu !== null}
-      onpointerdown={(e) => e.stopPropagation()}
-      onclick={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        appMenu = appMenu ? null : { x: r.right, y: r.bottom, align: 'end' };
-      }}
-      aria-label={whispers.unread > 0 ? `Menu, ${whispers.unread} unread whispers` : 'Menu'}
-      aria-haspopup="menu"
-      aria-expanded={appMenu !== null}
-      title="Menu"
-    >
-      <svg class="filled" viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="3" cy="8" r="1.4" />
-        <circle cx="8" cy="8" r="1.4" />
-        <circle cx="13" cy="8" r="1.4" />
-      </svg>
-      {#if whispers.unread > 0}
-        <span class="badge">{whispers.unread > 99 ? '99+' : whispers.unread}</span>
-      {/if}
-    </button>
-  </header>
+    <ChatHeader {channel} menuOpen={appMenu !== null}
+      toggleMenu={(at) => { appMenu = appMenu ? null : at; }} />
   {/if}
 
   {#if statusBar && chatSettings.statusBarPosition === 'top'}
@@ -1164,118 +1093,6 @@
     flex-direction: column;
     background: var(--bg-raised);
     position: relative;
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    /* Matches one avatar row so the first avatar aligns with the header. */
-    height: var(--rail-item-height);
-    flex: 0 0 auto;
-    padding: 0 0.5rem;
-    border-bottom: 1px solid var(--border);
-    min-width: 0;
-    /* Size and family are settings, set inline; everything in the bar is
-       sized in em so it all grows together. */
-    font-family: var(--header-font, var(--font));
-  }
-
-  /* Never shrinks: the channel you are reading is the one thing in the header
-     that must always be legible. The stream title gives way instead. */
-  h2 {
-    margin: 0;
-    flex: 0 0 auto;
-    font-size: 1em;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .spacer {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .icon {
-    flex: 0 0 auto;
-    background: none;
-    border: none;
-    color: var(--text-dim);
-    cursor: pointer;
-    padding: 0.25rem;
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius);
-  }
-
-  .icon svg {
-    width: 1em;
-    height: 1em;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.3;
-    stroke-linecap: round;
-  }
-
-  /* Material icons are drawn as shapes, not lines. A touch larger, because a
-     filled 24-unit glyph keeps a margin the 16-unit line icons do not. */
-  .icon svg.filled {
-    width: 1.2em;
-    height: 1.2em;
-    fill: currentColor;
-    stroke: none;
-  }
-
-  .icon:hover,
-  .icon.on {
-    color: var(--text);
-    background: color-mix(in srgb, var(--text) 10%, transparent);
-  }
-
-  /* Watching is what the header is mostly for, so its button carries the
-     accent where the rest stay dim grey: findable at a glance, still an icon. */
-  .icon.watch {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-  }
-
-  .icon.watch:hover {
-    background: color-mix(in srgb, var(--accent) 26%, transparent);
-  }
-
-  /* Rides the corner of the icon rather than sitting beside it, so an unread
-     count never shifts the header's other controls. */
-  .icon {
-    position: relative;
-  }
-
-  .badge {
-    position: absolute;
-    top: 0;
-    right: 0;
-    min-width: 1.1em;
-    padding: 0 0.25em;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: 0.5625rem;
-    font-weight: 700;
-    line-height: 1.3;
-    text-align: center;
-  }
-
-  /* The title takes whatever room is left and truncates; the full text is in
-     the tooltip. `min-width: 0` is what lets it shrink at all inside flex. */
-  .title {
-    /* Shrinks to an ellipsis rather than growing: the spacer takes the slack so
-       the icons stay right-aligned when there is no title at all. */
-    flex: 0 1 auto;
-    min-width: 0;
-    font-size: 0.85em;
-    color: var(--text-dim);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .log {

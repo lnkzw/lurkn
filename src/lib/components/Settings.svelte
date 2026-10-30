@@ -1,6 +1,8 @@
 <script lang="ts">
   import CogIcon from '$lib/components/CogIcon.svelte';
-  import { SHORTCUTS } from '$lib/ui/shortcuts';
+  import { locale, m } from '$lib/i18n.svelte';
+  import AdvancedSettings from '$lib/components/AdvancedSettings.svelte';
+  import KeyboardSettings from '$lib/components/KeyboardSettings.svelte';
   import InfoHint from '$lib/components/InfoHint.svelte';
   import OverlaySettings from '$lib/components/OverlaySettings.svelte';
   import RuleSettings from '$lib/components/RuleSettings.svelte';
@@ -8,7 +10,6 @@
     commands,
     type AppInfo,
     type BrowserInfo,
-    type LogInfo,
     type ThemeEntry,
   } from '$lib/ipc';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -213,25 +214,6 @@
     await refreshThemes();
   }
 
-  let logs = $state<LogInfo | null>(null);
-  let logsOpen = $state(false);
-  let logError = $state<string | null>(null);
-
-
-  async function toggleLogs() {
-    logsOpen = !logsOpen;
-    if (logsOpen && !logs) {
-      const result = await commands.logTail(300);
-      if (result.status === 'ok') logs = result.data;
-    }
-  }
-
-  async function openFolder() {
-    logError = null;
-    const result = await commands.openLogFolder();
-    if (result.status === 'error') logError = result.error;
-  }
-
   function close() {
     if (windowed) void getCurrentWindow().close();
     else settings.open = false;
@@ -261,22 +243,22 @@
    * alone: eight categories is past the point where an icon says which is
    * which, and hovering each one to find out is slower than reading a list.
    */
-  const GROUPS = [
-    { id: 'account', label: 'Account' },
-    { id: 'appearance', label: 'Appearance' },
-    { id: 'chat', label: 'Chat' },
+  const GROUPS = $derived([
+    { id: 'account', label: m.section_account({}, locale()) },
+    { id: 'appearance', label: m.section_appearance({}, locale()) },
+    { id: 'chat', label: m.section_chat({}, locale()) },
     // The names chat clients have long used for these, so they are found
     // where people look.
-    { id: 'highlights', label: 'Highlights' },
-    { id: 'ignores', label: 'Ignores' },
-    { id: 'filters', label: 'Filters' },
-    { id: 'commands', label: 'Commands' },
-    { id: 'alerts', label: 'Alerts' },
-    { id: 'streaming', label: 'Streaming' },
-    { id: 'watching', label: 'Watching' },
-    { id: 'keyboard', label: 'Keyboard' },
-    { id: 'advanced', label: 'Advanced' },
-  ] as const;
+    { id: 'highlights', label: m.section_highlights({}, locale()) },
+    { id: 'ignores', label: m.section_ignores({}, locale()) },
+    { id: 'filters', label: m.section_filters({}, locale()) },
+    { id: 'commands', label: m.section_commands({}, locale()) },
+    { id: 'alerts', label: m.section_alerts({}, locale()) },
+    { id: 'streaming', label: m.section_streaming({}, locale()) },
+    { id: 'watching', label: m.section_watching({}, locale()) },
+    { id: 'keyboard', label: m.section_keyboard({}, locale()) },
+    { id: 'advanced', label: m.section_advanced({}, locale()) },
+  ]);
 
   /**
    * Every section's search words, in one place.
@@ -287,7 +269,7 @@
    */
   const SEARCHABLE = [
     'account login logout session scopes permissions twitch keyring version updates upgrade licenses open source',
-    'appearance theme dark light font size emote colour color file folder toml custom rice palette',
+    'appearance theme dark light font size emote colour color file folder toml custom rice palette language sprache deutsch english german',
     'window title bar scrollbars decorations drag header font size menu settings popout pop out',
     'channel list sidebar rail position offline follows drawer',
     'chat timestamps badges messages divider unread reply history commands emotes send composer hints',
@@ -362,7 +344,7 @@
     class="panel"
     role={windowed ? 'main' : 'dialog'}
     aria-modal={windowed ? undefined : true}
-    aria-label="Settings"
+    aria-label={m.settings_title({}, locale())}
   >
     <!-- In a window of its own the header is the title bar: it drags the
          window, a double click maximises it, and its ✕ closes it. Every part
@@ -381,7 +363,7 @@
       <span class="cog" data-tauri-drag-region={windowed ? '' : undefined}
         ><CogIcon size={16} /></span
       >
-      <h2 data-tauri-drag-region={windowed ? '' : undefined}>Settings</h2>
+      <h2 data-tauri-drag-region={windowed ? '' : undefined}>{m.settings_title({}, locale())}</h2>
       {#if windowed}
         <button
           class="close popout"
@@ -413,21 +395,21 @@
           </svg>
         </button>
       {/if}
-      <button class="close" onclick={close} aria-label="Close settings">✕</button>
+      <button class="close" onclick={close} aria-label={m.settings_close({}, locale())}>✕</button>
     </header>
 
     <div class="filter">
       <input
         bind:value={filter}
-        placeholder="Search settings"
-        aria-label="Search settings"
+        placeholder={m.settings_search({}, locale())}
+        aria-label={m.settings_search({}, locale())}
         autocapitalize="off"
         spellcheck="false"
       />
     </div>
 
     <div class="columns">
-      <nav aria-label="Settings sections">
+      <nav aria-label={m.settings_sections({}, locale())}>
         {#each GROUPS as entry (entry.id)}
           <button
             class:active={group === entry.id && query.length === 0}
@@ -444,7 +426,7 @@
 
       <div class="body">
         {#if matches === 0}
-          <p class="none">Nothing in settings matches that.</p>
+          <p class="none">{m.settings_empty({}, locale())}</p>
         {/if}
         {#if shown('account', "account login logout session scopes permissions twitch keyring version updates upgrade licenses open source")}
         <section>
@@ -529,9 +511,18 @@
         </section>
         {/if}
 
-        {#if shown('appearance', "appearance theme dark light font size emote colour color file folder toml custom rice palette")}
+        {#if shown('appearance', "appearance theme dark light font size emote colour color file folder toml custom rice palette language sprache deutsch english german")}
         <section>
-          <h3>Appearance</h3>
+          <h3>{m.section_appearance({}, locale())}</h3>
+          <div class="row">
+            <label class="label" for="language">{m.language_label({}, locale())}</label>
+            <select id="language" class="select" value={settings.current.language}
+              onchange={(e) => void settings.update({ language: e.currentTarget.value === 'de' ? 'de' : 'en' })}>
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+            </select>
+          </div>
+          <p class="note dim">{m.language_preview({}, locale())}</p>
           <div class="row">
             <label class="label" for="theme">
               Theme
@@ -1291,45 +1282,11 @@
         {/if}
 
         {#if shown('keyboard', "keyboard shortcuts keys bindings")}
-        <section>
-          <h3>Keyboard</h3>
-          <!--
-            The one place the shortcuts are written down. They all carry a
-            modifier, so nothing here interferes with typing in chat.
-          -->
-          <dl class="keys">
-            {#each SHORTCUTS as shortcut (shortcut.keys)}
-              <dt>
-                {#each shortcut.keys.split(' ') as key (key)}<kbd>{key}</kbd>{/each}
-              </dt>
-              <dd>{shortcut.what}</dd>
-            {/each}
-            <dt><kbd>Esc</kbd></dt>
-            <dd>Close whatever is open</dd>
-          </dl>
-        </section>
+        <KeyboardSettings />
         {/if}
 
         {#if shown('advanced', "advanced log logs debug folder")}
-        <section>
-          <h3>Advanced</h3>
-          <div class="check-row">
-            <button class="link" onclick={toggleLogs}>
-              {logsOpen ? 'Hide' : 'Show'} log
-            </button>
-            <InfoHint label="the log">
-              Credentials are removed before anything is written here.
-            </InfoHint>
-          </div>
-          {#if logsOpen}
-            {#if logs?.path}
-              <p class="path">{logs.path}</p>
-              <button class="link" onclick={openFolder}>Open containing folder</button>
-          {/if}
-          {#if logError}<p class="error">{logError}</p>{/if}
-          <pre>{logs?.lines.join('\n') ?? 'Loading…'}</pre>
-        {/if}
-        </section>
+        <AdvancedSettings />
         {/if}
       </div>
     </div>
@@ -1602,51 +1559,9 @@
     color: var(--text-dim);
   }
 
-  /* Two columns, keys right-aligned against their meaning, so the eye runs
-     down the gap rather than hunting across ragged rows. */
-  .keys {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: baseline;
-    gap: 0.35rem 0.6rem;
-    margin: 0;
-    font-size: 0.8125rem;
-  }
-
-  .keys dt {
-    display: flex;
-    gap: 0.2rem;
-    justify-content: flex-end;
-    white-space: nowrap;
-  }
-
-  .keys dd {
-    margin: 0;
-    color: var(--text-dim);
-  }
-
-  .keys kbd {
-    font: inherit;
-    font-family: var(--mono);
-    padding: 0 0.35em;
-    border: 1px solid var(--border);
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-    color: var(--text);
-  }
-
   /* Sub-options, set in from the toggle that governs them. */
   .indent {
     margin-left: 1.1rem;
-  }
-
-  .path {
-    font-family: var(--mono);
-    font-size: 0.75rem;
-    color: var(--text-dim);
-    margin: 0.25rem 0;
-    user-select: text;
-    word-break: break-all;
   }
 
   pre {

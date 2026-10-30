@@ -980,6 +980,9 @@ export type IgnoreSettings = {
 	users?: string[],
 };
 
+/**  UI translation preference, shared by every window through settings IPC. */
+export type Language = "en" | "de";
+
 /**
  *  How the browser should present a stream.
  * 
@@ -1227,6 +1230,7 @@ export type SettingsSection = string;
 
 export type Settings_Deserialize = {
 	theme?: ThemePreference,
+	language?: Language,
 	/**
 	 *  A theme file's id (its stem in the themes folder), or empty for the
 	 *  built-in palette `theme` picks. A file wins over `theme` while it loads.
@@ -1249,6 +1253,7 @@ export type Settings_Deserialize = {
 
 export type Settings_Serialize = {
 	theme: ThemePreference,
+	language: Language,
 	/**
 	 *  A theme file's id (its stem in the themes folder), or empty for the
 	 *  built-in palette `theme` picks. A file wins over `theme` while it loads.

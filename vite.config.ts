@@ -1,12 +1,19 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 
 // Tauri drives this dev server; the port must match tauri.conf.json devUrl.
 const DEV_PORT = 1420;
 
 export default defineConfig(({ command }) => ({
   plugins: [
+    paraglideVitePlugin({
+      project: './project.inlang',
+      outdir: './src/lib/paraglide',
+      emitTsDeclarations: true,
+      strategy: ['baseLocale'],
+    }),
     svelte({
       // On a cold dev start, vite-plugin-svelte intermittently fails to serve a
       // component's virtual CSS module ("failed to load virtual css module"),

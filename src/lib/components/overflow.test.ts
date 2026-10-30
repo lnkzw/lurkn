@@ -124,7 +124,7 @@ describe('the chat header and the avatar rail line up', () => {
    * first avatar stays level with the header when either is adjusted.
    */
   it('sizes the chat header from the shared rail row height', () => {
-    const css = readFileSync(join(process.cwd(), 'src/lib/components', 'Chat.svelte'), 'utf8');
+    const css = readFileSync(join(process.cwd(), 'src/lib/components', 'ChatHeader.svelte'), 'utf8');
     expect(/header\s*\{([^}]*)\}/.exec(css)?.[1] ?? '').toContain(
       'height: var(--rail-item-height)',
     );
@@ -200,7 +200,7 @@ describe('chat links leave the WebView', () => {
 
 describe('the stream title truncates instead of pushing the icons out', () => {
   const css = () =>
-    readFileSync(join(process.cwd(), 'src/lib/components', 'Chat.svelte'), 'utf8');
+    readFileSync(join(process.cwd(), 'src/lib/components', 'ChatHeader.svelte'), 'utf8');
 
   it('lets the title shrink to an ellipsis', () => {
     const title = /\.title\s*\{([^}]*)\}/.exec(css())?.[1] ?? '';
@@ -222,7 +222,7 @@ describe('the channel name is never truncated', () => {
    * gives way when the header runs out of room.
    */
   it('stops the heading from shrinking', () => {
-    const css = readFileSync(join(process.cwd(), 'src/lib/components', 'Chat.svelte'), 'utf8');
+    const css = readFileSync(join(process.cwd(), 'src/lib/components', 'ChatHeader.svelte'), 'utf8');
     const heading = /\n {2}h2\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
 
     expect(heading).toMatch(/flex:\s*0 0 auto/);

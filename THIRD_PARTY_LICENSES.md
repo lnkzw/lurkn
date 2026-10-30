@@ -12,6 +12,7 @@ from the dependency tree; run `just licenses` after changing dependencies.
 | What | Where in Lurkn | License |
 | --- | --- | --- |
 | [Svelte](https://github.com/sveltejs/svelte) | the interface | MIT |
+| [Paraglide JS](https://github.com/opral/paraglide-js) | generated translation functions and runtime | Apache-2.0 |
 | [@tauri-apps/api](https://github.com/tauri-apps/tauri), plugin-clipboard-manager, plugin-opener | the interface's bridge to Rust | MIT or Apache-2.0 |
 | [Material Icons](https://github.com/google/material-design-icons) `live_tv` | the watch button | Apache-2.0 |
 | [Lucide](https://github.com/lucide-icons/lucide) `arrow-left-from-line`, `arrow-right-to-line` | the synced window's chat arrows | ISC |

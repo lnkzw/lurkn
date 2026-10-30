@@ -15,6 +15,15 @@ pub enum ThemePreference {
     Dark,
 }
 
+/// UI translation preference, shared by every window through settings IPC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    De,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum EmoteSize {
@@ -741,6 +750,7 @@ pub const MAX_FONT_SIZE: u8 = 24;
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub theme: ThemePreference,
+    pub language: Language,
     /// A theme file's id (its stem in the themes folder), or empty for the
     /// built-in palette `theme` picks. A file wins over `theme` while it loads.
     pub custom_theme: String,
@@ -888,6 +898,17 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_defaults_to_english_and_round_trips_german() {
+        let older: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(older.language, Language::En);
+        let german: Settings = serde_json::from_str(r#"{"language":"de"}"#).unwrap();
+        assert_eq!(german.language, Language::De);
+        let saved = serde_json::to_value(german).unwrap();
+        assert_eq!(saved["language"], "de");
+        assert!(serde_json::from_str::<Settings>(r#"{"language":"unsupported"}"#).is_err());
+    }
 
     #[test]
     fn the_sidebar_defaults_to_an_expanded_left_drawer() {

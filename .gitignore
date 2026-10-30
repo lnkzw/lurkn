@@ -5,6 +5,10 @@
 
 # Node
 node_modules/
+src/lib/paraglide/
+# The compiler creates cache/metadata and its own ignored .gitignore here.
+/project.inlang/*
+!/project.inlang/settings.json
 /dist/
 
 # Tooling
