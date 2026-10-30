@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::error::{AuthError, Result};
@@ -138,15 +139,25 @@ impl FileStorage {
         dirs::data_local_dir().map(|base| base.join("lurkn").join("session.json"))
     }
 
-    #[cfg(unix)]
-    fn harden(path: &std::path::Path) -> Result<()> {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| AuthError::Storage(format!("could not restrict {}: {e}", path.display())))
-    }
-
-    #[cfg(not(unix))]
-    fn harden(_path: &std::path::Path) -> Result<()> {
+    /// Stage in the destination directory, private from creation (0600 on Unix),
+    /// then replace rather than truncate the previous session. A failed write,
+    /// sync or rename leaves the previous file intact and drops the temporary
+    /// file. Windows uses tempfile's platform-specific replacement, not
+    /// remove-then-rename. This is not a guarantee against storage/power failure.
+    fn write_atomic(
+        &self,
+        write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        let parent = self
+            .path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)?;
+        let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+        write(staged.as_file_mut())?;
+        staged.as_file().sync_all()?;
+        staged.persist(&self.path).map_err(|e| e.error)?;
         Ok(())
     }
 }
@@ -164,17 +175,10 @@ impl TokenStorage for FileStorage {
     }
 
     fn store(&self, tokens: &TokenSet) -> Result<()> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                AuthError::Storage(format!("could not create {}: {e}", parent.display()))
-            })?;
-        }
         let json = serde_json::to_string(tokens)
             .map_err(|e| AuthError::Storage(format!("could not serialize session: {e}")))?;
-
-        // Write, then tighten permissions before anything else can open it.
-        std::fs::write(&self.path, json).map_err(|e| AuthError::Storage(e.to_string()))?;
-        Self::harden(&self.path)
+        self.write_atomic(|file| file.write_all(json.as_bytes()))
+            .map_err(|e| AuthError::Storage(format!("could not save session: {e}")))
     }
 
     fn clear(&self) -> Result<()> {
@@ -247,8 +251,8 @@ mod tests {
 
     #[test]
     fn file_storage_round_trips_and_is_owner_only() {
-        let dir = std::env::temp_dir().join(format!("lurkn-test-{}", std::process::id()));
-        let path = dir.join("session.json");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
         let storage = FileStorage::new(path.clone());
 
         assert!(
@@ -272,20 +276,105 @@ mod tests {
         storage.clear().unwrap();
         assert!(storage.load().unwrap().is_none());
         storage.clear().unwrap();
+    }
 
-        let _ = std::fs::remove_dir_all(&dir);
+    #[test]
+    fn a_failed_staged_write_preserves_the_saved_session_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = FileStorage::new(dir.path().join("session.json"));
+        storage.store(&token("original")).unwrap();
+
+        let result = storage.write_atomic(|file| {
+            file.write_all(b"partial secret")?;
+            Err(std::io::Error::other("simulated disk failure"))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(storage.load().unwrap().unwrap().access_token, "original");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_failed_replace_preserves_the_destination_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("keep"), "untouched").unwrap();
+
+        assert!(FileStorage::new(path.clone()).store(&token("new")).is_err());
+        assert_eq!(
+            std::fs::read_to_string(path.join("keep")).unwrap(),
+            "untouched"
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn saving_twice_replaces_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = FileStorage::new(dir.path().join("nested/session.json"));
+        storage.store(&token("original")).unwrap();
+        storage.store(&token("replacement")).unwrap();
+        assert_eq!(storage.load().unwrap().unwrap().access_token, "replacement");
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("nested"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn staging_is_private_before_any_secret_is_written() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let storage = FileStorage::new(dir.path().join("session.json"));
+        storage
+            .write_atomic(|file| {
+                assert_eq!(file.metadata()?.permissions().mode() & 0o077, 0);
+                file.write_all(b"secret")
+            })
+            .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacing_an_old_public_file_does_not_modify_its_inode_or_follow_symlinks() {
+        use std::io::Read;
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old.json");
+        std::fs::write(&old, "old contents").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let mut reader = std::fs::File::open(&old).unwrap();
+        let path = dir.path().join("session.json");
+        symlink(&old, &path).unwrap();
+
+        FileStorage::new(path.clone())
+            .store(&token("replacement"))
+            .unwrap();
+        let mut previous = String::new();
+        reader.read_to_string(&mut previous).unwrap();
+        assert_eq!(previous, "old contents");
+        assert_eq!(std::fs::read_to_string(old).unwrap(), "old contents");
+        assert!(!std::fs::symlink_metadata(&path).unwrap().is_symlink());
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     #[test]
     fn a_corrupt_session_file_reads_as_no_session() {
-        let dir = std::env::temp_dir().join(format!("lurkn-corrupt-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("session.json");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
         std::fs::write(&path, "{ not json").unwrap();
 
         // Startup must not fail; the user simply gets the login screen.
         assert!(FileStorage::new(path).load().unwrap().is_none());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
