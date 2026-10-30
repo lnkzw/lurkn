@@ -193,6 +193,11 @@ Handling:
 ```
 
 - Store `access_token` + `refresh_token` in the OS keyring under one entry. Where no keyring is available (a real case on minimal Linux setups), fall back to `session.json` in the platform's local data folder (`~/.local/share/lurkn` on Linux, honouring `XDG_DATA_HOME`) at mode `0600` **and say so in Settings** — a silent downgrade to the weaker option is not acceptable.
+  The fallback is staged in a same-directory private temporary file (Unix `0600`
+  from creation), synced and atomically replaced rather than truncating the
+  saved session. Failed writes/replacements remove the staging file and preserve
+  the destination. This does not claim power-loss durability of the directory
+  entry or additional Windows ACL guarantees beyond the platform defaults.
 
 ### 3.5 The Twitch application
 
@@ -1088,8 +1093,11 @@ choose what is downloaded or skip the signature check.
   replace themselves (`installable()` reads the bundle type Tauri patches into
   the binary). A `deb` or `rpm` would need root and would go behind the package
   manager's back, and the AUR package is built from the `deb`, so those only
-  say a new version is out and link to it. Installing always waits for the
-  reader: a bar above the chat offers *Install and restart*, and *Not now*
+  say a new version is out and link to it. Scoop extracts the NSIS payload and
+  writes a `lurkn-package-manager` marker beside the executable; its presence
+  disables self-installation even though the embedded bundle type is NSIS.
+  Installing always waits for the reader: a bar above the chat offers
+  *Install and restart*, and *Not now*
   keeps that version out of sight until the next start.
 - **Release side.** `tauri.release.conf.json` switches on
   `createUpdaterArtifacts`; only the release workflow passes it, so building

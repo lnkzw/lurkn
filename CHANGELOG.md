@@ -10,6 +10,38 @@ versions follow [Semantic Versioning](https://semver.org/) — while Lurkn is at
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-10-31
+
+### Fixed
+
+- Leave updates to Scoop when Lurkn was installed through its package manifest.
+- Ignore late messages and history from the previous channel after switching.
+- Keep chat history bounded and discard duplicate messages within a batch.
+- Do not let late IPC replies overwrite newer chat or settings state.
+- Show log-loading failures instead of leaving a permanent loading message.
+
+### Security
+
+- Write fallback session files privately from creation and replace them atomically,
+  so failed saves preserve the previous session instead of truncating it.
+
+### Added
+
+- English/German translation preview for settings navigation, the chat header,
+  keyboard heading and log controls, with a language preference shared by all
+  windows. Other controls and native messages remain English.
+
+### Changed
+
+- Refresh the app icon with larger dark pupils, centred violet claws, matte
+  lighting and soft shadows, with an editable VectorCraft master.
+- Use the same eyes as a monochrome macOS menu bar template that adapts to the
+  menu bar's appearance.
+- Separate chat-header, keyboard and log settings components for smaller,
+  independently testable UI sections.
+- Build Linux releases in Ubuntu 22.04 userspace on an Ubuntu 24.04 runner,
+  retaining the glibc 2.35 floor without the old runner-image dependency.
+
 ## [0.1.1] - 2026-10-22
 
 ### Fixed

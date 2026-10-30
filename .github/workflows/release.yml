@@ -51,25 +51,36 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The oldest supported Ubuntu: an AppImage runs on systems at least as
-          # new as the one it was built on.
-          - platform: ubuntu-22.04
+          # Keep glibc 2.35 without depending on the retiring 22.04 host image.
+          - platform: ubuntu-24.04
+            container: ubuntu:22.04
             args: ''
           - platform: windows-latest
+            container: ''
             args: ''
           # One download for every Mac, Apple Silicon and Intel.
           - platform: macos-latest
+            container: ''
             args: '--target universal-apple-darwin'
     runs-on: ${{ matrix.platform }}
+    container: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v5
-
-      - name: Linux WebView dependencies
+      # The minimal container has no sudo, git or curl. Bootstrap before checkout
+      # so actions and rustup have the tools they expect.
+      - name: Linux build environment (Ubuntu 22.04 userspace)
         if: startsWith(matrix.platform, 'ubuntu')
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev \
-            libayatana-appindicator3-dev patchelf build-essential
+          apt-get update
+          apt-get install -y ca-certificates curl git file pkg-config libssl-dev \
+            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev \
+            libayatana-appindicator3-dev patchelf build-essential xdg-utils
+
+      - uses: actions/checkout@v5
 
       # Honours rust-toolchain.toml.
       - uses: dtolnay/rust-toolchain@stable
@@ -115,6 +126,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           LINUXDEPLOY_EXCLUDED_LIBRARIES: 'libwayland-*'
+          # Job containers cannot mount FUSE; AppImage tools extract themselves.
+          APPIMAGE_EXTRACT_AND_RUN: '1'
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Lurkn ${{ github.ref_name }}
@@ -128,7 +141,12 @@ jobs:
         if: startsWith(matrix.platform, 'ubuntu')
         run: |
           cd "$RUNNER_TEMP"
-          "$GITHUB_WORKSPACE"/target/release/bundle/appimage/*.AppImage --appimage-extract 'usr/lib/libwayland*' > /dev/null
+          images=( "$GITHUB_WORKSPACE"/target/release/bundle/appimage/*.AppImage )
+          if [[ ${#images[@]} -ne 1 || ! -f "${images[0]}" ]]; then
+            echo "::error::expected exactly one AppImage to inspect"
+            exit 1
+          fi
+          "${images[0]}" --appimage-extract 'usr/lib/libwayland*' > /dev/null
           if compgen -G 'squashfs-root/usr/lib/libwayland*' > /dev/null; then
             echo "::error::the AppImage bundles libwayland; EGL fails on current Mesa"
             exit 1
