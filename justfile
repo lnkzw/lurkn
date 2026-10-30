@@ -6,12 +6,12 @@ default:
 dev:
     pnpm tauri dev
 
-# Everything CI runs, in CI order.
-ci: fmt-check lint test guard-no-html
+# The main CI job, locally. Native OS and dependency-policy jobs are separate.
+ci: test-packaging fmt-check lint test guard-bindings guard-no-html build-check
 
 # Rust + frontend tests. Regenerates src/lib/ipc/bindings.ts as a side effect.
 test:
-    cargo test --workspace
+    cargo test --workspace --locked
     pnpm test
 
 fmt:
@@ -22,9 +22,21 @@ fmt-check:
     cargo fmt --all -- --check
 
 lint:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets --locked -- -D warnings
     pnpm lint
     pnpm check
+
+# Also runs in CI; no network, accounts or release secrets required.
+test-packaging:
+    node --test --test-isolation=none scripts/aur.test.mjs scripts/scoop.test.mjs
+
+# Run after Rust tests, which regenerate the IPC surface. Never edit it by hand.
+guard-bindings:
+    git diff --exit-code -- src/lib/ipc/bindings.ts
+
+# Build the production executable without creating/installing a package.
+build-check:
+    pnpm tauri build --no-bundle
 
 # docs/architecture.md §11: a lint rule can be disabled inline, a grep cannot.
 guard-no-html:

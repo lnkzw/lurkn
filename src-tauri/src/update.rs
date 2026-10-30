@@ -313,16 +313,40 @@ fn failed(app: &AppHandle, version: &str, error: &tauri_plugin_updater::Error) -
 /// The AppImage, the Windows installer and the Mac app can. A `deb` or `rpm`
 /// would need root and would go behind the package manager's back, and the
 /// AUR package is built from the `deb`, so all three only say an update is
-/// out. A debug build has no installed copy to replace.
+/// out. Scoop writes a marker beside the extracted executable: its NSIS bundle
+/// type alone would otherwise allow the updater to run an installer outside
+/// Scoop. A debug build has no installed copy to replace.
 fn installable() -> bool {
-    use tauri::utils::config::BundleType;
-
     if cfg!(debug_assertions) {
         return false;
     }
-    match tauri::utils::platform::bundle_type() {
+    let package_managed = std::env::current_exe().is_ok_and(|exe| package_managed(&exe));
+    installable_bundle(
+        tauri::utils::platform::bundle_type(),
+        std::env::var_os("APPIMAGE").is_some(),
+        package_managed,
+    )
+}
+
+fn package_managed(executable: &std::path::Path) -> bool {
+    executable
+        .parent()
+        .is_some_and(|dir| dir.join("lurkn-package-manager").is_file())
+}
+
+fn installable_bundle(
+    bundle: Option<tauri::utils::config::BundleType>,
+    appimage: bool,
+    package_managed: bool,
+) -> bool {
+    use tauri::utils::config::BundleType;
+
+    if package_managed {
+        return false;
+    }
+    match bundle {
         // The plugin replaces the file this variable names.
-        Some(BundleType::AppImage) => std::env::var_os("APPIMAGE").is_some(),
+        Some(BundleType::AppImage) => appimage,
         Some(BundleType::Nsis | BundleType::Msi | BundleType::App) => true,
         _ => false,
     }
@@ -384,6 +408,47 @@ mod tests {
     #[test]
     fn a_debug_build_never_installs_itself() {
         assert!(!installable());
+    }
+
+    #[test]
+    fn package_manager_owns_updates_even_for_an_extracted_nsis_build() {
+        use tauri::utils::config::BundleType;
+
+        for bundle in [BundleType::Nsis, BundleType::Msi, BundleType::App] {
+            assert!(installable_bundle(Some(bundle.clone()), false, false));
+            assert!(!installable_bundle(Some(bundle), false, true));
+        }
+        assert!(installable_bundle(Some(BundleType::AppImage), true, false));
+        assert!(!installable_bundle(
+            Some(BundleType::AppImage),
+            false,
+            false
+        ));
+        assert!(!installable_bundle(Some(BundleType::AppImage), true, true));
+        for bundle in [Some(BundleType::Deb), Some(BundleType::Rpm), None] {
+            assert!(!installable_bundle(bundle, false, false));
+        }
+    }
+
+    #[test]
+    fn package_manager_marker_belongs_beside_the_executable() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("lurkn-updater-{}-{unique}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let exe = dir.join("lurkn.exe");
+        assert!(!package_managed(&exe));
+        let marker = dir.join("lurkn-package-manager");
+        std::fs::write(&marker, "scoop\n").unwrap();
+        assert!(package_managed(&exe));
+        assert!(!package_managed(&dir.join("other").join("lurkn.exe")));
+        std::fs::remove_file(&marker).unwrap();
+        std::fs::create_dir(&marker).unwrap();
+        assert!(!package_managed(&exe));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// The plugin reads this when the app starts, and a typo there would stop

@@ -34,14 +34,17 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Package release metadata checks
+        run: node --test --test-isolation=none scripts/aur.test.mjs scripts/scoop.test.mjs
+
       - name: Rust format
         run: cargo fmt --all -- --check
 
       - name: Rust lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Rust tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
       # cargo test regenerates bindings.ts; a diff means it was not committed.
       - name: Generated bindings are up to date
@@ -83,10 +86,15 @@ jobs:
           workspaces: '. -> target'
 
       - name: Rust lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Rust tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
+
+      - name: Scoop manifest hooks
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-scoop.ps1
 
   # What the dependency tree may contain, and that the notices shipped with
   # Lurkn match it. See deny.toml and about.toml.

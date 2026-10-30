@@ -1,0 +1,141 @@
+name: AUR
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published release tag (must be the latest stable release)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aur
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Packaging tools and runtime dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed git github-cli nodejs namcap
+          desktop-file-utils webkit2gtk-4.1 libayatana-appindicator
+          hicolor-icon-theme xdg-utils
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Prepare package from the published release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$RELEASE_TAG"
+          asset="Lurkn_${RELEASE_TAG#v}_amd64.deb"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/release.json"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$asset" --dir "$RUNNER_TEMP/lurkn-bin"
+          node scripts/aur.mjs "$RUNNER_TEMP/release.json" \
+            "$RUNNER_TEMP/lurkn-bin/$asset" "$RUNNER_TEMP/lurkn-bin"
+
+      - name: Build and check as an unprivileged user
+        shell: bash
+        run: |
+          set -euo pipefail
+          useradd --create-home builder
+          chown -R builder:builder "$RUNNER_TEMP/lurkn-bin"
+          runuser -u builder -- bash -euo pipefail -s -- "$RUNNER_TEMP/lurkn-bin" <<'BUILD'
+            cd "$1"
+            makepkg --noconfirm
+            makepkg --printsrcinfo > .SRCINFO
+            namcap PKGBUILD ./*.pkg.tar.zst
+            desktop-file-validate pkg/lurkn-bin/usr/share/applications/Lurkn.desktop
+            test -x pkg/lurkn-bin/usr/bin/lurkn
+            grep -aFq __TAURI_BUNDLE_TYPE_VAR_DEB pkg/lurkn-bin/usr/bin/lurkn
+            test -s pkg/lurkn-bin/usr/share/licenses/lurkn-bin/LICENSE
+            test -s pkg/lurkn-bin/usr/lib/Lurkn/THIRD_PARTY_LICENSES.md
+            ldd pkg/lurkn-bin/usr/bin/lurkn > dependencies.txt
+            if grep -q "not found" dependencies.txt; then
+              cat dependencies.txt
+              exit 1
+            fi
+          BUILD
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lurkn-bin-aur
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/lurkn-bin/PKGBUILD
+            ${{ runner.temp }}/lurkn-bin/.SRCINFO
+            ${{ runner.temp }}/lurkn-bin/*.pkg.tar.zst
+
+  # AUR registration is currently paused. Enable only after the account,
+  # deployment key and verified host key have been configured (docs/release.md).
+  publish:
+    needs: package
+    if: vars.AUR_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lurkn-bin-aur
+          path: prepared
+
+      - name: Configure AUR SSH access
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_SSH_KNOWN_HOSTS: ${{ secrets.AUR_SSH_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          test -n "$AUR_SSH_PRIVATE_KEY"
+          test -n "$AUR_SSH_KNOWN_HOSTS"
+          install -dm700 "$RUNNER_TEMP/aur-ssh"
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/aur-ssh/key"
+          printf '%s\n' "$AUR_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/aur-ssh/known_hosts"
+          chmod 600 "$RUNNER_TEMP/aur-ssh/"*
+
+      - name: Publish PKGBUILD and SRCINFO
+        env:
+          AUR_GIT_NAME: ${{ vars.AUR_GIT_NAME }}
+          AUR_GIT_EMAIL: ${{ vars.AUR_GIT_EMAIL }}
+        run: |
+          set -eu
+          test -n "$AUR_GIT_NAME"
+          test -n "$AUR_GIT_EMAIL"
+          # Check again after building: an older queued release must not
+          # replace a newer package. No force pushes, even on retry.
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$RELEASE_TAG"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/aur-ssh/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/aur-ssh/known_hosts"
+          git clone ssh://aur@aur.archlinux.org/lurkn-bin.git aur
+          cd aur
+          git checkout -B master
+          cp ../prepared/PKGBUILD ../prepared/.SRCINFO .
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo 'AUR already has this package.'
+            exit 0
+          fi
+          git -c user.name="$AUR_GIT_NAME" -c user.email="$AUR_GIT_EMAIL" \
+            commit -m "Update lurkn-bin to ${RELEASE_TAG#v}"
+          git push origin master
+
+      - name: Remove SSH credentials
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aur-ssh"

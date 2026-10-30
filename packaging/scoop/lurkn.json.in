@@ -1,0 +1,36 @@
+{
+    "version": "@VERSION@",
+    "description": "A focused Twitch client: followed channels, chat and emotes",
+    "homepage": "https://github.com/lnkzw/lurkn",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/lnkzw/lurkn/releases/download/v@VERSION@/Lurkn_@VERSION@_x64-setup.exe#/dl.7z",
+            "hash": "@SHA256@"
+        }
+    },
+    "pre_install": [
+        "$runtimeKey = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'",
+        "$installed = @(\"HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\$runtimeKey\", \"HKCU:\\Software\\Microsoft\\EdgeUpdate\\Clients\\$runtimeKey\") | ForEach-Object { Get-ItemPropertyValue -LiteralPath $_ -Name pv -ErrorAction SilentlyContinue } | Where-Object { $runtimeVersion = $null; [version]::TryParse($_, [ref]$runtimeVersion) -and $runtimeVersion -gt [version]'0.0.0.0' }",
+        "$fixedRuntime = $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
+        "if (!$installed -and !($fixedRuntime -and (Test-Path -LiteralPath (Join-Path $fixedRuntime 'msedgewebview2.exe') -PathType Leaf))) { throw 'Lurkn requires Microsoft Edge WebView2 Runtime. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and retry.' }"
+    ],
+    "post_install": [
+        "Set-Content -LiteralPath \"$dir\\lurkn-package-manager\" -Value 'scoop' -Encoding ascii",
+        "Remove-Item -LiteralPath \"$dir\\`$PLUGINSDIR\", \"$dir\\uninstall.exe\" -Force -Recurse -ErrorAction Ignore"
+    ],
+    "shortcuts": [
+        ["lurkn.exe", "Lurkn"]
+    ],
+    "notes": "Close Lurkn before running 'scoop update lurkn'. Settings and the Twitch session stay in your Windows user profile.",
+    "checkver": {
+        "github": "https://github.com/lnkzw/lurkn"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/lnkzw/lurkn/releases/download/v$version/Lurkn_$version_x64-setup.exe#/dl.7z"
+            }
+        }
+    }
+}

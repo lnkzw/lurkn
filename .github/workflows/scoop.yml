@@ -1,0 +1,125 @@
+name: Scoop
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published release tag (must be the latest stable release)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scoop
+  cancel-in-progress: false
+
+jobs:
+  manifest:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify release and extract the NSIS payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RELEASE_TAG -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw 'Expected a plain release tag like v0.1.2.'
+          }
+          $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -ne 0 -or $latest -ne $env:RELEASE_TAG) {
+            throw 'Scoop only accepts the latest published stable release.'
+          }
+          $asset = "Lurkn_$($env:RELEASE_TAG.Substring(1))_x64-setup.exe"
+          $release = Join-Path $env:RUNNER_TEMP 'release.json'
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
+            --json tagName,isDraft,isPrerelease,assets > $release
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read release metadata.' }
+          $source = Join-Path $env:RUNNER_TEMP 'source'
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
+            --pattern $asset --dir $source
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the Windows installer.' }
+          # Verify the downloaded archive before asking 7-Zip to parse it.
+          $metadata = Get-Content -LiteralPath $release -Raw | ConvertFrom-Json
+          $assets = @($metadata.assets | Where-Object { $_.name -eq $asset })
+          $sha256 = (Get-FileHash -LiteralPath (Join-Path $source $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($assets.Count -ne 1 -or $assets[0].digest -ne "sha256:$sha256") {
+            throw 'Windows installer does not match the GitHub asset checksum.'
+          }
+          $payload = Join-Path $env:RUNNER_TEMP 'payload'
+          7z x (Join-Path $source $asset) "-o$payload" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the Windows installer.' }
+          foreach ($file in @('lurkn.exe', 'LICENSE', 'THIRD_PARTY_LICENSES.md')) {
+            if (!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)) {
+              throw "Release payload is missing $file."
+            }
+          }
+          node scripts/scoop.mjs $release (Join-Path $source $asset) `
+            (Join-Path $payload 'lurkn.exe') (Join-Path $env:RUNNER_TEMP 'bucket')
+          if ($LASTEXITCODE -ne 0) { throw 'Scoop manifest generation failed.' }
+
+      - name: Validate the Scoop schema and hooks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $schema = Join-Path $env:RUNNER_TEMP 'scoop-schema.json'
+          Invoke-WebRequest https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json -OutFile $schema
+          $manifest = Join-Path $env:RUNNER_TEMP 'bucket/lurkn.json'
+          if (!(Get-Content -LiteralPath $manifest -Raw | Test-Json -SchemaFile $schema)) {
+            throw 'Manifest does not match the Scoop schema.'
+          }
+          ./scripts/test-scoop.ps1 -ManifestPath $manifest
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lurkn-scoop
+          if-no-files-found: error
+          path: ${{ runner.temp }}/bucket/lurkn.json
+
+  publish:
+    needs: manifest
+    if: vars.SCOOP_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: lnkzw/scoop-lurkn
+          token: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lurkn-scoop
+          path: prepared
+
+      - name: Update the bucket manifest
+        run: |
+          set -eu
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$RELEASE_TAG"
+          mkdir -p bucket
+          cp prepared/lurkn.json bucket/lurkn.json
+          git add bucket/lurkn.json
+          if git diff --cached --quiet; then
+            echo 'Scoop already has this manifest.'
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update Lurkn to ${RELEASE_TAG#v}"
+          git push
