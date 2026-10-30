@@ -74,10 +74,18 @@ fn try_install(app: &AppHandle) -> tauri::Result<()> {
         },
     )?;
 
+    // AppKit tints the approved eyes' alpha mask for the menu bar's appearance.
+    #[cfg(target_os = "macos")]
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
+    #[cfg(not(target_os = "macos"))]
+    let icon = app
+        .default_window_icon()
+        .cloned()
+        .ok_or_else(|| tauri::Error::AssetNotFound("the window icon, for the tray".to_owned()))?;
+
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(app.default_window_icon().cloned().ok_or_else(|| {
-            tauri::Error::AssetNotFound("the window icon, for the tray".to_owned())
-        })?)
+        .icon(icon)
+        .icon_as_template(cfg!(target_os = "macos"))
         .tooltip("Lurkn")
         .menu(&menu)
         // Linux emits no tray click events at all — Tauri's own note: "Linux:
