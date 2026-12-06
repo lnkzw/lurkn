@@ -111,19 +111,22 @@ export const commands = {
 } | null, string>(__TAURI_INVOKE("my_channel")),
 	/**  Whether the reader's own stream is on air. */
 	ownStreamLive: () => typedError<boolean, null>(__TAURI_INVOKE("own_stream_live")),
-	/**
-	 *  The channels this account moderates.
-	 * 
-	 *  Fetched once per session and cached: the list changes when someone is modded
-	 *  or unmodded, which is rare, and the answer decides whether moderation
-	 *  controls appear at all.
-	 */
+	/**  The channels this account moderates. */
 	moderatedChannels: () => typedError<ModeratedChannel[], string>(__TAURI_INVOKE("moderated_channels")),
 	/**  Time a user out, or ban them when `seconds` is absent. */
 	moderateBan: (broadcasterId: string, userId: string, seconds: number | null, reason: string | null) => typedError<null, string>(__TAURI_INVOKE("moderate_ban", { broadcasterId, userId, seconds, reason })),
 	moderateUnban: (broadcasterId: string, userId: string) => typedError<null, string>(__TAURI_INVOKE("moderate_unban", { broadcasterId, userId })),
 	/**  Delete one message, or clear the room when `message_id` is absent. */
 	moderateDelete: (broadcasterId: string, messageId: string | null) => typedError<null, string>(__TAURI_INVOKE("moderate_delete", { broadcasterId, messageId })),
+	/**  Get the current pin if its message is still available. */
+	pinnedMessage: (broadcasterId: string) => typedError<{
+	messageId: string,
+	senderLogin: string,
+	senderName: string,
+	startsAt: string,
+	text: string,
+} | null, string>(__TAURI_INVOKE("pinned_message", { broadcasterId })),
+	moderatePin: (broadcasterId: string, messageId: string) => typedError<null, string>(__TAURI_INVOKE("moderate_pin", { broadcasterId, messageId })),
 	/**  Change the room's settings, leaving alone whatever is not named. */
 	moderateRoom: (broadcasterId: string, emoteOnly: boolean | null, subscriberOnly: boolean | null, uniqueOnly: boolean | null, followerOnly: boolean | null, followerMinutes: number | null, slow: boolean | null, slowSeconds: number | null) => typedError<null, string>(__TAURI_INVOKE("moderate_room", { broadcasterId, emoteOnly, subscriberOnly, uniqueOnly, followerOnly, followerMinutes, slow, slowSeconds })),
 	/**  Post an announcement — the coloured line `/announce` produces. */
@@ -1181,6 +1184,15 @@ export type OverlayStatus = {
 
 /**  The reader's own stream went on or off air. */
 export type OwnStreamChanged = boolean;
+
+/**  The current Twitch chat pin. User names and text are untrusted. */
+export type PinnedMessage = {
+	messageId: string,
+	senderLogin: string,
+	senderName: string,
+	startsAt: string,
+	text: string,
+};
 
 /**
  *  Where an emote came from. Lives in core because chat tokens carry emotes and

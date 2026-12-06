@@ -117,6 +117,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::moderation::moderate_ban,
             commands::moderation::moderate_unban,
             commands::moderation::moderate_delete,
+            commands::moderation::pinned_message,
+            commands::moderation::moderate_pin,
             commands::moderation::moderate_room,
             commands::moderation::moderate_announce,
             commands::whispers::whisper_threads,

@@ -3,6 +3,7 @@
 
   import ChatMessageRow from '$lib/components/ChatMessage.svelte';
   import ChatHeader from '$lib/components/ChatHeader.svelte';
+  import PinnedMessageBanner from '$lib/components/PinnedMessageBanner.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleCommands from '$lib/components/TitleCommands.svelte';
   import UserCard from '$lib/components/UserCard.svelte';
@@ -25,7 +26,8 @@
     SLASH_NOTE,
     type Suggestion,
   } from '$lib/chat/complete';
-  import type { ChatAuthor, ChatMessage } from '$lib/ipc';
+  import type { ChatAuthor, ChatMessage, PinnedMessage } from '$lib/ipc';
+  import { locale, m } from '$lib/i18n.svelte';
   import { titleCommands } from '$lib/chat/commands';
   import { chat, MAX_MESSAGE_LENGTH, unreadIndex } from '$lib/stores/chat.svelte';
   import { commands, events } from '$lib/ipc';
@@ -186,6 +188,8 @@
    */
   $effect.pre(() => {
     void visible;
+    void pinKey;
+    void pinHidden;
     const el = untrack(() => log);
     if (!el) return;
 
@@ -673,6 +677,48 @@
   /** The channel being read, as the moderation API names it. */
   const channelId = $derived(channel?.channel.user.id ?? null);
   const canModerate = $derived(moderation.canModerate(channelId ?? undefined));
+  const viewerId = $derived(auth.status.kind === 'authenticated' ? auth.status.userId : null);
+
+  let pin = $state<PinnedMessage | null>(null);
+  let hiddenPin = $state<string | null>(null);
+  let pinRevision = $state(0);
+  const pinKey = $derived(pin && JSON.stringify([viewerId, channelId, pin.messageId, pin.startsAt]));
+  const pinHidden = $derived(pinKey !== null && pinKey === hiddenPin);
+
+  // Helix only lets moderators and channel owners read pins, and offers no
+  // pin events. Read the selected channel immediately, then poll it serially.
+  $effect(() => {
+    const id = channelId;
+    void pinRevision;
+    pin = null;
+    if (!viewerId || !canModerate || !id) return;
+
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function readPin(id: string) {
+      try {
+        const result = await commands.pinnedMessage(id);
+        if (active) pin = result.status === 'ok' ? result.data : null;
+      } catch {
+        if (active) pin = null;
+      } finally {
+        if (active) timer = setTimeout(() => void readPin(id), 30_000);
+      }
+    }
+
+    void readPin(id);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  });
+
+  async function pinChatMessage(id: string, messageId: string) {
+    const viewer = viewerId;
+    if ((await moderation.pinMessage(id, messageId)) && channelId === id && viewerId === viewer) {
+      pinRevision += 1;
+    }
+  }
 
   // Fetched once, and only for a session that granted the permission.
   $effect(() => {
@@ -692,6 +738,11 @@
     const id = channelId;
     const name = message.author.displayName;
     const user = message.author.id;
+    const pinnable =
+      message.channelId === id &&
+      message.state.state === 'sent' &&
+      message.kind !== 'system' &&
+      (!message.event || message.event.kind === 'cheer');
 
     return [
       {
@@ -699,6 +750,9 @@
         divider: true,
         run: () => void moderation.deleteMessage(id, message.id),
       },
+      ...(pinnable
+        ? [{ label: m.pin_message({}, locale()), run: () => void pinChatMessage(id, message.id) }]
+        : []),
       ...TIMEOUTS.map((t) => ({
         label: `Timeout ${name} — ${t.label}`,
         run: () => void moderation.timeout(id, user, t.seconds),
@@ -886,6 +940,14 @@
 
   {#if statusBar && chatSettings.statusBarPosition === 'top'}
     <StatusBar filters={filterNames} />
+  {/if}
+
+  {#if pin && !ignoredUsers.has(pin.senderLogin.toLowerCase())}
+    <PinnedMessageBanner
+      {pin}
+      hidden={pinHidden}
+      toggle={() => (hiddenPin = pinHidden ? null : pinKey)}
+    />
   {/if}
 
   <!--

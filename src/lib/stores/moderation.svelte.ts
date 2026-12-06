@@ -10,7 +10,7 @@ import { ERROR_MS, Transient } from '$lib/stores/transient.svelte';
  * one. It is fetched once, because being modded or unmodded is rare.
  */
 class ModerationStore {
-  channels = $state<ModeratedChannel[]>([]);
+  #listing = $state<{ viewer: string; channels: ModeratedChannel[] } | null>(null);
   #error = new Transient(ERROR_MS);
   /** The last failure, for the composer's error line. Clears itself. */
   get error(): string | null {
@@ -19,7 +19,8 @@ class ModerationStore {
   set error(value: string | null) {
     this.#error.value = value;
   }
-  #loaded = false;
+  #requestedFor: string | null = null;
+  #request = 0;
 
   /** Whether the session may moderate at all. */
   get granted(): boolean {
@@ -27,18 +28,29 @@ class ModerationStore {
   }
 
   async load(): Promise<void> {
-    if (this.#loaded || !this.granted) return;
-    this.#loaded = true;
+    const status = auth.status;
+    const viewer = status.kind === 'authenticated' && status.moderation ? status.userId : null;
+    if (viewer === this.#requestedFor) return;
+    this.#requestedFor = viewer;
+    const request = ++this.#request;
+    this.#listing = null;
+    if (!viewer) return;
 
     const result = await commands.moderatedChannels();
-    if (result.status === 'ok') this.channels = result.data;
+    if (request !== this.#request) return;
+    if (result.status === 'ok') this.#listing = { viewer, channels: result.data };
     else this.error = result.error;
   }
 
   /** Whether the reader moderates a channel, by its broadcaster id. */
   canModerate(channelId: string | undefined): boolean {
-    if (!this.granted || !channelId) return false;
-    return this.channels.some((c) => c.id === channelId);
+    const status = auth.status;
+    if (!channelId || status.kind !== 'authenticated' || !status.moderation) return false;
+    return (
+      status.userId === channelId ||
+      (this.#listing?.viewer === status.userId &&
+        this.#listing.channels.some((c) => c.id === channelId))
+    );
   }
 
   /** Runs an action and keeps its message. True when it went through. */
@@ -62,6 +74,10 @@ class ModerationStore {
 
   deleteMessage(channelId: string, messageId: string) {
     return this.#run(commands.moderateDelete(channelId, messageId));
+  }
+
+  pinMessage(channelId: string, messageId: string) {
+    return this.#run(commands.moderatePin(channelId, messageId));
   }
 
   clearChat(channelId: string) {

@@ -31,6 +31,20 @@ pub struct ModeratedChannelDto {
     pub broadcaster_name: String,
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct PinnedMessageDto {
+    pub message_id: String,
+    pub sender_user_login: String,
+    pub sender_user_name: String,
+    pub starts_at: String,
+    pub message: Option<PinnedMessageContent>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PinnedMessageContent {
+    pub text: String,
+}
+
 /// What to change about a room. `None` leaves a setting alone.
 ///
 /// Every field optional because Twitch treats the request as a patch, and
@@ -113,6 +127,34 @@ impl ModerationService {
                 message,
             ))
             .await
+    }
+
+    pub async fn pinned_message(&self, broadcaster: &UserId) -> Result<Option<PinnedMessageDto>> {
+        let page: crate::client::Page<PinnedMessageDto> = self
+            .client
+            .get(&endpoints::chat_pins(
+                broadcaster.as_str(),
+                &self.moderator_id,
+                None,
+            ))
+            .await?;
+        Ok(page.data.into_iter().next())
+    }
+
+    /// Omitting duration tells Twitch to keep the pin until the stream ends.
+    pub async fn pin_message(&self, broadcaster: &UserId, message_id: &str) -> Result<()> {
+        match self
+            .client
+            .put_empty(&endpoints::chat_pins(
+                broadcaster.as_str(),
+                &self.moderator_id,
+                Some(message_id),
+            ))
+            .await
+        {
+            Err(HelixError::Twitch { status: 409, .. }) => Ok(()), // Already pinned.
+            result => result,
+        }
     }
 
     /// Change the room's settings, leaving alone whatever is not named.

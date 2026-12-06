@@ -139,6 +139,10 @@ impl HelixClient {
         self.write(reqwest::Method::PATCH, url, Some(body)).await
     }
 
+    pub async fn put_empty(&self, url: &Url) -> Result<()> {
+        self.write(reqwest::Method::PUT, url, None).await
+    }
+
     pub async fn delete(&self, url: &Url) -> Result<()> {
         self.write(reqwest::Method::DELETE, url, None).await
     }

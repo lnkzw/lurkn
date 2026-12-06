@@ -84,8 +84,6 @@ pub struct AppState {
     pub theme_wake: Notify,
     /// The current channel's chat restrictions.
     pub room_state: RwLock<lurkn_core::RoomState>,
-    /// Channels the reader moderates, fetched once per session.
-    pub moderated: RwLock<Option<Vec<crate::commands::moderation::ModeratedChannel>>>,
     /// Whether the reader's own stream is on air, per Twitch's own event.
     pub own_stream_live: RwLock<bool>,
     /// The open channel when the reader does not follow it, kept current by the
@@ -166,7 +164,6 @@ impl AppState {
             suggestions: RwLock::new(None),
             unfollowed: RwLock::new(None),
             own_stream_live: RwLock::new(false),
-            moderated: RwLock::new(None),
             global_badges: RwLock::new(BadgeMap::new()),
             channel_badges: RwLock::new(BadgeMap::new()),
             http,

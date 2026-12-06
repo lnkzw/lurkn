@@ -117,6 +117,18 @@ pub fn delete_chat(broadcaster_id: &str, moderator_id: &str, message_id: Option<
     helix("moderation/chat", &pairs)
 }
 
+/// `GET` reads the current pin; `PUT` names the message to pin.
+pub fn chat_pins(broadcaster_id: &str, moderator_id: &str, message_id: Option<&str>) -> Url {
+    let mut pairs = vec![
+        ("broadcaster_id", broadcaster_id),
+        ("moderator_id", moderator_id),
+    ];
+    if let Some(id) = message_id {
+        pairs.push(("message_id", id));
+    }
+    helix("chat/pins", &pairs)
+}
+
 /// `PATCH helix/chat/settings` — slow mode, followers-only and friends.
 ///
 /// Named apart from [`chat_settings`], which reads them: the write needs the
@@ -260,6 +272,16 @@ mod tests {
         assert!(!delete_chat("111", "222", None)
             .as_str()
             .contains("message_id"));
+    }
+
+    #[test]
+    fn chat_pin_uses_the_same_endpoint_for_reading_and_writing() {
+        let url = "https://api.twitch.tv/helix/chat/pins?broadcaster_id=111&moderator_id=222";
+        assert_eq!(chat_pins("111", "222", None).as_str(), url);
+        assert_eq!(
+            chat_pins("111", "222", Some("M1")).as_str(),
+            format!("{url}&message_id=M1")
+        );
     }
 
     #[test]

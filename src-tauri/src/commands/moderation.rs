@@ -1,9 +1,8 @@
 //! Moderation commands: timeouts, bans, deletions and room settings.
 //!
-//! Every one is destructive and public, so each returns a message the UI can
-//! show rather than a silent failure. The permission is opt-in, granted as one
-//! bundle — a moderator who wants the timeout button wants the delete button
-//! too, and splitting them would mean a consent screen per action.
+//! The permission is opt-in, granted as one bundle — a moderator who wants the
+//! timeout button wants the delete button too, and splitting them would mean a
+//! consent screen per action.
 
 use lurkn_core::UserId;
 use lurkn_twitch::moderation::{describe, ModerationService, RoomChange};
@@ -23,6 +22,17 @@ pub struct ModeratedChannel {
     pub name: String,
 }
 
+/// The current Twitch chat pin. User names and text are untrusted.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedMessage {
+    pub message_id: String,
+    pub sender_login: String,
+    pub sender_name: String,
+    pub starts_at: String,
+    pub text: String,
+}
+
 /// Build a service, or say why there is none.
 async fn service(state: &AppState) -> Result<ModerationService, String> {
     let viewer_id = state
@@ -38,20 +48,12 @@ async fn service(state: &AppState) -> Result<ModerationService, String> {
 }
 
 /// The channels this account moderates.
-///
-/// Fetched once per session and cached: the list changes when someone is modded
-/// or unmodded, which is rare, and the answer decides whether moderation
-/// controls appear at all.
 #[tauri::command]
 #[specta::specta]
 pub async fn moderated_channels(
     state: State<'_, AppState>,
 ) -> Result<Vec<ModeratedChannel>, String> {
-    if let Some(cached) = state.moderated.read().await.as_ref() {
-        return Ok(cached.clone());
-    }
-
-    let channels = service(&state)
+    Ok(service(&state)
         .await?
         .moderated_channels()
         .await
@@ -62,10 +64,7 @@ pub async fn moderated_channels(
             login: c.broadcaster_login,
             name: c.broadcaster_name,
         })
-        .collect::<Vec<_>>();
-
-    *state.moderated.write().await = Some(channels.clone());
-    Ok(channels)
+        .collect())
 }
 
 /// Time a user out, or ban them when `seconds` is absent.
@@ -132,6 +131,44 @@ pub async fn moderate_delete(
         .delete_message(&UserId(broadcaster_id), message_id.as_deref())
         .await
         .map_err(|error| describe(&error, what))
+}
+
+/// Get the current pin if its message is still available.
+#[tauri::command]
+#[specta::specta]
+pub async fn pinned_message(
+    state: State<'_, AppState>,
+    broadcaster_id: String,
+) -> Result<Option<PinnedMessage>, String> {
+    let pin = service(&state)
+        .await?
+        .pinned_message(&UserId(broadcaster_id))
+        .await
+        .map_err(|error| describe(&error, "read the pinned message"))?;
+
+    Ok(pin.and_then(|pin| {
+        Some(PinnedMessage {
+            message_id: pin.message_id,
+            sender_login: pin.sender_user_login,
+            sender_name: pin.sender_user_name,
+            starts_at: pin.starts_at,
+            text: pin.message?.text,
+        })
+    }))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn moderate_pin(
+    state: State<'_, AppState>,
+    broadcaster_id: String,
+    message_id: String,
+) -> Result<(), String> {
+    service(&state)
+        .await?
+        .pin_message(&UserId(broadcaster_id), &message_id)
+        .await
+        .map_err(|error| describe(&error, "pin that message"))
 }
 
 /// Change the room's settings, leaving alone whatever is not named.
