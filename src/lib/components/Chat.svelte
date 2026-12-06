@@ -87,6 +87,17 @@
     });
   });
 
+  /** The channel being read, as the moderation API names it. */
+  const channelId = $derived(channel?.channel.user.id ?? null);
+  const canModerate = $derived(moderation.canModerate(channelId ?? undefined));
+  const viewerId = $derived(auth.status.kind === 'authenticated' ? auth.status.userId : null);
+
+  let pin = $state<PinnedMessage | null>(null);
+  let hiddenPin = $state<string | null>(null);
+  let pinRevision = $state(0);
+  const pinKey = $derived(pin && JSON.stringify([viewerId, channelId, pin.messageId, pin.startsAt]));
+  const pinHidden = $derived(pinKey !== null && pinKey === hiddenPin);
+
   /** The trigger only earns its place in the field when it has something to offer. */
   const showCommands = $derived(chatSettings.showCommandButton && advertised.length > 0);
 
@@ -669,21 +680,6 @@
 
     menuFor(message, { x: event.clientX, y: event.clientY }, url);
   }
-
-  /**
-   * What right-clicking a message offers. Assembled here rather than in the row
-   * so the menu has the composer and the user card in reach.
-   */
-  /** The channel being read, as the moderation API names it. */
-  const channelId = $derived(channel?.channel.user.id ?? null);
-  const canModerate = $derived(moderation.canModerate(channelId ?? undefined));
-  const viewerId = $derived(auth.status.kind === 'authenticated' ? auth.status.userId : null);
-
-  let pin = $state<PinnedMessage | null>(null);
-  let hiddenPin = $state<string | null>(null);
-  let pinRevision = $state(0);
-  const pinKey = $derived(pin && JSON.stringify([viewerId, channelId, pin.messageId, pin.startsAt]));
-  const pinHidden = $derived(pinKey !== null && pinKey === hiddenPin);
 
   // Helix only lets moderators and channel owners read pins, and offers no
   // pin events. Read the selected channel immediately, then poll it serially.

@@ -28,41 +28,16 @@ class AuthStore {
   actionError = $state<string | null>(null);
 
   #unlisten: (() => void) | null = null;
-  #revision = 0;
 
   async start(): Promise<void> {
     const unlisten = await events.authChanged.listen((event) => {
-      this.#revision += 1;
       this.status = event.payload;
     });
     this.#unlisten = unlisten;
-    const revision = this.#revision;
-    const status = unwrap(await commands.authStatus());
-    if (revision === this.#revision) this.status = status;
-  }
-
-  /** Recover the terminal login status if the webview missed the event. */
-  async refreshPendingLogin(): Promise<void> {
-    if (this.busy || this.status.kind !== 'awaitingUser') return;
-
-    const revision = this.#revision;
-    try {
-      const result = await commands.authStatus();
-      if (
-        revision === this.#revision &&
-        result.status === 'ok' &&
-        result.data.kind !== 'awaitingUser'
-      ) {
-        this.#revision += 1;
-        this.status = result.data;
-      }
-    } catch (error) {
-      console.debug('could not check Twitch login status', error);
-    }
+    this.status = unwrap(await commands.authStatus());
   }
 
   stop(): void {
-    this.#revision += 1;
     this.#unlisten?.();
     this.#unlisten = null;
   }
@@ -72,7 +47,6 @@ class AuthStore {
    * plain login never widens consent for a feature the user has not turned on.
    */
   async login(whispers = false, moderation = false): Promise<void> {
-    this.#revision += 1;
     this.busy = true;
     this.actionError = null;
     try {
@@ -97,7 +71,6 @@ class AuthStore {
   }
 
   async cancel(): Promise<void> {
-    this.#revision += 1;
     this.busy = true;
     try {
       this.status = unwrap(await commands.authCancel());
@@ -107,7 +80,6 @@ class AuthStore {
   }
 
   async logout(): Promise<void> {
-    this.#revision += 1;
     this.busy = true;
     try {
       this.status = unwrap(await commands.authLogout());

@@ -33,23 +33,6 @@
     void copyCode(code);
     return () => clearTimeout(copyTimer);
   });
-
-  // The backend owns device polling. Re-read its local status while the code
-  // is visible so a missed event cannot leave the user waiting indefinitely.
-  $effect(() => {
-    if (!awaiting) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    async function check() {
-      await auth.refreshPendingLogin();
-      if (active) timer = setTimeout(() => void check(), 2000);
-    }
-    void check();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  });
 </script>
 
 <div class="login">
