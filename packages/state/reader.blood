@@ -75,6 +75,10 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .Reply { id } => { m.reply_to = .Some(id.clone()); m.menu = .None; m.jobs.push(.FocusComposer) }
         .Scroll { by } => scroll(mut m, by)
         .Jump { id } => jump(mut m, id)
+        .Revisit { login, id } => {
+            if !(m.channel is .Some(c) && c.channel.user.login.as_str() == login) { m.act(.Pick { login: login.clone() }) }
+            jump(mut m, id)
+        }
         .FoldPin => if m.pin is .Some(p) { m.unfolded_pin = if m.pin_open() { "" } else { pin_key(p) } }
         .PinMessage { id } => {
             m.menu = .None

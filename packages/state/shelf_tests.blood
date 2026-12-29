@@ -160,3 +160,23 @@ test "the search finds one's own channels at once, and Twitch's on request" {
     m.act(.Show { panel: .Search })
     assert m.search == "" && !m.can_ask()
 }
+
+test "activity lists what happened in the channels left, and leads back there" {
+    let m = ready()?
+    m.settings.activity.moderators = true
+    let here = line("here", "10", "5", "mod", "at alice")?
+    here.author.badges.push(lurkn.core.Badge { set_id: "moderator", version: "1" })
+    here.sent_at_ms = 1_000
+    say_in(mut m, here)
+    m.act(.Pick { login: "bobby" })
+    let .Some(open) = m.channel else { std.test.fail_msg("no channel"); return }
+    let there = line("there", open.channel.user.id.text, "5", "mod", "at bobby")?
+    there.author.badges.push(lurkn.core.Badge { set_id: "moderator", version: "1" })
+    there.sent_at_ms = 2_000
+    say_in(mut m, there)
+    let list = m.activity()
+    assert [h.message.id.text.clone() for h in list] == ["there", "here"]
+    assert list[1].channel.display_name == "alice"
+    m.act(.Revisit { login: "alice", id: "here" })
+    assert open_login(m) == "alice" && m.flash == .Some("here")
+}

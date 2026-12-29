@@ -757,7 +757,7 @@ test "the activity list holds the kinds the reader wants" {
     m.act(.Flip { which: .ActivityModerators })
     assert m.activity().len() == 2
     m.act(.Flip { which: .ActivitySubs })
-    assert m.activity().len() == 1 && m.activity()[0].id.text == "m"
+    assert m.activity().len() == 1 && m.activity()[0].message.id.text == "m"
 }
 
 test "a colour applies once it is one, a port and a font when they are taken over" {

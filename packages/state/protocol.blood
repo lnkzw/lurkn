@@ -136,6 +136,8 @@ pub enum Msg {
     Newest
     /// Brings a message of the log into view and marks it.
     Jump { id: str }
+    /// Shows a message in the channel it was written in.
+    Revisit { login: str, id: str }
     /// Shows the whole title of the stream, or one line of it.
     UnfoldTitle
     /// Shows the whole pinned message, or one line of it.

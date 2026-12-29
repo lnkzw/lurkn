@@ -314,15 +314,30 @@ pub fn Model.conversations(m: Model) -> Vec<lurkn.core.Whisper> {
     out
 }
 
-/// Every message the activity panel lists, the newest first.
-pub fn Model.activity(m: Model) -> Vec<lurkn.core.ChatMessage> {
-    let out: Vec<lurkn.core.ChatMessage> = []
-    let i = m.log.len()
-    while i > 0 && out.len() < 100 {
-        i -= 1
-        if lurkn.core.is_activity(m.log[i], m.settings.activity) { out.push(m.log[i].clone()) }
-    }
+/// Something the activity panel lists, and the channel it happened in.
+pub struct Happening { pub channel: lurkn.core.User, pub message: lurkn.core.ChatMessage }
+
+/// What the activity panel lists, the newest first: from the open chat and from those the reader
+/// left, for as long as they are kept.
+pub fn Model.activity(m: Model) -> Vec<Happening> {
+    let out: Vec<Happening> = []
+    if m.channel is .Some(c) { gather(mut out, m, c.channel.user, m.log) }
+    for s in m.shelf { gather(mut out, m, s.channel, s.log) }
+    out.sort_by { (a: Happening, b: Happening) -> Ordering => b.message.sent_at_ms.cmp(a.message.sent_at_ms) }
+    if out.len() > 100 { out.truncate(100) }
     out
+}
+
+/// The newest of one chat: no more than the panel shows of all together.
+priv fn gather(mut out: Vec<Happening>, m: Model, channel: lurkn.core.User, log: Vec<lurkn.core.ChatMessage>) {
+    let i = log.len()
+    let found: u64 = 0
+    while i > 0 && found < 100 {
+        i -= 1
+        if !lurkn.core.is_activity(log[i], m.settings.activity) { continue }
+        out.push(Happening { channel: channel.clone(), message: log[i].clone() })
+        found += 1
+    }
 }
 
 /// Every picture the state can ask the window to draw, the ones in view first: there is not room

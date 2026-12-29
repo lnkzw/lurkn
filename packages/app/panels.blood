@@ -161,14 +161,19 @@ fn activity(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let list = m.activity()
     if list.is_empty() { say(mut v, "empty", l.t("Subs, raids and bits show up here."), l.p.text_dim, 13.0, 0) }
-    for a in list {
-        let who = a.author.display_name.clone()
+    let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: l.radius })
+    for one in list {
+        let a = one.message
         let (what, color) = match a.event {
-            .Some(e) => (if e.kind is .Cheer { l.t(": ${e.count ?? 0} bits") } else { e.text.clone() }, event_ink(e.kind, l))
-            .None => (who, l.p.text_dim)
+            .Some(e) => (if e.kind is .Cheer { "${a.author.display_name}${l.t(": ${e.count ?? 0} bits")}" } else { e.text.clone() }, event_ink(e.kind, l))
+            .None => (a.author.display_name.clone(), l.p.text_dim)
         }
-        v.col(a.id.text, ui.Box { gap: 2.0 }) { mut v =>
-            say(mut v, "what", "${clock_text(a.sent_at_ms, app.zone_s)} $what", color, 12.5, ui.FACE_SEMIBOLD)
+        let login = one.channel.login.as_str().to_owned()
+        let id = a.id.text.clone()
+        v.col(a.id.text, ui.Box { gap: 2.0, pad: ui.Insets.xy(6.0, 5.0), style: hover }) { mut v =>
+            v.on_click(act(.Revisit { login: login.clone(), id: id.clone() }))
+            say(mut v, "where", "${clock_text(a.sent_at_ms, app.zone_s)} · ${one.channel.display_name}", l.p.text_dim, 11.5, 0)
+            say(mut v, "what", what, color, 12.5, ui.FACE_SEMIBOLD)
             if !a.raw_text.is_empty() { say(mut v, "text", a.raw_text, l.p.text, 12.5, 0) }
         }
     }
