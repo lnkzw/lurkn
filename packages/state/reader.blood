@@ -1,0 +1,369 @@
+/// What the reader does to the state.
+namespace lurkn.state
+
+pub fn Model.act(mut m: Model, msg: Msg) {
+    match msg {
+        .Login => { m.phase = .Contacting; m.jobs.push(.Login) }
+        .CancelLogin => { m.phase = .LoggedOut { why: "" }; m.jobs.push(.CancelLogin) }
+        .OpenActivation => if m.phase is .Code { url, .. } { m.jobs.push(.OpenUrl { url: url.clone() }) }
+        .Logout => log_out(mut m)
+        .Pick { login } => pick(mut m, login)
+        .Watch { login } => {
+            let parsed = lurkn.core.Login.parse(login) ?? return
+            m.jobs.push(.Watch { login: parsed })
+            if m.settings.browser.follow_chat { pick(mut m, login) }
+        }
+        .Refresh => if m.phase is .Ready && !m.loading { m.loading = true; m.jobs.push(.LoadFollows) }
+        .Draft { text } => { m.draft = text.clone(); m.error = ""; suggest(mut m) }
+        .Submit => submit(mut m)
+        .Complete { value } => accept(mut m, value)
+        .AcceptCompletion => if m.picked < m.completions.len() { accept(mut m, m.completions[m.picked].clone()) }
+        .MoveCompletion { down } => {
+            let n = m.completions.len()
+            if n > 0 { m.picked = if down { (m.picked + 1) % n } else { (m.picked + n - 1) % n } }
+        }
+        .Insert { word } => {
+            m.draft = std.text.concat("${m.draft.trim()} $word ".trim(), " ")
+            m.completions.clear()
+            m.jobs.push(.FocusComposer)
+        }
+        .Reply { id } => { m.reply_to = .Some(id.clone()); m.menu = .None; m.jobs.push(.FocusComposer) }
+        .Scroll { by } => scroll(mut m, by)
+        .ScrollSidebar { by } => {
+            let next = m.sidebar_skip.to_i64() + by
+            let most = m.follows.len().to_i64()
+            m.sidebar_skip = std.num.clamp(next, 0, if most > 0 { most - 1 } else { 0 }).to_u64()
+        }
+        .Newest => { m.anchor = .None; m.unseen = 0 }
+        .Menu { id } => m.menu = .Some(id.clone())
+        .Card { user } => {
+            m.card = .Some(user.clone())
+            m.profile = .None
+            m.menu = .None
+            if !user.id.text.is_empty() { m.jobs.push(.LoadProfile { id: user.id.clone() }) }
+        }
+        .Dismiss => dismiss(mut m)
+        .Copy { text } => { m.menu = .None; m.jobs.push(.Copy { text: text.clone() }) }
+        .OpenUrl { url } => m.jobs.push(.OpenUrl { url: url.clone() })
+        .DeleteMessage { id } => {
+            m.menu = .None
+            if m.channel is .Some(c) {
+                m.jobs.push(.DeleteMessage { channel: c.channel.user.id.clone(), id: lurkn.core.MessageId { text: id.clone() } })
+            }
+        }
+        .Ban { login, seconds } => moderate(mut m, match seconds {
+            .Some(s) => .Timeout { login: login.clone(), seconds: s, reason: "" }
+            .None => .Ban { login: login.clone(), reason: "" }
+        })
+        .Unban { login } => moderate(mut m, .Unban { login: login.clone() })
+        .Show { panel } => show(mut m, panel)
+        .SearchDraft { text } => m.search = text.clone()
+        .Search => {
+            m.searching = true
+            let query = m.search.trim().clone()
+            if query.is_empty() { m.jobs.push(.Suggest { follows: m.follows.clone() }) } else { m.jobs.push(.Search { query }) }
+        }
+        .WhisperTo { peer } => {
+            m.panel = .Whispers
+            m.card = .None
+            m.menu = .None
+            m.peer = .Some(peer.clone())
+            m.whisper_draft = ""
+            let changed = false
+            for i in 0..m.whispers.len() {
+                if m.whispers[i].peer_id == peer.id && !m.whispers[i].read { m.whispers[i].read = true; changed = true }
+            }
+            if changed { m.jobs.push(.SaveWhispers { list: m.whispers.clone() }) }
+        }
+        .WhisperList => m.peer = .None
+        .WhisperDraft { text } => m.whisper_draft = text.clone()
+        .WhisperSend => {
+            let .Some(peer) = m.peer else { return }
+            let text = m.whisper_draft.trim().clone()
+            if text.is_empty() || m.sending { return }
+            m.sending = true
+            m.whisper_draft = ""
+            m.jobs.push(.Whisper { to: peer.login.as_str().to_owned(), text })
+        }
+        .Flip { which } => flip(mut m, which)
+        .FontStep { bigger } => font_step(mut m, bigger)
+        .EmoteStep => {
+            m.settings.chat.emote_size = match m.settings.chat.emote_size { .Small => .Medium, .Medium => .Large, .Large => .Small }
+            settled(mut m)
+        }
+        .RuleDraft { list, text } => { set_draft(mut m, list, text); m.rule_error = "" }
+        .AddRule { list } => add_rule(mut m, list)
+        .RemoveRule { list, index } => remove_rule(mut m, list, index)
+    }
+}
+
+priv fn log_out(mut m: Model) {
+    m.jobs.push(.Listen { channels: [] })
+    m.jobs.push(.Logout)
+    m.jobs.push(.ForgetAccount)
+    m.follows.clear()
+    m.whispers.clear()
+    m.log.clear()
+    m.hits.clear()
+    m.moderates.clear()
+    m.channel = .None
+    m.peer = .None
+    m.panel = .None
+    m.me = .None
+    m.draft = ""
+    m.joined = false
+    m.phase = .LoggedOut { why: "" }
+}
+
+priv fn pick(mut m: Model, login: str) {
+    if known_channel(m, login) is .Some(c) {
+        if m.panel is .Search { m.panel = .None }
+        open_channel(mut m, c.clone(), true)
+    } else {
+        m.error = "Unknown channel"
+    }
+}
+
+/// Text fits Twitch's limit in characters, not bytes.
+pub fn characters(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) & 192 != 128 { n += 1 } }
+    n
+}
+
+priv fn vars(m: Model) -> lurkn.core.CommandVars {
+    let out = lurkn.core.CommandVars {}
+    if m.channel is .Some(c) {
+        out.channel_name = c.channel.user.login.as_str().to_owned()
+        out.channel_id = c.channel.user.id.text.clone()
+        out.stream_title = c.channel.title.clone() ?? ""
+        if c.channel.category is .Some(g) { out.stream_game = g.name.clone() }
+    }
+    if m.me is .Some(me) {
+        out.my_name = me.login.as_str().to_owned()
+        out.my_id = me.id.text.clone()
+    }
+    out
+}
+
+priv fn submit(mut m: Model) {
+    if m.sending || !(m.phase is .Ready) { return }
+    let .Some(c) = m.channel else { return }
+    let typed = m.draft.trim().clone()
+    let text = lurkn.core.expand_command(typed, m.settings.commands, vars(m)) ?? typed
+    if text.is_empty() { return }
+    match lurkn.core.parse_slash(text) {
+        .Usage(how) => { m.error = "Usage: $how"; return }
+        .Run(.Whisper { login, body }) => {
+            m.sending = true
+            clear_draft(mut m)
+            m.jobs.push(.Whisper { to: login.clone(), text: body.clone() })
+            return
+        }
+        .Run(command) => {
+            if !m.can_moderate() { m.error = "Only moderators can do that here"; return }
+            clear_draft(mut m)
+            moderate(mut m, command)
+            return
+        }
+        .None => ()
+    }
+    if text.starts_with("/") { m.error = "Twitch drops slash commands that apps send. Lurkn does not know this one."; return }
+    if characters(text) > MAX_MESSAGE { m.error = "Longer than $MAX_MESSAGE characters"; return }
+    let recent: Vec<i64> = [t for t in m.sent_at if m.now_ms - t < SEND_WINDOW_MS]
+    if recent.len() >= SEND_LIMIT { m.error = "Slow down: Twitch allows $SEND_LIMIT messages in 30 seconds"; return }
+    recent.push(m.now_ms)
+    m.sent_at = recent
+    let reply_to: Option<lurkn.core.MessageId> = if m.reply_to is .Some(id) { .Some(lurkn.core.MessageId { text: id.clone() }) } else { .None }
+    m.sending = true
+    clear_draft(mut m)
+    m.anchor = .None
+    m.unseen = 0
+    m.jobs.push(.Send { channel: c.channel.user.id.clone(), text, reply_to })
+}
+
+priv fn clear_draft(mut m: Model) {
+    m.draft = ""
+    m.error = ""
+    m.reply_to = .None
+    m.completions.clear()
+}
+
+priv fn moderate(mut m: Model, command: lurkn.core.SlashCommand) {
+    m.menu = .None
+    if m.channel is .Some(c) { m.jobs.push(.Moderate { channel: c.channel.user.id.clone(), command: command.clone() }) }
+}
+
+priv fn suggest(mut m: Model) {
+    m.completions.clear()
+    m.picked = 0
+    let token = lurkn.core.active_token(m.draft) ?? return
+    let items: Vec<str> = []
+    match token.kind {
+        .Emote => { m.completions = m.emotes.complete(token.query, 8); return }
+        .User => {
+            // Whoever spoke last is the likeliest to be answered.
+            let i = m.log.len()
+            while i > 0 {
+                i -= 1
+                let a = m.log[i].author.clone()
+                if !a.id.text.is_empty() && !items.contains(a.display_name) { items.push(a.display_name) }
+            }
+        }
+        .Command => if m.channel is .Some(c) { items = lurkn.core.title_commands(c.channel.title.clone() ?? "") }
+        .Slash => {
+            items.push("w")
+            if m.can_moderate() { for name in lurkn.core.MODERATOR_COMMANDS { items.push(name.clone()) } }
+            for c in m.settings.commands { if c.trigger.starts_with("/") { items.push(c.trigger[1..c.trigger.len()].clone()) } }
+        }
+    }
+    m.completions = lurkn.core.rank(items, token.query, 8)
+}
+
+priv fn accept(mut m: Model, value: str) {
+    if lurkn.core.active_token(m.draft) is .Some(token) { m.draft = lurkn.core.complete(m.draft, token, value) }
+    m.completions.clear()
+    m.jobs.push(.FocusComposer)
+}
+
+priv fn scroll(mut m: Model, by: i64) {
+    let seen: Vec<str> = []
+    for message in m.log { if m.shows(message) { seen.push(message.id.text.clone()) } }
+    if seen.is_empty() { return }
+    let last = seen.len().to_i64() - 1
+    let at = last
+    if m.anchor is .Some(id) { for i in 0..seen.len() { if seen[i] == id { at = i.to_i64() } } }
+    let next = std.num.clamp(at - by, 0, last)
+    if next == last {
+        m.anchor = .None
+        m.unseen = 0
+    } else {
+        m.anchor = .Some(seen[next.to_u64()].clone())
+    }
+}
+
+priv fn dismiss(mut m: Model) {
+    if !m.completions.is_empty() { m.completions.clear(); return }
+    if m.menu is .Some { m.menu = .None; return }
+    if m.card is .Some { m.card = .None; return }
+    if m.reply_to is .Some { m.reply_to = .None; return }
+    if m.panel is .None { m.anchor = .None; m.unseen = 0 } else { m.panel = .None }
+}
+
+priv fn show(mut m: Model, panel: Panel) {
+    m.panel = if m.panel == panel { .None } else { panel }
+    m.menu = .None
+    m.card = .None
+    m.error = ""
+    if m.panel is .Search && m.hits.is_empty() { m.jobs.push(.Suggest { follows: m.follows.clone() }) }
+}
+
+priv fn flip(mut m: Model, which: Toggle) {
+    match which {
+        .LightTheme => m.settings.theme = if m.settings.theme is .Light { .Dark } else { .Light }
+        .Timestamps => m.settings.chat.show_timestamps = !m.settings.chat.show_timestamps
+        .Badges => m.settings.chat.show_badges = !m.settings.chat.show_badges
+        .AlternateRows => m.settings.chat.alternate_backgrounds = !m.settings.chat.alternate_backgrounds
+        .ChannelEvents => m.settings.chat.show_channel_events = !m.settings.chat.show_channel_events
+        .Mentions => m.settings.chat.highlight_mentions = !m.settings.chat.highlight_mentions
+        .History => m.settings.chat.history_on_join = !m.settings.chat.history_on_join
+        .ShowOffline => { m.settings.sidebar.show_offline = !m.settings.sidebar.show_offline; m.sidebar_skip = 0 }
+        .NotifyLive => m.settings.notifications.live = !m.settings.notifications.live
+        .NotifyWhispers => m.settings.notifications.whispers = !m.settings.notifications.whispers
+        .NotifyHighlights => m.settings.notifications.highlights = !m.settings.notifications.highlights
+        .NewWindow => m.settings.browser.new_window = !m.settings.browser.new_window
+        .PlayerPage => m.settings.browser.page = if m.settings.browser.page is .Player { .Channel } else { .Player }
+        .SyncWindow => m.settings.browser.sync_window = !m.settings.browser.sync_window
+        .SyncOverlayChat => m.settings.browser.sync_chat_layout = if m.settings.browser.sync_chat_layout is .Overlay { .Sidebar } else { .Overlay }
+        .FollowChat => m.settings.browser.follow_chat = !m.settings.browser.follow_chat
+        .Overlay => m.settings.overlay.enabled = !m.settings.overlay.enabled
+        .OverlayOpenChannel => m.settings.overlay.source = if m.settings.overlay.source is .Open { .Own } else { .Open }
+        .OverlayPlain => m.settings.overlay.layout = if m.settings.overlay.layout is .Plain { .Bubbles } else { .Plain }
+        .OverlayBadges => m.settings.overlay.show_badges = !m.settings.overlay.show_badges
+        .OverlayOutline => m.settings.overlay.outline = !m.settings.overlay.outline
+        .OverlayHideCommands => m.settings.overlay.hide_commands = !m.settings.overlay.hide_commands
+    }
+    settled(mut m)
+    if which is .Overlay || which is .OverlayOpenChannel {
+        if !m.settings.overlay.enabled { m.overlay_url = "" }
+        if m.phase is .Ready {
+            listen(mut m)
+            if overlay_own(m) { if m.me is .Some(me) { m.jobs.push(.LoadEmotes { channel: me.id.clone() }) } }
+        }
+    }
+}
+
+/// After any change of the settings: the compiled rules follow, and the file does.
+priv fn settled(mut m: Model) {
+    m.rules = lurkn.core.ChatRules.compile(m.settings)
+    m.filters = filters_of(m.settings)
+    m.jobs.push(.SaveSettings { settings: m.settings.clone() })
+}
+
+pub fn Model.rule_draft(m: Model, list: RuleList) -> str {
+    match list {
+        .Highlights => m.drafts.highlights.clone()
+        .IgnoredUsers => m.drafts.ignored_users.clone()
+        .IgnoredPhrases => m.drafts.ignored_phrases.clone()
+        .Filters => m.drafts.filters.clone()
+        .Commands => m.drafts.commands.clone()
+    }
+}
+
+priv fn set_draft(mut m: Model, list: RuleList, text: str) {
+    match list {
+        .Highlights => m.drafts.highlights = text.clone()
+        .IgnoredUsers => m.drafts.ignored_users = text.clone()
+        .IgnoredPhrases => m.drafts.ignored_phrases = text.clone()
+        .Filters => m.drafts.filters = text.clone()
+        .Commands => m.drafts.commands = text.clone()
+    }
+}
+
+/// The entries of a rule list as the settings show them.
+pub fn Model.rule_entries(m: Model, list: RuleList) -> Vec<str> {
+    match list {
+        .Highlights => [p.pattern.clone() for p in m.settings.highlights.phrases]
+        .IgnoredUsers => m.settings.ignores.users.clone()
+        .IgnoredPhrases => [p.pattern.clone() for p in m.settings.ignores.phrases]
+        .Filters => [f.expression.clone() for f in m.settings.filters]
+        .Commands => ["${c.trigger} → ${c.template}" for c in m.settings.commands]
+    }
+}
+
+priv fn add_rule(mut m: Model, list: RuleList) {
+    let text = m.rule_draft(list).trim().clone()
+    if text.is_empty() { return }
+    if m.rule_entries(list).len() >= lurkn.core.MAX_RULES { m.rule_error = "That list is full"; return }
+    match list {
+        .Highlights => m.settings.highlights.phrases.push(lurkn.core.HighlightPhrase { pattern: text })
+        .IgnoredUsers => m.settings.ignores.users.push(lurkn.core.normalize_login(text))
+        .IgnoredPhrases => m.settings.ignores.phrases.push(lurkn.core.IgnorePhrase { pattern: text })
+        .Filters => {
+            let wrong: Option<str> = try { let _ = lurkn.core.Filter.parse(text)?; .None } catch { e => .Some(e.message) }
+            if wrong is .Some(why) { m.rule_error = why.clone(); return }
+            m.settings.filters.push(lurkn.core.ChatFilter { name: text.clone(), expression: text })
+        }
+        .Commands => {
+            let typed = lurkn.core.words(text)
+            if typed.len() < 2 { m.rule_error = "A command is a trigger and what it becomes: /hi Hello {1}"; return }
+            let template = text[typed[0].len()..text.len()].trim().clone()
+            m.settings.commands.push(lurkn.core.CustomCommand { trigger: typed[0].clone(), template })
+        }
+    }
+    set_draft(mut m, list, "")
+    m.rule_error = ""
+    settled(mut m)
+}
+
+priv fn remove_rule(mut m: Model, list: RuleList, index: u64) {
+    if index >= m.rule_entries(list).len() { return }
+    match list {
+        .Highlights => { let _ = try m.settings.highlights.phrases.remove(index) }
+        .IgnoredUsers => { let _ = try m.settings.ignores.users.remove(index) }
+        .IgnoredPhrases => { let _ = try m.settings.ignores.phrases.remove(index) }
+        .Filters => { let _ = try m.settings.filters.remove(index) }
+        .Commands => { let _ = try m.settings.commands.remove(index) }
+    }
+    settled(mut m)
+}

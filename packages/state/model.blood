@@ -1,0 +1,322 @@
+/// The whole state of the app.
+namespace lurkn.state
+
+pub const MAX_LOG: u64 = 500
+pub const MAX_MESSAGE: u64 = 500
+const POLL_MS: i64 = 60_000
+const POLL_JITTER_MS: i64 = 10_000
+const RETRY_MS: i64 = 10_000
+/// A jump this big between two beats means the computer slept.
+const WAKE_GAP_MS: i64 = 30_000
+const FOLLOWS_MAX_AGE_MS: i64 = 900_000
+/// After a gap this long nobody just "went live": the list is simply new.
+const QUIET_GAP_MS: i64 = 300_000
+const SEND_WINDOW_MS: i64 = 30_000
+const SEND_LIMIT: u64 = 20
+
+pub enum Phase {
+    /// Looking for a saved login.
+    Starting
+    LoggedOut { why: str }
+    Contacting
+    Code { code: str, url: str }
+    Ready
+}
+
+/// Which text a rule list's input holds.
+pub struct RuleDrafts {
+    pub highlights: str = ""
+    pub ignored_users: str = ""
+    pub ignored_phrases: str = ""
+    pub filters: str = ""
+    pub commands: str = ""
+}
+
+pub struct Model {
+    pub phase: Phase
+    pub me: Option<lurkn.core.User>
+    pub now_ms: i64
+    pub settings: lurkn.core.Settings
+
+    pub follows: Vec<lurkn.core.FollowedChannel>
+    pub loading: bool
+    pub stale: str
+    pub sidebar_skip: u64
+
+    pub channel: Option<lurkn.core.FollowedChannel>
+    pub log: Vec<lurkn.core.ChatMessage>
+    /// How many messages have ever left the front of the log. Keeps row stripes still.
+    pub trimmed: u64
+    /// The message at the bottom of the view while the reader looks back; `None` follows chat.
+    pub anchor: Option<str>
+    pub unseen: u64
+    pub joined: bool
+    pub link: LinkState
+    pub room: lurkn.core.RoomState
+
+    pub draft: str
+    pub reply_to: Option<str>
+    pub completions: Vec<str>
+    pub picked: u64
+    pub sending: bool
+    pub error: str
+
+    pub panel: Panel
+    pub menu: Option<str>
+    pub card: Option<lurkn.core.ChatAuthor>
+    pub profile: Option<ProfileCard>
+
+    pub search: str
+    pub searching: bool
+    pub hits: Vec<lurkn.core.ChannelHit>
+
+    pub whispers: Vec<lurkn.core.Whisper>
+    pub peer: Option<lurkn.core.User>
+    pub whisper_draft: str
+    pub drafts: RuleDrafts
+    pub rule_error: str
+    pub overlay_url: str
+
+    priv key: std.crypto.SipKey
+    priv rules: lurkn.core.ChatRules
+    priv filters: Vec<lurkn.core.Filter>
+    priv global_sets: Vec<Vec<lurkn.core.Emote>>
+    priv channel_sets: Vec<Vec<lurkn.core.Emote>>
+    priv own_sets: Vec<Vec<lurkn.core.Emote>>
+    pub emotes: lurkn.wire.EmoteRegistry
+    priv own_emotes: lurkn.wire.EmoteRegistry
+    priv global_badges: Vec<BadgeArt>
+    priv channel_badges: Vec<BadgeArt>
+    priv moderates: Vec<str>
+
+    priv sent_at: Vec<i64>
+    priv next_poll_ms: i64
+    priv polled_ms: Option<i64>
+    priv follows_ms: i64
+    jobs: Vec<Job>
+}
+
+pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move follows: Vec<lurkn.core.FollowedChannel>,
+    last: Option<lurkn.core.User>, move whispers: Vec<lurkn.core.Whisper>) -> Model {
+    lurkn.core.sort_follows(mut follows)
+    let channel: Option<lurkn.core.FollowedChannel> = match last {
+        .Some(user) => .Some(blank_channel(user))
+        .None => .None
+    }
+    Model {
+        phase: .Starting, me: .None, now_ms: 0, settings: settings.clone(), follows, loading: false, stale: ""
+        sidebar_skip: 0, channel, log: [], trimmed: 0, anchor: .None, unseen: 0, joined: false, link: .Idle
+        room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
+        panel: .None, menu: .None, card: .None, profile: .None, search: "", searching: false, hits: []
+        whispers, peer: .None, whisper_draft: "", drafts: RuleDrafts {}, rule_error: "", overlay_url: "", key
+        rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
+        global_sets: [], channel_sets: [], own_sets: []
+        emotes: lurkn.wire.EmoteRegistry.empty(key), own_emotes: lurkn.wire.EmoteRegistry.empty(key)
+        global_badges: [], channel_badges: [], moderates: [], sent_at: [], next_poll_ms: 0, polled_ms: .None
+        follows_ms: 0, jobs: []
+    }
+}
+
+/// What the state wants done since the last call.
+pub fn Model.take_jobs(mut m: Model) -> Vec<Job> { std.mem.replace(mut m.jobs, []) }
+
+priv fn blank_channel(user: lurkn.core.User) -> lurkn.core.FollowedChannel {
+    lurkn.core.FollowedChannel { channel: lurkn.core.TwitchChannel { user: user.clone() } }
+}
+
+priv fn filters_of(s: lurkn.core.Settings) -> Vec<lurkn.core.Filter> {
+    let out: Vec<lurkn.core.Filter> = []
+    for f in s.filters {
+        if f.enabled { out.push(lurkn.core.Filter.parse(f.expression) ?? continue) }
+    }
+    out
+}
+
+pub fn Model.is_live(m: Model) -> bool {
+    if m.channel is .Some(c) { c.stream is .Some } else { false }
+}
+
+/// Whether the reader may moderate the open channel: their own, or one that made them a moderator.
+pub fn Model.can_moderate(m: Model) -> bool {
+    let .Some(c) = m.channel else { return false }
+    let .Some(me) = m.me else { return false }
+    me.id == c.channel.user.id || m.moderates.contains(c.channel.user.id.text)
+}
+
+/// Whether a message shows: channel events can be switched off, and every filter that is on
+/// has to let it through.
+pub fn Model.shows(m: Model, message: lurkn.core.ChatMessage) -> bool {
+    if message.event is .Some(e) && !(e.kind is .Cheer) && !m.settings.chat.show_channel_events { return false }
+    if m.filters.is_empty() || message.kind is .System { return true }
+    let .Some(c) = m.channel else { return true }
+    let ctx = lurkn.core.FilterContext { channel_login: c.channel.user.login.as_str().to_owned(), channel_live: c.stream is .Some }
+    for f in m.filters { if !f.passes(message, ctx) { return false } }
+    true
+}
+
+pub fn Model.find(m: Model, id: str) -> Option<lurkn.core.ChatMessage> {
+    for message in m.log { if message.id.text == id { return .Some(message.clone()) } }
+    .None
+}
+
+pub fn Model.unread_whispers(m: Model) -> u64 {
+    let n: u64 = 0
+    for w in m.whispers { if !w.read && !w.outgoing { n += 1 } }
+    n
+}
+
+/// One line per conversation, the newest first.
+pub fn Model.conversations(m: Model) -> Vec<lurkn.core.Whisper> {
+    let out: Vec<lurkn.core.Whisper> = []
+    let i = m.whispers.len()
+    while i > 0 {
+        i -= 1
+        let known = false
+        for w in out { if w.peer_id == m.whispers[i].peer_id { known = true } }
+        if !known { out.push(m.whispers[i].clone()) }
+    }
+    out
+}
+
+/// Every message the activity panel lists, the newest first.
+pub fn Model.activity(m: Model) -> Vec<lurkn.core.ChatMessage> {
+    let out: Vec<lurkn.core.ChatMessage> = []
+    let i = m.log.len()
+    while i > 0 && out.len() < 100 {
+        i -= 1
+        if lurkn.core.is_activity(m.log[i]) { out.push(m.log[i].clone()) }
+    }
+    out
+}
+
+/// Every picture the state can ask the window to draw. What is not in here can be let go.
+pub fn Model.pictures(m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in m.follows { if f.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
+    if m.channel is .Some(c) { if c.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
+    if m.profile is .Some(p) { if p.user.avatar_url is .Some(u) { out.push(u.clone()) } }
+    for message in m.log {
+        for b in message.author.badges {
+            let one = b.url_1x.clone() ?? continue
+            out.push(b.url_2x.clone() ?? one)
+        }
+        for t in message.tokens { if t is .Emote { emote } { out.push(emote_url(emote)) } }
+    }
+    out
+}
+
+pub fn emote_url(e: lurkn.core.Emote) -> str { e.url_2x.clone() ?? e.url_1x.clone() }
+
+priv fn listen(mut m: Model) {
+    let channels: Vec<lurkn.core.UserId> = []
+    if m.channel is .Some(c) { channels.push(c.channel.user.id.clone()) }
+    if overlay_own(m) {
+        if m.me is .Some(me) { if !channels.contains(me.id) { channels.push(me.id.clone()) } }
+    }
+    m.jobs.push(.Listen { channels })
+}
+
+priv fn overlay_own(m: Model) -> bool { m.settings.overlay.enabled && m.settings.overlay.source is .Own }
+
+/// Opens a channel's chat. `follow` also moves the synced window.
+priv fn open_channel(mut m: Model, target: lurkn.core.FollowedChannel, follow: bool) {
+    if m.channel is .Some(c) && c.channel.user.id == target.channel.user.id && m.joined { return }
+    m.channel = .Some(target.clone())
+    m.log.clear()
+    m.trimmed = 0
+    m.anchor = .None
+    m.unseen = 0
+    m.joined = true
+    m.room = lurkn.core.RoomState {}
+    m.reply_to = .None
+    m.menu = .None
+    m.card = .None
+    m.error = ""
+    m.channel_sets = []
+    m.channel_badges = []
+    m.emotes = lurkn.wire.EmoteRegistry.build(m.global_sets, m.key)
+    listen(mut m)
+    m.jobs.push(.LoadChannel { channel: target.channel.clone(), history: m.settings.chat.history_on_join })
+    m.jobs.push(.SaveCache { follows: m.follows.clone(), last: .Some(target.channel.user.clone()) })
+    if follow { m.jobs.push(.PageChannel { channel: target.channel.user.clone() }) }
+    m.jobs.push(.FocusComposer)
+}
+
+priv fn known_channel(m: Model, login: str) -> Option<lurkn.core.FollowedChannel> {
+    for f in m.follows { if f.channel.user.login.as_str() == login { return .Some(f.clone()) } }
+    for h in m.hits {
+        if h.login.as_str() == login {
+            let user = lurkn.core.User { id: h.id.clone(), login: h.login.clone(), display_name: h.display_name.clone() }
+            return .Some(blank_channel(user))
+        }
+    }
+    .None
+}
+
+/// Makes a message off the wire Lurkn's own: badges get their pictures, ignores and highlights
+/// apply, words become emotes. `None` when the reader does not want to see it.
+priv fn dress(m: Model, raw: lurkn.core.ChatMessage, own_channel: bool) -> Option<lurkn.core.ChatMessage> {
+    let message = raw.clone()
+    let mine = if m.me is .Some(me) { me.id == message.author.id } else { false }
+    // The reader always sees their own words, unmarked.
+    if !mine && !m.rules.screen(mut message) { return .None }
+    for i in 0..message.author.badges.len() {
+        let b = message.author.badges[i].clone()
+        if badge_art(m, b.set_id, b.version, own_channel) is .Some(art) {
+            message.author.badges[i].title = art.title.clone()
+            message.author.badges[i].url_1x = .Some(art.url.clone())
+        }
+    }
+    message.tokens = if own_channel { m.own_emotes.apply(message.tokens) } else { m.emotes.apply(message.tokens) }
+    if !mine && !(message.kind is .System) {
+        let login = message.author.login.as_str().to_owned()
+        if m.rules.highlight(message) is .Some(mark) {
+            message.highlighted = true
+            message.highlight_color = mark.color
+        } else if m.settings.chat.highlight_mentions && !m.rules.is_excluded(login) {
+            if m.me is .Some(me) && lurkn.core.mentions(message.raw_text, me.login.as_str().to_owned(), me.display_name) {
+                message.highlighted = true
+            }
+        }
+    }
+    .Some(message)
+}
+
+/// The channel's own art wins: subscriber badges only exist there.
+priv fn badge_art(m: Model, set_id: str, version: str, own_channel: bool) -> Option<BadgeArt> {
+    if !own_channel {
+        for b in m.channel_badges { if b.set_id == set_id && b.version == version { return .Some(b.clone()) } }
+    }
+    for b in m.global_badges { if b.set_id == set_id && b.version == version { return .Some(b.clone()) } }
+    .None
+}
+
+priv fn trim_log(mut m: Model) {
+    if m.log.len() <= MAX_LOG { return }
+    let extra = m.log.len() - MAX_LOG
+    m.log = m.log[extra..m.log.len()].to_vec()
+    m.trimmed += extra
+}
+
+priv fn append(mut m: Model, message: lurkn.core.ChatMessage) {
+    for known in m.log { if known.id == message.id { return } }
+    m.log.push(message.clone())
+    trim_log(mut m)
+    if m.anchor is .Some(id) {
+        m.unseen += 1
+        // What the reader was looking at has scrolled out of the log.
+        if m.find(id) is .None { m.anchor = .Some(m.log[0].id.text.clone()) }
+    }
+}
+
+/// A line in Lurkn's own words.
+priv fn say(mut m: Model, id: str, text: str, kind: lurkn.core.ChannelEventKind) {
+    let .Some(c) = m.channel else { return }
+    let line = lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: "lurkn-$id-${m.now_ms}-${m.log.len()}" }, channel_id: c.channel.user.id.clone()
+        author: lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "" }, login: c.channel.user.login.clone(), display_name: "" }
+        tokens: [], raw_text: "", sent_at_ms: m.now_ms, kind: .System
+        event: .Some(lurkn.core.ChannelEvent { kind, text: text.clone() })
+    }
+    append(mut m, line)
+}

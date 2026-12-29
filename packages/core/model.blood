@@ -100,3 +100,19 @@ priv fn viewers(f: FollowedChannel) -> Option<u32> {
 priv fn name_order(a: FollowedChannel, b: FollowedChannel) -> Ordering {
     a.channel.user.login.as_str().cmp(b.channel.user.login.as_str())
 }
+
+/// Swaps in a new set of live streams and sorts. A stream's title is newer than the channel's.
+pub fn apply_live(mut list: Vec<FollowedChannel>, live: Vec<Stream>) {
+    let by_id: Map<str, u64> = Map.new()
+    for i in 0..live.len() { by_id.insert(live[i].channel_id.text.clone(), i) }
+    for i in 0..list.len() {
+        if by_id.lookup(list[i].channel.user.id.text) is .Some(at) {
+            list[i].channel.title = .Some(live[at].title.clone())
+            list[i].channel.category = live[at].category.clone()
+            list[i].stream = .Some(live[at].clone())
+        } else {
+            list[i].stream = .None
+        }
+    }
+    sort_follows(mut list)
+}

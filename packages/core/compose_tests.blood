@@ -39,6 +39,9 @@ test "only the word being typed is completed" {
     assert active_token("a:b") is .None
     assert active_token("@bob ") is .None
     assert active_token("") is .None
+    assert active_token("ä") is .None
+    assert active_token("hi 🎉ü") is .None
+    assert active_token("@ü") == .Some(ActiveToken { kind: .User, query: "ü", start: 0 })
 }
 
 test "a prefix beats a match inside, and the short name wins" {

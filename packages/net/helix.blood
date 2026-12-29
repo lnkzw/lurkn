@@ -168,7 +168,7 @@ needs { http.Client, Session, std.sys.Clock } fails { NetError } {
         })
     }
     describe_channels(mut list)
-    apply_live(mut list, live_follows(me)?)
+    lurkn.core.apply_live(mut list, live_follows(me)?)
     list
 }
 
@@ -208,29 +208,13 @@ priv fn describe_channels(mut list: Vec<lurkn.core.FollowedChannel>) needs { htt
     }
 }
 
-/// Swaps in a new set of live streams and sorts. A stream's title is newer than the channel's.
-pub fn apply_live(mut list: Vec<lurkn.core.FollowedChannel>, live: Vec<lurkn.core.Stream>) {
-    let by_id: Map<str, u64> = Map.new()
-    for i in 0..live.len() { by_id.insert(live[i].channel_id.text.clone(), i) }
-    for i in 0..list.len() {
-        if by_id.lookup(list[i].channel.user.id.text) is .Some(at) {
-            list[i].channel.title = .Some(live[at].title.clone())
-            list[i].channel.category = live[at].category.clone()
-            list[i].stream = .Some(live[at].clone())
-        } else {
-            list[i].stream = .None
-        }
-    }
-    lurkn.core.sort_follows(mut list)
-}
-
 /// A channel the reader does not follow, with the same data as one they do.
 pub fn channel_state(user: lurkn.core.User) -> lurkn.core.FollowedChannel
 needs { http.Client, Session, std.sys.Clock } fails { NetError } {
     let list: Vec<lurkn.core.FollowedChannel> = [lurkn.core.FollowedChannel { channel: lurkn.core.TwitchChannel { user: user.clone() } }]
     describe_channels(mut list)
     let page = get<StreamDto>(url_of("streams", [("user_id", user.id.text.clone())]))?
-    apply_live(mut list, streams_of(page.data))
+    lurkn.core.apply_live(mut list, streams_of(page.data))
     list[0].clone()
 }
 

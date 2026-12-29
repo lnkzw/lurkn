@@ -1,0 +1,159 @@
+/// The three languages of the app: what the reader does (`Msg`), what comes back from the
+/// outside (`News`), and what the state wants done (`Job`).
+namespace lurkn.state
+
+@derive(Copy, Eq, Show)
+pub enum Panel { None, Settings, Search, Whispers, Activity, Emotes }
+
+@derive(Copy, Eq, Show)
+pub enum Toggle {
+    LightTheme
+    Timestamps
+    Badges
+    AlternateRows
+    ChannelEvents
+    Mentions
+    History
+    ShowOffline
+    NotifyLive
+    NotifyWhispers
+    NotifyHighlights
+    NewWindow
+    PlayerPage
+    SyncWindow
+    SyncOverlayChat
+    FollowChat
+    Overlay
+    OverlayOpenChannel
+    OverlayPlain
+    OverlayBadges
+    OverlayOutline
+    OverlayHideCommands
+}
+
+/// The rule lists the reader edits as text, one entry each.
+@derive(Copy, Eq, Show)
+pub enum RuleList { Highlights, IgnoredUsers, IgnoredPhrases, Filters, Commands }
+
+@derive(Eq, Show)
+pub enum Msg {
+    Login
+    CancelLogin
+    OpenActivation
+    Logout
+    Pick { login: str }
+    Watch { login: str }
+    Refresh
+    Draft { text: str }
+    Submit
+    Complete { value: str }
+    AcceptCompletion
+    MoveCompletion { down: bool }
+    Insert { word: str }
+    Reply { id: str }
+    /// Positive scrolls towards older messages.
+    Scroll { by: i64 }
+    ScrollSidebar { by: i64 }
+    Newest
+    Menu { id: str }
+    Card { user: lurkn.core.ChatAuthor }
+    /// Closes whatever lies on top: a menu, a card, a reply, a panel.
+    Dismiss
+    Copy { text: str }
+    OpenUrl { url: str }
+    DeleteMessage { id: str }
+    Ban { login: str, seconds: Option<u32> }
+    Unban { login: str }
+    Show { panel: Panel }
+    SearchDraft { text: str }
+    Search
+    WhisperTo { peer: lurkn.core.User }
+    WhisperList
+    WhisperDraft { text: str }
+    WhisperSend
+    Flip { which: Toggle }
+    FontStep { bigger: bool }
+    EmoteStep
+    RuleDraft { list: RuleList, text: str }
+    AddRule { list: RuleList }
+    RemoveRule { list: RuleList, index: u64 }
+}
+
+@derive(Eq, Show)
+pub enum LinkState { Idle, Connecting, Connected, Waiting { attempt: u32 }, Stopped { why: str } }
+
+@derive(Eq, Show)
+pub struct BadgeArt { pub set_id: str, pub version: str, pub url: str, pub title: str }
+
+@derive(Eq, Show)
+pub struct ProfileCard { pub user: lurkn.core.User, pub description: str, pub created_at_ms: Option<i64> }
+
+pub enum News {
+    /// The five second beat, with the wall clock.
+    Tick { now_ms: i64 }
+    LoggedOut { why: str }
+    LoginCode { code: str, url: str }
+    LoggedIn { me: lurkn.core.User }
+    Follows { list: Vec<lurkn.core.FollowedChannel> }
+    FollowsFailed { why: str }
+    Live { streams: Vec<lurkn.core.Stream> }
+    LiveFailed { why: str }
+    ChannelInfo { info: lurkn.core.FollowedChannel }
+    GlobalEmotes { sets: Vec<Vec<lurkn.core.Emote>> }
+    ChannelEmotes { channel: lurkn.core.UserId, sets: Vec<Vec<lurkn.core.Emote>> }
+    Badges { channel: Option<lurkn.core.UserId>, list: Vec<BadgeArt> }
+    History { channel: lurkn.core.UserId, list: Vec<lurkn.core.ChatMessage> }
+    Room { channel: lurkn.core.UserId, state: lurkn.core.RoomState }
+    Moderates { channels: Vec<str> }
+    Chat { event: lurkn.wire.ChatEvent }
+    Link { state: LinkState }
+    NotJoined { channel: lurkn.core.UserId, why: str }
+    Sent
+    /// The message did not go out: the draft comes back.
+    SendFailed { text: str, why: str }
+    WhisperSent { whisper: lurkn.core.Whisper }
+    Hits { query: str, list: Vec<lurkn.core.ChannelHit> }
+    Profile { card: ProfileCard }
+    /// Something the reader asked for did not work.
+    Failed { why: str }
+    PageFont { bigger: bool }
+    OverlayAt { url: str }
+}
+
+pub enum Job {
+    Login
+    CancelLogin
+    Logout
+    LoadGlobals
+    LoadFollows
+    PollLive
+    /// Emotes, badges, room state and, when the reader wants it, history.
+    LoadChannel { channel: lurkn.core.TwitchChannel, history: bool }
+    LoadEmotes { channel: lurkn.core.UserId }
+    /// The channels the chat connection has to carry.
+    Listen { channels: Vec<lurkn.core.UserId> }
+    Send { channel: lurkn.core.UserId, text: str, reply_to: Option<lurkn.core.MessageId> }
+    Whisper { to: str, text: str }
+    Moderate { channel: lurkn.core.UserId, command: lurkn.core.SlashCommand }
+    DeleteMessage { channel: lurkn.core.UserId, id: lurkn.core.MessageId }
+    Search { query: str }
+    Suggest { follows: Vec<lurkn.core.FollowedChannel> }
+    Lookup { login: str }
+    LoadProfile { id: lurkn.core.UserId }
+    Watch { login: lurkn.core.Login }
+    OpenUrl { url: str }
+    Copy { text: str }
+    Notify { title: str, body: str }
+    SaveSettings { settings: lurkn.core.Settings }
+    SaveCache { follows: Vec<lurkn.core.FollowedChannel>, last: Option<lurkn.core.User> }
+    SaveWhispers { list: Vec<lurkn.core.Whisper> }
+    ForgetAccount
+    FocusComposer
+    // What the pages in the browser have to hear.
+    PageChannel { channel: lurkn.core.User }
+    PageMessages { channel: lurkn.core.UserId, list: Vec<lurkn.core.ChatMessage> }
+    PageHistory { channel: lurkn.core.UserId, list: Vec<lurkn.core.ChatMessage> }
+    PageDelete { channel: lurkn.core.UserId, id: str }
+    PageClearUser { channel: lurkn.core.UserId, login: str }
+    PageClear { channel: lurkn.core.UserId }
+}

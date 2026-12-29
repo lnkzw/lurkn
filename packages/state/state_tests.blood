@@ -1,0 +1,319 @@
+namespace lurkn.state
+
+priv fn key() -> std.crypto.SipKey { std.crypto.SipKey.from_bytes([7; 16]) }
+
+priv fn person(id: str, login: str) -> lurkn.core.User fails { lurkn.core.LoginError } {
+    lurkn.core.User { id: lurkn.core.UserId { text: id.clone() }, login: lurkn.core.Login.parse(login)?, display_name: login.clone() }
+}
+
+priv fn followed(id: str, login: str) -> lurkn.core.FollowedChannel fails { lurkn.core.LoginError } {
+    lurkn.core.FollowedChannel { channel: lurkn.core.TwitchChannel { user: person(id, login)? } }
+}
+
+priv fn on_air(id: str) -> lurkn.core.Stream {
+    lurkn.core.Stream { channel_id: lurkn.core.UserId { text: id.clone() }, title: "Title $id !drops", viewer_count: 5, started_at_ms: 0 }
+}
+
+priv fn line(id: str, channel: str, author: str, login: str, text: str) -> lurkn.core.ChatMessage fails { lurkn.core.LoginError } {
+    lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: id.clone() }, channel_id: lurkn.core.UserId { text: channel.clone() }
+        author: lurkn.core.ChatAuthor {
+            id: lurkn.core.UserId { text: author.clone() }, login: lurkn.core.Login.parse(login)?, display_name: login.clone()
+        }
+        tokens: [.Text { text: text.clone() }], raw_text: text.clone(), sent_at_ms: 1
+    }
+}
+
+/// Logged in as "reader" (1), follows alice (10) and bobby (20), alice's chat open.
+priv fn ready() -> Model fails { lurkn.core.LoginError } {
+    let m = Model.new(key(), lurkn.core.Settings {}, [], .None, [])
+    m.hear(.Tick { now_ms: 1_000_000 })
+    m.hear(.LoggedIn { me: person("1", "reader")? })
+    m.hear(.Follows { list: [followed("10", "alice")?, followed("20", "bobby")?] })
+    m.act(.Pick { login: "alice" })
+    let _ = m.take_jobs()
+    m
+}
+
+priv fn say_in(mut m: Model, message: lurkn.core.ChatMessage) { m.hear(.Chat { event: .Message { message: message.clone() } }) }
+
+/// The titles of the notifications among the pending jobs.
+priv fn notified(mut m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    for j in m.take_jobs() { if j is .Notify { title, .. } { out.push(title.clone()) } }
+    out
+}
+
+priv fn polls(mut m: Model) -> u64 {
+    let n: u64 = 0
+    for j in m.take_jobs() { if j is .PollLive { n += 1 } }
+    n
+}
+
+test "a login loads the follows and joins the last channel" {
+    let m = Model.new(key(), lurkn.core.Settings {}, [], .Some(person("10", "alice")?), [])
+    m.hear(.LoggedIn { me: person("1", "reader")? })
+    let follows = false
+    let joined = false
+    for j in m.take_jobs() {
+        if j is .LoadFollows { follows = true }
+        if j is .Listen { channels } { joined = channels.len() == 1 && channels[0].text == "10" }
+    }
+    assert follows
+    assert joined
+    assert m.phase is .Ready
+}
+
+test "going live notifies, but never on the first look or after a long gap" {
+    let m = ready()?
+    m.hear(.Live { streams: [on_air("10")] })
+    assert notified(mut m) == ["alice is live"]
+    m.hear(.Live { streams: [on_air("10")] })
+    assert notified(mut m).is_empty()
+    m.hear(.Tick { now_ms: 1_000_000 + 400_000 })
+    m.hear(.Live { streams: [on_air("10"), on_air("20")] })
+    assert notified(mut m).is_empty()
+}
+
+test "many channels at once are one notification" {
+    let m = ready()?
+    let list: Vec<lurkn.core.FollowedChannel> = []
+    let live: Vec<lurkn.core.Stream> = []
+    for i in 0..6 { list.push(followed("5$i", "channel_$i")?); live.push(on_air("5$i")) }
+    m.hear(.Follows { list })
+    let _ = m.take_jobs()
+    m.hear(.Live { streams: live })
+    assert notified(mut m) == ["6 channels went live"]
+}
+
+test "live channels are polled on time, at once after sleep, and soon after a failure" {
+    let m = ready()?
+    m.hear(.Tick { now_ms: 1_005_000 })
+    assert polls(mut m) == 0
+    m.hear(.Tick { now_ms: 1_200_000 })
+    assert polls(mut m) == 1
+    m.hear(.LiveFailed { why: "offline" })
+    m.hear(.Tick { now_ms: 1_205_000 })
+    assert polls(mut m) == 0
+    m.hear(.Tick { now_ms: 1_210_000 })
+    assert polls(mut m) == 1
+}
+
+test "chat of another channel stays out of the log" {
+    let m = ready()?
+    say_in(mut m, line("a", "10", "5", "chatter", "hi")?)
+    say_in(mut m, line("b", "20", "5", "chatter", "hi")?)
+    say_in(mut m, line("a", "10", "5", "chatter", "hi")?)
+    assert m.log.len() == 1
+}
+
+test "the log is a ring, and the reader's place survives it" {
+    let m = ready()?
+    for i in 0..MAX_LOG { say_in(mut m, line("m$i", "10", "5", "chatter", "x")?) }
+    m.act(.Scroll { by: 400 })
+    assert m.anchor == .Some("m99")
+    for i in 0..50 { say_in(mut m, line("n$i", "10", "5", "chatter", "x")?) }
+    assert m.log.len() == MAX_LOG
+    assert m.trimmed == 50
+    assert m.unseen == 50
+    assert m.anchor == .Some("m99")
+    for i in 50..101 { say_in(mut m, line("n$i", "10", "5", "chatter", "x")?) }
+    assert m.anchor == .Some(m.log[0].id.text.clone())
+    m.act(.Newest)
+    assert m.anchor is .None
+    assert m.unseen == 0
+}
+
+test "a name is a highlight, one's own words never are" {
+    let m = ready()?
+    say_in(mut m, line("a", "10", "5", "chatter", "hey Reader!")?)
+    say_in(mut m, line("b", "10", "1", "reader", "reader here")?)
+    assert m.log[0].highlighted
+    assert !m.log[1].highlighted
+}
+
+test "ignores apply to others and never to the reader" {
+    let m = ready()?
+    m.act(.RuleDraft { list: .IgnoredPhrases, text: "spoiler" })
+    m.act(.AddRule { list: .IgnoredPhrases })
+    say_in(mut m, line("a", "10", "5", "chatter", "a spoiler")?)
+    say_in(mut m, line("b", "10", "1", "reader", "a spoiler")?)
+    assert m.log.len() == 1
+    assert m.log[0].id.text == "b"
+    m.act(.RemoveRule { list: .IgnoredPhrases, index: 0 })
+    say_in(mut m, line("c", "10", "5", "chatter", "a spoiler")?)
+    assert m.log.len() == 2
+}
+
+test "a broken filter is refused with its reason, a good one hides" {
+    let m = ready()?
+    m.act(.RuleDraft { list: .Filters, text: "message.content contains" })
+    m.act(.AddRule { list: .Filters })
+    assert !m.rule_error.is_empty()
+    assert m.settings.filters.is_empty()
+}
+
+test "a message goes out once, and comes back when it fails" {
+    let m = ready()?
+    m.act(.Draft { text: "  hello  " })
+    m.act(.Reply { id: "a" })
+    m.act(.Submit)
+    m.act(.Submit)
+    let sent: Vec<str> = []
+    for j in m.take_jobs() {
+        if j is .Send { text, reply_to, .. } { sent.push(text.clone()); assert reply_to is .Some }
+    }
+    assert sent == ["hello"]
+    assert m.draft == ""
+    m.hear(.SendFailed { text: "hello", why: "no" })
+    assert m.draft == "hello"
+    assert m.error == "no"
+    assert !m.sending
+}
+
+test "the send limit is Twitch's" {
+    let m = ready()?
+    for i in 0..SEND_LIMIT { m.act(.Draft { text: "n$i" }); m.act(.Submit); m.hear(.Sent) }
+    let _ = m.take_jobs()
+    m.act(.Draft { text: "one more" })
+    m.act(.Submit)
+    assert m.take_jobs().is_empty()
+    assert m.draft == "one more"
+    m.hear(.Tick { now_ms: 1_031_000 })
+    m.act(.Submit)
+    assert m.sending
+}
+
+test "the length limit counts characters" {
+    assert characters("äöü🎉") == 4
+    let m = ready()?
+    m.act(.Draft { text: std.text.repeat("ä", 500) })
+    m.act(.Submit)
+    assert m.sending
+    m.hear(.Sent)
+    m.act(.Draft { text: std.text.repeat("ä", 501) })
+    m.act(.Submit)
+    assert !m.sending
+}
+
+test "slash commands are carried out or refused, never sent" {
+    let m = ready()?
+    m.act(.Draft { text: "/ban troll" })
+    m.act(.Submit)
+    assert m.take_jobs().is_empty()
+    m.hear(.Moderates { channels: ["10"] })
+    m.act(.Submit)
+    let jobs = m.take_jobs()
+    assert jobs.len() == 1
+    assert jobs[0] is .Moderate
+    m.act(.Draft { text: "/dance" })
+    m.act(.Submit)
+    assert m.take_jobs().is_empty()
+    assert !m.error.is_empty()
+}
+
+test "a moderator's actions mark and clear" {
+    let m = ready()?
+    let here = lurkn.core.UserId { text: "10" }
+    say_in(mut m, line("a", "10", "5", "chatter", "x")?)
+    say_in(mut m, line("b", "10", "6", "other_one", "y")?)
+    m.hear(.Chat { event: .UserCleared { channel: here.clone(), user: lurkn.core.UserId { text: "5" } } })
+    assert m.log[0].state is .Deleted
+    assert m.log[1].state is .Sent
+    m.hear(.Chat { event: .Deleted { channel: here.clone(), message: lurkn.core.MessageId { text: "b" } } })
+    assert m.log[1].state is .Deleted
+    m.hear(.Chat { event: .Cleared { channel: here } })
+    assert m.log.len() == 1
+    assert m.log[0].kind is .System
+}
+
+test "a raid out of the open channel is followed, any other is not" {
+    let m = ready()?
+    let elsewhere = lurkn.wire.Raid { from_id: lurkn.core.UserId { text: "20" }, from_name: "bobby", to: person("30", "carol")?, viewers: 7 }
+    m.hear(.Chat { event: .Raided { raid: elsewhere } })
+    assert m.channel is .Some(c) && c.channel.user.id.text == "10"
+    let raid = lurkn.wire.Raid { from_id: lurkn.core.UserId { text: "10" }, from_name: "alice", to: person("30", "carol")?, viewers: 7 }
+    m.hear(.Chat { event: .Raided { raid } })
+    assert m.channel is .Some(c) && c.channel.user.id.text == "30"
+    assert m.log.len() == 1
+}
+
+test "history goes above live chat, once, and stays quiet" {
+    let m = ready()?
+    m.act(.Flip { which: .NotifyHighlights })
+    say_in(mut m, line("c", "10", "5", "chatter", "live")?)
+    let _ = m.take_jobs()
+    let here = lurkn.core.UserId { text: "10" }
+    m.hear(.History { channel: here, list: [line("a", "10", "5", "chatter", "reader?")?, line("c", "10", "5", "chatter", "live")?] })
+    assert m.log.len() == 2
+    assert m.log[0].id.text == "a"
+    assert notified(mut m).is_empty()
+}
+
+test "late answers for a channel that was left are dropped" {
+    let m = ready()?
+    m.act(.Pick { login: "bobby" })
+    let old = lurkn.core.UserId { text: "10" }
+    m.hear(.Room { channel: old.clone(), state: lurkn.core.RoomState { emote_only: true } })
+    m.hear(.History { channel: old, list: [line("a", "10", "5", "chatter", "x")?] })
+    assert !m.room.emote_only
+    assert m.log.is_empty()
+}
+
+test "a whisper is saved before it is announced" {
+    let m = ready()?
+    let w = lurkn.core.Whisper {
+        id: "w1", peer_id: lurkn.core.UserId { text: "5" }, peer_login: lurkn.core.Login.parse("chatter")?
+        peer_name: "Chatter", outgoing: false, body: "psst", sent_at_ms: 1, read: false
+    }
+    m.hear(.Chat { event: .Whispered { whisper: w.clone() } })
+    let jobs = m.take_jobs()
+    assert jobs[0] is .SaveWhispers
+    assert jobs[1] is .Notify
+    assert m.unread_whispers() == 1
+    m.act(.WhisperTo { peer: person("5", "chatter")? })
+    assert m.unread_whispers() == 0
+    m.hear(.Chat { event: .Whispered { whisper: w } })
+    assert m.whispers.len() == 1
+}
+
+test "the overlay listens to the reader's own chat beside the open one" {
+    let m = ready()?
+    m.act(.Flip { which: .Overlay })
+    let heard: Vec<str> = []
+    for j in m.take_jobs() { if j is .Listen { channels } { for c in channels { heard.push(c.text.clone()) } } }
+    assert heard == ["10", "1"]
+    say_in(mut m, line("o", "1", "5", "chatter", "hi streamer")?)
+    assert m.log.is_empty()
+    let pages: u64 = 0
+    for j in m.take_jobs() { if j is .PageMessages { pages += 1 } }
+    assert pages == 1
+}
+
+test "completion knows who spoke, the title's commands and one's rights" {
+    let m = ready()?
+    say_in(mut m, line("a", "10", "5", "chatter", "x")?)
+    m.act(.Draft { text: "hi @cha" })
+    assert m.completions == ["chatter"]
+    m.act(.AcceptCompletion)
+    assert m.draft == "hi @chatter "
+    m.hear(.Live { streams: [on_air("10")] })
+    m.act(.Draft { text: "!dr" })
+    assert m.completions == ["drops"]
+    m.act(.Draft { text: "/ti" })
+    assert m.completions.is_empty()
+    m.hear(.Moderates { channels: ["10"] })
+    m.act(.Draft { text: "/ti" })
+    assert m.completions == ["timeout"]
+}
+
+test "logging out leaves nothing of the account" {
+    let m = ready()?
+    say_in(mut m, line("a", "10", "5", "chatter", "x")?)
+    m.act(.Logout)
+    assert m.log.is_empty() && m.follows.is_empty() && m.whispers.is_empty()
+    assert m.me is .None && m.channel is .None
+    let forgot = false
+    for j in m.take_jobs() { if j is .ForgetAccount { forgot = true } }
+    assert forgot
+}

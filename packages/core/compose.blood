@@ -162,14 +162,16 @@ pub fn active_token(draft: str) -> Option<ActiveToken> {
     let start = draft.len()
     while start > 0 && !is_space(draft.byte(start - 1)) { start -= 1 }
     if start == draft.len() { return .None }
-    let query = std.text.lower(draft[start + 1..draft.len()])
     let kind: CompletionKind = match draft.byte(start) {
         '@' => .User
         '!' => .Command
-        ':' => if query.is_empty() { return .None } else { .Emote }
-        '/' => if start > 0 { return .None } else { .Slash }
+        ':' => .Emote
+        '/' => .Slash
         _ => return .None
     }
+    // Only past a sigil is the next byte certain to start a character.
+    let query = std.text.lower(draft[start + 1..draft.len()])
+    if (kind is .Emote && query.is_empty()) || (kind is .Slash && start > 0) { return .None }
     .Some(ActiveToken { kind, query, start })
 }
 

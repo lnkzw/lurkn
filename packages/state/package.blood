@@ -1,0 +1,11 @@
+/// What Lurkn knows and how it changes. `caps: []`: everything it wants done leaves as a `Job`,
+/// so every rule in here runs in a test without a window, a network or a clock.
+Package {
+    name: "lurkn.state"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "lurkn.core", caps: [] }
+        Dep { name: "lurkn.wire", caps: [] }
+    ]
+}

@@ -1,0 +1,227 @@
+/// What the outside world does to the state.
+namespace lurkn.state
+
+pub fn Model.hear(mut m: Model, news: News) {
+    match news {
+        .Tick { now_ms } => tick(mut m, now_ms)
+        .LoggedOut { why } => {
+            m.phase = .LoggedOut { why: why.clone() }
+            m.me = .None
+            m.joined = false
+            m.link = .Idle
+        }
+        .LoginCode { code, url } => m.phase = .Code { code: code.clone(), url: url.clone() }
+        .LoggedIn { me } => logged_in(mut m, me)
+        .Follows { list } => {
+            m.loading = false
+            m.stale = ""
+            m.follows_ms = m.now_ms
+            m.follows = list.clone()
+            lurkn.core.sort_follows(mut m.follows)
+            polled(mut m)
+            sync_channel(mut m)
+            save_cache(mut m)
+            if m.hits.is_empty() && m.panel is .Search { m.jobs.push(.Suggest { follows: m.follows.clone() }) }
+        }
+        .FollowsFailed { why } => { m.loading = false; m.stale = why.clone() }
+        .Live { streams } => live(mut m, streams)
+        .LiveFailed { why } => { m.stale = why.clone(); m.next_poll_ms = m.now_ms + RETRY_MS }
+        .ChannelInfo { info } => if is_open(m, info.channel.user.id) { m.channel = .Some(info.clone()) }
+        .GlobalEmotes { sets } => { m.global_sets = sets.clone(); rebuild(mut m) }
+        .ChannelEmotes { channel, sets } => {
+            if is_open(m, channel) { m.channel_sets = sets.clone() }
+            if is_me(m, channel) { m.own_sets = sets.clone() }
+            rebuild(mut m)
+        }
+        .Badges { channel: .None, list } => m.global_badges = list.clone()
+        .Badges { channel: .Some(id), list } => if is_open(m, id) { m.channel_badges = list.clone() }
+        .History { channel, list } => if is_open(m, channel) { backfill(mut m, list) }
+        .Room { channel, state } => if is_open(m, channel) { m.room = state.clone() }
+        .Moderates { channels } => m.moderates = channels.clone()
+        .Chat { event } => chat(mut m, event)
+        .Link { state } => m.link = state.clone()
+        .NotJoined { channel, why } => if is_open(m, channel) { say(mut m, "join", "Could not join this chat: $why", .Other) }
+        .Sent => m.sending = false
+        .SendFailed { text, why } => {
+            m.sending = false
+            m.error = why.clone()
+            if m.draft.is_empty() { m.draft = text.clone() }
+        }
+        .WhisperSent { whisper } => { m.sending = false; keep_whisper(mut m, whisper) }
+        .Hits { query, list } => if query == m.search.trim() { m.searching = false; m.hits = list.clone() }
+        .Profile { card } => if m.card is .Some(c) && c.id == card.user.id { m.profile = .Some(card.clone()) }
+        .Failed { why } => { m.sending = false; m.searching = false; m.error = why.clone() }
+        .PageFont { bigger } => font_step(mut m, bigger)
+        .OverlayAt { url } => m.overlay_url = url.clone()
+    }
+}
+
+priv fn is_open(m: Model, id: lurkn.core.UserId) -> bool {
+    if m.channel is .Some(c) { c.channel.user.id == id } else { false }
+}
+priv fn is_me(m: Model, id: lurkn.core.UserId) -> bool { if m.me is .Some(me) { me.id == id } else { false } }
+
+priv fn logged_in(mut m: Model, me: lurkn.core.User) {
+    m.me = .Some(me.clone())
+    m.phase = .Ready
+    m.loading = true
+    m.polled_ms = .None
+    m.jobs.push(.LoadGlobals)
+    m.jobs.push(.LoadFollows)
+    if overlay_own(m) { m.jobs.push(.LoadEmotes { channel: me.id.clone() }) }
+    if m.channel is .Some(c) { open_channel(mut m, c.clone(), true) } else { listen(mut m) }
+}
+
+priv fn save_cache(mut m: Model) {
+    let last: Option<lurkn.core.User> = if m.channel is .Some(c) { .Some(c.channel.user.clone()) } else { .None }
+    m.jobs.push(.SaveCache { follows: m.follows.clone(), last })
+}
+
+/// The open channel follows what the list learned about it.
+priv fn sync_channel(mut m: Model) {
+    let .Some(c) = m.channel else { return }
+    for f in m.follows { if f.channel.user.id == c.channel.user.id { m.channel = .Some(f.clone()); return } }
+}
+
+priv fn rebuild(mut m: Model) {
+    let sets = m.global_sets.clone()
+    sets.append_cloned(m.channel_sets)
+    m.emotes = lurkn.wire.EmoteRegistry.build(sets, m.key)
+    let own = m.global_sets.clone()
+    own.append_cloned(m.own_sets)
+    m.own_emotes = lurkn.wire.EmoteRegistry.build(own, m.key)
+    // Messages that came in before the emotes did.
+    for i in 0..m.log.len() { m.log[i].tokens = m.emotes.apply(m.log[i].tokens) }
+}
+
+priv fn polled(mut m: Model) {
+    m.polled_ms = .Some(m.now_ms)
+    // Spread by the clock, so that many Lurkns do not ask in step.
+    m.next_poll_ms = m.now_ms + POLL_MS + m.now_ms % (2 * POLL_JITTER_MS + 1) - POLL_JITTER_MS
+}
+
+priv fn tick(mut m: Model, now_ms: i64) {
+    let woke = m.now_ms > 0 && now_ms - m.now_ms > WAKE_GAP_MS
+    m.now_ms = now_ms
+    if !(m.phase is .Ready) || m.loading { return }
+    if !woke && now_ms < m.next_poll_ms { return }
+    m.next_poll_ms = now_ms + POLL_MS
+    if now_ms - m.follows_ms > FOLLOWS_MAX_AGE_MS {
+        m.loading = true
+        m.jobs.push(.LoadFollows)
+    } else {
+        m.jobs.push(.PollLive)
+    }
+}
+
+priv fn live(mut m: Model, streams: Vec<lurkn.core.Stream>) {
+    let before: Vec<str> = []
+    for f in m.follows { if f.is_live() { before.push(f.channel.user.id.text.clone()) } }
+    let trusted = if m.polled_ms is .Some(at) { m.now_ms - at <= QUIET_GAP_MS } else { false }
+    lurkn.core.apply_live(mut m.follows, streams)
+    m.stale = ""
+    polled(mut m)
+    sync_channel(mut m)
+    if !trusted || !m.settings.notifications.live { return }
+    let fresh: Vec<lurkn.core.FollowedChannel> = []
+    for f in m.follows { if f.is_live() && !before.contains(f.channel.user.id.text) { fresh.push(f.clone()) } }
+    if fresh.len() > 4 {
+        let names: Vec<str> = [f.channel.user.display_name.clone() for f in fresh]
+        m.jobs.push(.Notify { title: "${fresh.len()} channels went live", body: std.text.join(names, ", ") })
+        return
+    }
+    for f in fresh {
+        m.jobs.push(.Notify { title: "${f.channel.user.display_name} is live", body: f.channel.title.clone() ?? "" })
+    }
+}
+
+priv fn backfill(mut m: Model, list: Vec<lurkn.core.ChatMessage>) {
+    let older: Vec<lurkn.core.ChatMessage> = []
+    for raw in list {
+        let known = false
+        for live in m.log { if live.id == raw.id { known = true } }
+        if known { continue }
+        // Dressed like live chat, but never a reason to notify.
+        if dress(m, raw, false) is .Some(message) { older.push(message.clone()) }
+    }
+    if older.is_empty() { return }
+    m.jobs.push(.PageHistory { channel: older[0].channel_id.clone(), list: older.clone() })
+    let room = MAX_LOG - std.num.min(m.log.len(), MAX_LOG)
+    let from = if older.len() > room { older.len() - room } else { 0 }
+    let all = older[from..older.len()].to_vec()
+    all.append_cloned(m.log)
+    m.log = all
+}
+
+priv fn chat(mut m: Model, event: lurkn.wire.ChatEvent) {
+    match event {
+        .Message { message } => heard(mut m, message)
+        .Cleared { channel } => {
+            m.jobs.push(.PageClear { channel: channel.clone() })
+            if is_open(m, channel) {
+                m.log.clear()
+                m.anchor = .None
+                m.unseen = 0
+                say(mut m, "clear", "A moderator cleared the chat", .Other)
+            }
+        }
+        .UserCleared { channel, user } => {
+            let login: Option<str> = .None
+            for i in 0..m.log.len() {
+                if m.log[i].author.id == user && m.log[i].channel_id == channel {
+                    m.log[i].state = .Deleted
+                    login = .Some(m.log[i].author.login.as_str().to_owned())
+                }
+            }
+            if login is .Some(l) { m.jobs.push(.PageClearUser { channel: channel.clone(), login: l.clone() }) }
+        }
+        .Deleted { channel, message } => {
+            for i in 0..m.log.len() { if m.log[i].id == message { m.log[i].state = .Deleted } }
+            m.jobs.push(.PageDelete { channel: channel.clone(), id: message.text.clone() })
+        }
+        .Room { channel, state } => if is_open(m, channel) { m.room = state.clone() }
+        .Whispered { whisper } => {
+            keep_whisper(mut m, whisper)
+            let open = m.panel is .Whispers && peer_is(m, whisper.peer_id)
+            // Saved first: Twitch will not deliver it a second time.
+            if m.settings.notifications.whispers && !open {
+                m.jobs.push(.Notify { title: "Whisper from ${whisper.peer_name}", body: whisper.body.clone() })
+            }
+        }
+        .Raided { raid } => {
+            if !is_open(m, raid.from_id) { return }
+            open_channel(mut m, blank_channel(raid.to), true)
+            say(mut m, "raid", "Followed ${raid.from_name}'s raid with ${raid.viewers} viewers", .Raid)
+        }
+    }
+}
+
+priv fn heard(mut m: Model, raw: lurkn.core.ChatMessage) {
+    let here = is_open(m, raw.channel_id)
+    let own = is_me(m, raw.channel_id)
+    if !here && !own { return }
+    let message = dress(m, raw, !here) ?? return
+    m.jobs.push(.PageMessages { channel: message.channel_id.clone(), list: [message.clone()] })
+    if !here { return }
+    append(mut m, message)
+    if message.highlighted && m.settings.notifications.highlights {
+        m.jobs.push(.Notify { title: "${message.author.display_name} in chat", body: message.raw_text.clone() })
+    }
+}
+
+priv fn peer_is(m: Model, id: lurkn.core.UserId) -> bool { if m.peer is .Some(p) { p.id == id } else { false } }
+
+priv fn keep_whisper(mut m: Model, whisper: lurkn.core.Whisper) {
+    for w in m.whispers { if w.id == whisper.id { return } }
+    let kept = whisper.clone()
+    if m.panel is .Whispers && peer_is(m, whisper.peer_id) { kept.read = true }
+    m.whispers.push(kept)
+    m.jobs.push(.SaveWhispers { list: m.whispers.clone() })
+}
+
+priv fn font_step(mut m: Model, bigger: bool) {
+    let size = m.settings.chat.font_size
+    let next = if bigger { size + 1 } else { size - 1 }
+    m.settings.chat.font_size = std.num.clamp(next, lurkn.core.MIN_FONT_SIZE, lurkn.core.MAX_FONT_SIZE)
+    m.jobs.push(.SaveSettings { settings: m.settings.clone() })
+}
