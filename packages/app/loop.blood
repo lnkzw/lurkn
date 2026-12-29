@@ -3,6 +3,7 @@ namespace lurkn.app
 
 fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
     sh.every("beat", std.time.seconds(BEAT_S), .Beat)
+    if app.m.youtube_waits() { sh.every("drip", std.time.millis(250), .Beat) }
     if app.hidden { return }
     let name = if app.opened && app.m.channel is .Some(c) { "${c.channel.user.display_name} — Lurkn" } else { "Lurkn" }
     sh.window_with(.Main, name, ui.app.WindowSpec {

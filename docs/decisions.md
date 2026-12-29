@@ -68,3 +68,7 @@
     description on Twitch, or a channel of the same name that links back or is titled so too, leads to an offer, never to a chat
     that joins in unasked. What the reader drops no
     longer joins in, but is offered after the next start; a no to the offer is for good.
+21. **What YouTube sends in one lot is shown one by one.** Spread evenly over the time until the next
+    lot, with the time it is shown at: chat jumping every ten seconds is hard to read. The price is up
+    to another ten seconds behind. What is older, on joining or coming back, goes where its time puts
+    it, and is history to the pages. There, YouTube's people are told by their id, not by a login.

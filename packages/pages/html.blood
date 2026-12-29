@@ -131,6 +131,10 @@ const WATCH_PAGE: str = r##"<!doctype html>
   .time { color: var(--text-dim); font-size: 0.85em; font-variant-numeric: tabular-nums;
     margin-right: 0.5em; }
   .badge { height: 1.1em; width: 1.1em; vertical-align: middle; margin-right: 0.2em; }
+  .youtube { display: inline-block; width: 1.3em; height: 0.92em; margin-right: 0.35em; border-radius: 0.25em;
+    background: #f00; vertical-align: -0.1em; position: relative; }
+  .youtube::after { content: ""; position: absolute; left: 0.48em; top: 0.22em; border-style: solid;
+    border-width: 0.24em 0 0.24em 0.4em; border-color: transparent transparent transparent #fff; }
   .author { font-weight: 600; }
   .colon { color: var(--text-dim); margin-right: 0.25em; }
   .body.action { font-style: italic; }
@@ -372,6 +376,14 @@ const WATCH_PAGE: str = r##"<!doctype html>
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
+  function sign() {
+    var node = el("span", "youtube");
+    node.setAttribute("role", "img");
+    node.setAttribute("aria-label", "YouTube");
+    node.title = "YouTube";
+    return node;
+  }
+
   function render(m, odd) {
     var notice = m.event && m.event.text.length > 0 ? m.event : null;
     var item = el("div", "msg");
@@ -401,11 +413,15 @@ const WATCH_PAGE: str = r##"<!doctype html>
 
     var at = new Date(m.at);
     item.appendChild(el("span", "time", pad(at.getHours()) + ":" + pad(at.getMinutes())));
+    var named = !notice || m.parts.length > 0;
+    if (m.youtube) item.setAttribute("data-youtube", "");
+    if (m.youtube && !named) item.appendChild(sign());
     m.badges.forEach(function (badge) { item.appendChild(image("badge", badge.url, badge.title)); });
 
     if (notice) item.appendChild(el("span", "notice-text", notice.text));
 
-    if (!notice || m.parts.length > 0) {
+    if (named) {
+      if (m.youtube) item.appendChild(sign());
       var name = el("span", "author", m.name);
       name.style.color = m.color || "var(--text)";
       item.appendChild(name);
@@ -480,6 +496,15 @@ const WATCH_PAGE: str = r##"<!doctype html>
     for (var i = 0; i < items.length; i++) {
       if (items[i].getAttribute(attribute) === value) items[i].classList.add("deleted");
     }
+  }
+
+  // A moderator on Twitch cleared the chat; what came from YouTube stays.
+  function clearTwitch() {
+    log.querySelectorAll(".msg:not([data-youtube])").forEach(function (item) {
+      said.delete(item.getAttribute("data-id"));
+      item.remove();
+    });
+    toBottom();
   }
 
   function reset() {
@@ -624,7 +649,7 @@ const WATCH_PAGE: str = r##"<!doctype html>
     events.addEventListener("history", function (e) { prepend(JSON.parse(e.data)); });
     events.addEventListener("delete", function (e) { mark("data-id", JSON.parse(e.data)); });
     events.addEventListener("user", function (e) { mark("data-login", JSON.parse(e.data)); });
-    events.addEventListener("clear", reset);
+    events.addEventListener("clear", clearTwitch);
   }
 
   apply(__LOOK__);
@@ -660,6 +685,10 @@ const OVERLAY_PAGE: str = r##"<!doctype html>
   @keyframes enter { from { opacity: 0; transform: translateY(0.6em); } }
   .head { font-weight: 700; }
   .badge { height: 1em; width: auto; vertical-align: -0.12em; margin-right: 0.25em; }
+  .youtube { display: inline-block; width: 1.3em; height: 0.92em; margin-right: 0.35em; border-radius: 0.25em;
+    background: #f00; vertical-align: -0.1em; position: relative; }
+  .youtube::after { content: ""; position: absolute; left: 0.48em; top: 0.22em; border-style: solid;
+    border-width: 0.24em 0 0.24em 0.4em; border-color: transparent transparent transparent #fff; }
   .no-badges .badge { display: none; }
   .emote-wrap { position: relative; display: inline-block; vertical-align: middle; line-height: 0; }
   .emote { height: var(--emote); width: auto; }
@@ -777,6 +806,12 @@ const OVERLAY_PAGE: str = r##"<!doctype html>
 
     var head = document.createElement("span");
     head.className = "head";
+    if (m.youtube) {
+      item.setAttribute("data-youtube", "");
+      var sign = document.createElement("span");
+      sign.className = "youtube";
+      head.appendChild(sign);
+    }
     m.badges.forEach(function (badge) { head.appendChild(image("badge", badge.url, badge.title)); });
     var name = document.createElement("span");
     name.className = "name";
@@ -875,7 +910,9 @@ const OVERLAY_PAGE: str = r##"<!doctype html>
   events.addEventListener("message", function (e) { add(JSON.parse(e.data)); });
   events.addEventListener("delete", function (e) { removeWhere("data-id", JSON.parse(e.data)); });
   events.addEventListener("user", function (e) { removeWhere("data-login", JSON.parse(e.data)); });
-  events.addEventListener("clear", function () { list.textContent = ""; });
+  events.addEventListener("clear", function () {
+    list.querySelectorAll(".msg:not([data-youtube])").forEach(function (item) { item.remove(); });
+  });
 
   // `?demo` is the preview Lurkn opens in a browser: sample lines on a loop,
   // so a setting can be judged without waiting for chat to say something.

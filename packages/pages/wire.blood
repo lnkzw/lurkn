@@ -20,8 +20,10 @@ pub enum Part {
 @std.Json(rename_all: "camelCase")
 pub struct WatchLine {
     pub id: str
+    /// Who wrote it, for taking back all they said; see `writer`.
     pub login: str
     pub name: str
+    pub youtube: bool
     pub color: Option<str>
     pub badges: Vec<PageBadge>
     pub kind: lurkn.core.MessageKind
@@ -40,8 +42,10 @@ pub struct WatchLine {
 @std.Json(rename_all: "camelCase")
 pub struct OverlayLine {
     pub id: str
+    /// Who wrote it, for taking back all they said; see `writer`.
     pub login: str
     pub name: str
+    pub youtube: bool
     pub color: Option<str>
     pub badges: Vec<PageBadge>
     pub action: bool
@@ -97,12 +101,18 @@ priv fn badges_of(m: lurkn.core.ChatMessage) -> Vec<PageBadge> {
     out
 }
 
+/// What tells who wrote it: the login, or for YouTube the id, so that nobody there is taken for
+/// somebody on Twitch.
+fn writer(m: lurkn.core.ChatMessage) -> str {
+    if m.platform is .YouTube { m.author.id.text.clone() } else { m.author.login.as_str().to_owned() }
+}
+
 /// `None` for what Lurkn says itself: it belongs to the app, not to the stream.
 pub fn watch_line(m: lurkn.core.ChatMessage) -> Option<WatchLine> {
     if m.kind is .System { return .None }
     let reply_to: Option<str> = match m.reply_to { .Some(id) => .Some(id.text.clone()), .None => .None }
     .Some(WatchLine {
-        id: m.id.text.clone(), login: m.author.login.as_str().to_owned(), name: m.author.display_name.clone()
+        id: m.id.text.clone(), login: writer(m), name: m.author.display_name.clone(), youtube: m.platform is .YouTube
         color: css(m.author.color), badges: badges_of(m), kind: m.kind, parts: parts_of(m, false)
         text: m.raw_text.clone(), at: m.sent_at_ms, deleted: m.state is .Deleted
         marked: m.highlighted, mark: css(m.highlight_color), reply_to, event: m.event.clone()
@@ -111,7 +121,7 @@ pub fn watch_line(m: lurkn.core.ChatMessage) -> Option<WatchLine> {
 
 pub fn overlay_line(m: lurkn.core.ChatMessage) -> OverlayLine {
     OverlayLine {
-        id: m.id.text.clone(), login: m.author.login.as_str().to_owned(), name: m.author.display_name.clone()
+        id: m.id.text.clone(), login: writer(m), name: m.author.display_name.clone(), youtube: m.platform is .YouTube
         color: css(m.author.color), badges: badges_of(m), action: m.kind is .Action, parts: parts_of(m, true)
         at: m.sent_at_ms
     }

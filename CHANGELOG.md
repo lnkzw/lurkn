@@ -22,7 +22,8 @@ been audited. The first start takes over the settings of an earlier Lurkn.
 - The live chat of a YouTube stream beside the one of a channel, for reading: type `/yt @name`
   once, and it joins in whenever they are live. Streamers who are
   live on both are offered by themselves where Lurkn can tell that both channels are theirs. An experiment: it needs a free API key of your own, and new messages
-  come about every ten seconds.
+  are fetched every ten seconds and shown evenly spread. The browser chat and the OBS overlay have
+  them too.
 - Activity of every channel you read lately in one list.
 - Chat beside the player in the browser has its own font, size, width and side, set right there. It
   connects again by itself after Lurkn restarts.
@@ -38,7 +39,6 @@ been audited. The first start takes over the settings of an earlier Lurkn.
 ### Known gaps
 
 - Emoji need a font with pictures, such as Noto Color Emoji. Without one they show as a box.
-- YouTube chat shows in the window only, not yet in the browser or the OBS overlay.
 - No screen reader support, and no input methods on Wayland.
 
 ## [0.1.2] and earlier

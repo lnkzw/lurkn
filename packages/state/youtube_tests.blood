@@ -51,13 +51,62 @@ test "a YouTube chat runs in the open one, at a pace its key can bear" {
     let before = m.log.len()
     m.hear(.YouTubeRead { tie: id, page: page("T1", [theirs("$i", "hello $i") for i in 0..30]) })
     // The latest few of what was there.
-    assert m.log.len() == before + 10 && m.log[m.log.len() - 1].raw_text == "hello 29"
+    assert m.log.len() == before + 10 && m.find("youtube:29") is .Some && m.find("youtube:19") is .None
     assert wait(mut m, 5_000).read.is_empty()
     assert wait(mut m, 5_000).read == ["T1"]
     // No second question while one is out.
     assert wait(mut m, 15_000).read.is_empty()
     m.hear(.YouTubeRead { tie: id, page: page("T2", [theirs("29", "hello 29"), theirs("30", "hello 30"), .Deleted { id: lurkn.core.MessageId { text: "youtube:28" } }]) })
-    assert m.log.len() == before + 11 && m.find("youtube:28") is .Some(x) && x.state is .Deleted
+    assert m.find("youtube:28") is .Some(x) && x.state is .Deleted
+    let _ = wait(mut m, 10_000)
+    assert m.log.len() == before + 11
+}
+
+/// How many messages the pages got, and which writers and messages they lost.
+priv fn paged(mut m: Model) -> (u64, Vec<str>) {
+    let shown: u64 = 0
+    let gone: Vec<str> = []
+    for j in m.take_jobs() {
+        if j is .PageMessages { list, .. } { shown += list.len() }
+        if j is .PageDelete { id, .. } { gone.push(id.clone()) }
+        if j is .PageClearUser { login, .. } { gone.push(login.clone()) }
+    }
+    (shown, gone)
+}
+
+test "what comes in one lot is shown one by one, here and on the pages" {
+    let m = ready()?
+    let id = tied(mut m)
+    m.hear(.YouTubeFound { tie: id, stream: stream(true) })
+    m.hear(.YouTubeRead { tie: id, page: page("T1", [theirs("old", "before")]) })
+    // Older ones are history, which the overlay does not show.
+    assert paged(mut m).0 == 0 && !m.youtube_waits()
+    let _ = wait(mut m, 10_000)
+    let before = m.log.len()
+    m.hear(.YouTubeRead { tie: id, page: page("T2", [theirs("$i", "hello $i") for i in 0..10]) })
+    assert m.youtube_waits() && m.log.len() == before
+    let most: u64 = 0
+    let all: u64 = 0
+    for _ in 0..40 {
+        m.hear(.Tick { now_ms: m.now_ms + 250 })
+        let n = paged(mut m).0
+        most = std.num.max(most, n)
+        all += n
+    }
+    assert all == 10 && most == 1 && m.log.len() == before + 10 && !m.youtube_waits()
+    assert m.log[m.log.len() - 1].raw_text == "hello 9" && m.now_ms - m.log[m.log.len() - 1].sent_at_ms < 2_000
+}
+
+test "what YouTube takes back before it is shown never shows" {
+    let m = ready()?
+    let id = tied(mut m)
+    m.hear(.YouTubeFound { tie: id, stream: stream(true) })
+    m.hear(.YouTubeRead { tie: id, page: page("T1", []) })
+    let _ = wait(mut m, 10_000)
+    m.hear(.YouTubeRead { tie: id, page: page("T2", [theirs("1", "a"), theirs("2", "b"), .Deleted { id: lurkn.core.MessageId { text: "youtube:1" } }]) })
+    assert paged(mut m).1 == ["youtube:1"]
+    let _ = wait(mut m, 10_000)
+    assert m.find("youtube:1") is .None && m.find("youtube:2") is .Some
 }
 
 test "a channel is remembered, joins in when it goes live, and stays away once dropped" {
@@ -128,13 +177,13 @@ test "an answer to an earlier question changes nothing" {
     assert m.youtube() is .None && m.settings.youtube.is_empty()
 }
 
-test "nothing of YouTube goes to Twitch, and nothing of it to the pages" {
+test "nothing of YouTube goes to Twitch" {
     let m = ready()?
     let id = tied(mut m)
     m.hear(.YouTubeFound { tie: id, stream: stream(true) })
     let _ = m.take_jobs()
     m.hear(.YouTubeRead { tie: id, page: page("T1", [theirs("1", "hi")]) })
-    for j in m.take_jobs() { assert !(j is .PageMessages) }
+    let _ = m.take_jobs()
     m.act(.Reply { id: "youtube:1" })
     assert m.reply_to is .None
     m.act(.RunOn { template: "/timeout {user.name}", id: "youtube:1" })

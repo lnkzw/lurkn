@@ -18,6 +18,13 @@ pub struct Tied {
     /// A question is on its way since then.
     priv asked_ms: Option<i64> = .None
     priv next_ms: i64 = 0
+    /// When something last came.
+    priv read_ms: i64 = 0
+    /// Read, but not shown yet: they come in one lot, and are shown as if they came one by one.
+    priv waiting: Vec<lurkn.core.ChatMessage> = []
+    priv show_ms: i64 = 0
+    /// By when all of them are shown.
+    priv until_ms: i64 = 0
 }
 
 /// A stream found through what the streamer tells on Twitch.
@@ -37,6 +44,9 @@ const YOUTUBE_LONG_MS: i64 = 31_536_000_000
 const YOUTUBE_LOST_MS: i64 = 60_000
 /// How much of what was written before the reader sees.
 const YOUTUBE_BEFORE: u64 = 10
+
+/// What came after a longer pause than this is old, and goes where its time puts it.
+const YOUTUBE_GAP_MS: i64 = 60_000
 
 const YOUTUBE_USAGE: str = "/yt @name or a link, /yt off"
 
@@ -204,17 +214,64 @@ fn youtube_read(mut m: Model, id: u64, page: lurkn.wire.YouTubePage) {
     // The reader is elsewhere: it is read again from the same place when they are back.
     if !is_open(m, m.tied[i].channel) { return }
     let first = m.tied[i].token.is_empty()
+    let old = first || m.now_ms - m.tied[i].read_ms > YOUTUBE_GAP_MS
+    let pause = std.num.max(page.wait_ms, if page.events.is_empty() { YOUTUBE_QUIET_MS } else { YOUTUBE_MS })
+    m.tied[i].read_ms = m.now_ms
     m.tied[i].token = page.next.clone()
-    m.tied[i].next_ms = m.now_ms + std.num.max(page.wait_ms, if page.events.is_empty() { YOUTUBE_QUIET_MS } else { YOUTUBE_MS })
+    m.tied[i].next_ms = m.now_ms + pause
     let from = if first && page.events.len() > YOUTUBE_BEFORE { page.events.len() - YOUTUBE_BEFORE } else { 0 }
     for k in from..page.events.len() {
         match page.events[k] {
-            .Message { message } => take(mut m, message)
-            .Deleted { id: gone } => { for n in 0..m.log.len() { if m.log[n].id == gone { m.log[n].state = .Deleted } } }
-            .Banned { user } => { for n in 0..m.log.len() { if m.log[n].author.id == user { m.log[n].state = .Deleted } } }
+            .Message { message } => m.tied[i].waiting.push(message.clone())
+            .Deleted { id: gone } => {
+                m.tied[i].waiting = [w.clone() for w in m.tied[i].waiting if w.id != gone]
+                for n in 0..m.log.len() { if m.log[n].id == gone { m.log[n].state = .Deleted } }
+                m.jobs.push(.PageDelete { channel: m.tied[i].channel.clone(), id: gone.text.clone() })
+            }
+            .Banned { user } => {
+                m.tied[i].waiting = [w.clone() for w in m.tied[i].waiting if w.author.id != user]
+                for n in 0..m.log.len() { if m.log[n].author.id == user { m.log[n].state = .Deleted } }
+                m.jobs.push(.PageClearUser { channel: m.tied[i].channel.clone(), login: user.text.clone() })
+            }
         }
     }
-    if page.ended { youtube_ended(mut m, i) }
+    m.tied[i].show_ms = m.now_ms
+    m.tied[i].until_ms = m.now_ms + pause
+    if old { weave_waiting(mut m, i) }
+    if page.ended {
+        while !m.tied[i].waiting.is_empty() { show_waiting(mut m, i) }
+        youtube_ended(mut m, i)
+    }
+}
+
+/// Something of the open chat is still to be shown, so time matters more than usual.
+pub fn Model.youtube_waits(m: Model) -> bool { if tied_at(m) is .Some(i) { !m.tied[i].waiting.is_empty() } else { false } }
+
+/// Shows what is due, spread evenly over the time until the next lot.
+fn drip(mut m: Model) {
+    let .Some(i) = tied_at(m) else { return }
+    if m.tied[i].waiting.is_empty() { return }
+    // The reader was elsewhere, or the computer slept.
+    if m.now_ms - m.tied[i].until_ms > YOUTUBE_GAP_MS { weave_waiting(mut m, i); return }
+    while !m.tied[i].waiting.is_empty() && m.now_ms >= m.tied[i].show_ms {
+        let left = std.num.max(m.tied[i].until_ms - m.tied[i].show_ms, 0)
+        m.tied[i].show_ms += left / m.tied[i].waiting.len().to_i64()
+        show_waiting(mut m, i)
+    }
+}
+
+priv fn show_waiting(mut m: Model, i: u64) {
+    let message = m.tied[i].waiting[0].clone()
+    let _ = try m.tied[i].waiting.remove(0)
+    // Its time is that of its place in the chat; the overlay also counts from it.
+    message.sent_at_ms = m.now_ms
+    take(mut m, message)
+}
+
+priv fn weave_waiting(mut m: Model, i: u64) {
+    let list = m.tied[i].waiting.clone()
+    m.tied[i].waiting.clear()
+    let _ = weave(mut m, list)
 }
 
 /// The stream is over. The next one is looked for as if nothing had been.

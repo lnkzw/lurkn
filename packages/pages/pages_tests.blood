@@ -212,3 +212,21 @@ test "a link can be clicked beside the stream, but not on it" {
     assert line.parts == [Part.Link { text: "example.com/a", url: "https://example.com/a" }]
     assert overlay_line(m).parts == [Part.Text { text: "example.com/a" }]
 }
+
+test "a line from YouTube says so, and only YouTube takes it back" {
+    let m = said("youtube:1", "yt_kai", "hi")?
+    m.platform = .YouTube
+    m.author.id = lurkn.core.UserId { text: "youtube:UC1" }
+    let .Some(line) = watch_line(m) else { std.test.fail_msg("no line"); return }
+    assert line.youtube && overlay_line(m).youtube && line.login == "youtube:UC1"
+    assert admits(m, lurkn.core.OverlaySettings {})
+    let b = board(false)
+    let _ = take(mut b, .Messages([m, said("1", "yt_kai", "hi")?]))
+    let _ = take(mut b, .ClearUser("yt_kai"))
+    assert !(b.recent[0].state is .Deleted) && b.recent[1].state is .Deleted
+    let _ = take(mut b, .Clear)
+    assert b.recent.len() == 1 && b.recent[0].id.text == "youtube:1"
+    let step = take(mut b, .ClearUser("youtube:UC1"))
+    // The page compares it as it is, capitals and all.
+    assert b.recent[0].state is .Deleted && step.frames[0].data.contains("youtube:UC1")
+}
