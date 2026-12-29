@@ -2,9 +2,9 @@ namespace lurkn.net
 
 test "the key travels in a header, never in the address" {
     provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
-        http.ClientStubCtrl.on_get("/youtube/v3/videos", 200, r#"{"items":[{"snippet":{"channelTitle":"Lofi"},"liveStreamingDetails":{"activeLiveChatId":"C1"}}]}"#)
+        http.ClientStubCtrl.on_get("/youtube/v3/videos", 200, r#"{"items":[{"id":"v","snippet":{"channelId":"UC1","channelTitle":"Lofi"},"liveStreamingDetails":{"activeLiveChatId":"C1"}}]}"#)
         http.ClientStubCtrl.on_get("/youtube/v3/liveChat/messages", 200, r#"{"nextPageToken":"N","items":[]}"#)
-        assert youtube_stream("rFZHOHl-L8A", "SECRET")?.chat == "C1"
+        assert youtube_find(.Video { id: "rFZHOHl-L8A" }, "", "SECRET")?.chat == "C1"
         assert youtube_chat("C1", "T0", lurkn.core.UserId { text: "1" }, "SECRET")?.next == "N"
         let sent = http.ClientStubCtrl.requests()
         assert sent.len() == 2 && sent[1].url.contains("pageToken=T0")
@@ -19,4 +19,27 @@ test "Google's reasons are told apart" {
     assert reason(403, r#"{"error":{"errors":[{"reason":"liveChatEnded"}]}}"#) == .Ended
     assert reason(403, r#"{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}"#).is_transient()
     assert reason(503, "<html>") == .Refused(503) && reason(503, "").is_transient() && !YouTubeError.Quota.is_transient()
+}
+
+test "a channel leads to its running stream, also to one older than its latest videos" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/youtube/v3/channels", 200, r#"{"items":[{"id":"UC1","snippet":{"title":"Lofi"},"contentDetails":{"relatedPlaylists":{"uploads":"UU1"}}}]}"#)
+        http.ClientStubCtrl.on_get("/youtube/v3/playlistItems", 200, r#"{"items":[{"contentDetails":{"videoId":"new"}}]}"#)
+        http.ClientStubCtrl.on_get("/youtube/v3/videos", 200, r#"{"items":[{"id":"old","snippet":{"channelId":"UC1","channelTitle":"Lofi"},"liveStreamingDetails":{"activeLiveChatId":"C1"}}]}"#)
+        let s = youtube_find(.Handle { name: "Lofi" }, "old", "K")?
+        assert s.video == "old" && s.chat == "C1"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 3 && sent[0].url.contains("forHandle=Lofi") && sent[1].url.contains("playlistId=UU1") && sent[2].url.contains("id=new%2Cold")
+    }
+}
+
+test "a channel that is not live, and one that is not there" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/youtube/v3/channels", 200, r#"{"items":[{"id":"UC1","snippet":{"title":"Lofi"},"contentDetails":{"relatedPlaylists":{"uploads":"UU1"}}}]}"#)
+        http.ClientStubCtrl.on_get("/youtube/v3/playlistItems", 404, r#"{"error":{"errors":[{"reason":"playlistNotFound"}]}}"#)
+        assert youtube_find(.Channel { id: "UC1" }, "", "K")? == lurkn.wire.YouTubeStream { channel: "UC1", name: "Lofi" }
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/youtube/v3/channels", 200, "{}")
+        assert (try youtube_find(.Handle { name: "nobody" }, "", "K")) is .Err(e) && e == .NoChannel
+    }
 }

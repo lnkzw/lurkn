@@ -45,10 +45,11 @@ pub fn Model.hear(mut m: Model, news: News) {
         .Room { channel, state } => if is_open(m, channel) { m.room = state.clone() }
         .Moderates { channels } => m.moderates = channels.clone()
         .Chat { event } => chat(mut m, event)
-        .YouTubeKey { there } => { m.youtube_key = there; ask_youtube(mut m) }
-        .YouTubeFound { video, name, chat: id } => youtube_found(mut m, video, name, id)
-        .YouTubeRead { video, channel, page } => youtube_read(mut m, video, channel, page)
-        .YouTubeFailed { video, why, again, lost } => youtube_failed(mut m, video, why, again, lost)
+        .YouTubeKey { there } => { m.youtube_key = there; m.tied.clear(); ask_youtube(mut m) }
+        .YouTubeFound { tie: id, stream } => youtube_found(mut m, id, stream)
+        .YouTubeRead { tie: id, page } => youtube_read(mut m, id, page)
+        .YouTubeFailed { tie: id, trouble } => youtube_failed(mut m, id, trouble)
+        .YouTubeHint { channel, stream } => youtube_hinted(mut m, channel, stream)
         .Link { state } => m.link = state.clone()
         .NotJoined { channel, why } => if is_open(m, channel) { say(mut m, "join", m.t("Could not join this chat: $why"), .Other) }
         .Sent => m.sending = false
@@ -110,7 +111,9 @@ pub fn adopt(theirs: lurkn.core.Settings) -> lurkn.core.Settings {
 }
 
 priv fn take_over(mut m: Model, theirs: lurkn.core.Settings) {
+    let ties = m.settings.youtube.clone()
     m.settings = adopt(theirs)
+    m.settings.youtube = ties
     m.blanks.clear()
     m.edit = .None
     m.browser_line = if m.settings.browser.choice is .Command { line } { line.clone() } else { "" }

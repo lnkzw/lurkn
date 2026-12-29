@@ -12,9 +12,13 @@ pub enum YouTubeEvent {
 @derive(std.Eq, std.Show)
 pub struct YouTubePage { pub events: Vec<YouTubeEvent>, pub next: str, pub wait_ms: i64, pub ended: bool }
 
-/// A stream by its link. `chat` is empty when it has no live chat.
+/// A channel, and the stream of it whose chat can be read now. Without one, `video` and `chat` are empty.
 @derive(std.Eq, std.Show)
-pub struct YouTubeStream { pub name: str, pub chat: str }
+pub struct YouTubeStream { pub channel: str, pub name: str, pub video: str = "", pub chat: str = "" }
+
+/// A channel and where its videos are listed.
+@derive(std.Eq, std.Show)
+pub struct YouTubeChannel { pub id: str, pub name: str, pub uploads: str }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -91,17 +95,65 @@ priv fn message_id(id: str) -> lurkn.core.MessageId { lurkn.core.MessageId { tex
 priv struct Videos { items: Vec<Video> = [] }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct Video { snippet: VideoSnippet = VideoSnippet {}, live_streaming_details: Live = Live {} }
+priv struct Video { id: str = "", snippet: VideoSnippet = VideoSnippet {}, live_streaming_details: Live = Live {} }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct VideoSnippet { channel_title: str = "" }
+priv struct VideoSnippet { channel_id: str = "", channel_title: str = "" }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct Live { active_live_chat_id: str = "" }
+priv struct Live { active_live_chat_id: str = "", concurrent_viewers: str = "" }
 
-/// `None` when there is no such video.
-pub fn parse_youtube_stream(body: str) -> Option<YouTubeStream> fails { Unreadable } {
+/// The stream among some videos that most people watch, of those with a chat. When none is live,
+/// the channel of the first video; `None` when there is no video.
+pub fn parse_youtube_streams(body: str) -> Option<YouTubeStream> fails { Unreadable } {
     let v = std.json.decode<Videos>(body) ?? fail Unreadable {}
     if v.items.is_empty() { return .None }
-    .Some(YouTubeStream { name: v.items[0].snippet.channel_title.clone(), chat: v.items[0].live_streaming_details.active_live_chat_id.clone() })
+    let out = YouTubeStream { channel: v.items[0].snippet.channel_id.clone(), name: v.items[0].snippet.channel_title.clone() }
+    let most: i64 = -1
+    for i in v.items {
+        let d = i.live_streaming_details
+        if d.active_live_chat_id.is_empty() { continue }
+        // Told by nobody when the streamer hides it.
+        let viewers = std.num.parse_i64(d.concurrent_viewers) ?? 0
+        if viewers <= most { continue }
+        most = viewers
+        out = YouTubeStream { channel: i.snippet.channel_id.clone(), name: i.snippet.channel_title.clone(), video: i.id.clone(), chat: d.active_live_chat_id.clone() }
+    }
+    .Some(out)
+}
+
+@derive(std.Json)
+priv struct Channels { items: Vec<Channel> = [] }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Channel { id: str = "", snippet: ChannelSnippet = ChannelSnippet {}, content_details: Lists = Lists {} }
+@derive(std.Json)
+priv struct ChannelSnippet { title: str = "" }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Lists { related_playlists: Related = Related {} }
+@derive(std.Json)
+priv struct Related { uploads: str = "" }
+
+/// `None` when there is no such channel.
+pub fn parse_youtube_channel(body: str) -> Option<YouTubeChannel> fails { Unreadable } {
+    let c = std.json.decode<Channels>(body) ?? fail Unreadable {}
+    if c.items.is_empty() { return .None }
+    let i = c.items[0]
+    .Some(YouTubeChannel { id: i.id.clone(), name: i.snippet.title.clone(), uploads: i.content_details.related_playlists.uploads.clone() })
+}
+
+@derive(std.Json)
+priv struct Listed { items: Vec<Entry> = [] }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Entry { content_details: EntryDetails = EntryDetails {} }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct EntryDetails { video_id: str = "" }
+
+/// The ids of the videos in a list.
+pub fn parse_youtube_list(body: str) -> Vec<str> fails { Unreadable } {
+    let l = std.json.decode<Listed>(body) ?? fail Unreadable {}
+    [i.content_details.video_id.clone() for i in l.items if lurkn.core.is_youtube_id(i.content_details.video_id)]
 }

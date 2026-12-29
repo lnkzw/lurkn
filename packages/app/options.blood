@@ -273,7 +273,7 @@ priv fn open_part(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
 /// The reader's own key: one key's allowance would not do for everybody.
 fn youtube_part(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     if m.youtube_key {
-        say(mut v, "youtube-on", l.t("Your API key is saved. Type /youtube and the link of a stream in a chat to read both there."), l.p.text_dim, 12.0, 0)
+        say(mut v, "youtube-on", l.t("Your API key is saved. Type /yt and the YouTube channel in a chat, such as /yt @name. Lurkn remembers it, and reads both whenever they are live."), l.p.text_dim, 12.0, 0)
         v.row("youtube-drop", ui.Box {}) { mut v => press(mut v, "forget", "Remove the key", .Danger, l, .ForgetYouTubeKey) }
         return
     }

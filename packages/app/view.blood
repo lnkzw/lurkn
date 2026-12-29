@@ -379,6 +379,17 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
                 press(mut v, "stay", "Stay here", .Quiet, l, .Stay)
             }
         }
+        if m.youtube_offer() is .Some(o) {
+            v.row("offer", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+                let font = ui.Font { size_pt: 13.0, face: ui.FACE_MEDIUM, explicit_face: true }
+                // The margins, and the buttons with theirs.
+                let sides = 2.0 * PAD + v.measure_text(l.t("Read along"), font) + v.measure_text(l.t("No"), font) + 64.0
+                say_short(mut v, "what", l.t("Also on YouTube: ${o.stream.name}"), l.p.text, 12.5, 0, chat_width(mut v, m) - sides)
+                v.spacer("between", .Fill, .Fixed { pt: 1.0 })
+                button(mut v, "take", "Read along", l, .TakeYouTube { wanted: true })
+                press(mut v, "leave", "No", .Quiet, l, .TakeYouTube { wanted: false })
+            }
+        }
         let changed = m.agent_paths()
         if !changed.is_empty() {
             v.row("agents", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
@@ -474,7 +485,7 @@ fn notes(m: lurkn.state.Model, l: Look) -> Vec<Note> {
         .Waiting { attempt } => out.push(Note { text: l.t("Reconnecting… ($attempt)"), ink: l.p.warn })
         .Stopped { why } => out.push(Note { text: l.t(why), ink: l.p.warn })
     }
-    if m.youtube() is .Some(t) { out.push(Note { text: if t.name.is_empty() { l.t("YouTube: connecting…") } else { "YouTube: ${t.name}" }, ink: l.p.text_dim, close: .Some(.DropYouTube) }) }
+    if m.youtube() is .Some(t) { out.push(Note { text: "YouTube: ${t.name}", ink: l.p.text_dim, close: .Some(.DropYouTube) }) }
     for name in m.room.labels() { out.push(Note { text: l.t(name), ink: l.p.text_dim }) }
     let filters = m.filter_names()
     // A filtered chat that goes quiet looks like a broken one.
@@ -954,7 +965,7 @@ pub fn app_entries(m: lurkn.state.Model) -> Vec<Entry> {
         let login = c.channel.user.login.clone()
         if !m.settings.window.show_header { out.push(Entry { label: "Watch the stream", hint: "Ctrl O", msg: .Watch { login: login.as_str().to_owned() } }) }
         out.push(Entry { label: "Open channel on Twitch", msg: .OpenUrl { url: lurkn.core.twitch_channel_url(login) } })
-        out.push(if m.youtube() is .Some { Entry { label: "Remove YouTube chat", msg: .DropYouTube } } else { Entry { label: "Add YouTube chat…", msg: .AddYouTube } })
+        out.push(if m.has_youtube() { Entry { label: "Remove YouTube chat", msg: .DropYouTube } } else { Entry { label: "Add YouTube chat…", msg: .AddYouTube } })
     }
     for i in 0..m.settings.filters.len() {
         let f = m.settings.filters[i].clone()

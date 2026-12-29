@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const RUSSIAN: [(str, str); 434] = [
+const RUSSIAN: [(str, str); 437] = [
     ("Dismiss", "Понятно")
     ("Lurkn is reading", "Lurkn читает")
     (", not this stream.", ", а не этот стрим.")
@@ -416,24 +416,27 @@ const RUSSIAN: [(str, str); 434] = [
     ("and this is a message that names you.", "а это сообщение, в котором вас упомянули.")
     ("The YouTube chat of {} runs here too", "Чат YouTube канала {} тоже идёт здесь")
     ("The YouTube chat has ended.", "Чат YouTube завершён.")
-    ("Paste the link of the YouTube stream after /youtube and press Enter", "Вставьте ссылку на трансляцию YouTube после /youtube и нажмите Enter")
     ("Reading YouTube needs an API key of your own. Settings, Streams, YouTube chat.", "Для чтения YouTube нужен собственный ключ API. Настройки, Трансляции, Чат YouTube.")
     ("That does not look like an API key", "Это не похоже на ключ API")
     ("Could not save the YouTube key", "Не удалось сохранить ключ YouTube")
     ("YouTube does not accept the API key. Check it in the settings, and that YouTube Data API v3 is enabled.", "YouTube не принимает ключ API. Проверьте его в настройках и включён ли YouTube Data API v3.")
     ("The YouTube API key has reached its limit for today.", "Ключ YouTube исчерпал дневной лимит.")
-    ("That YouTube video has no live chat.", "У этого видео YouTube нет живого чата.")
     ("There is no such YouTube video.", "Такого видео на YouTube нет.")
     ("Could not reach YouTube. Check your connection.", "YouTube недоступен. Проверьте соединение.")
     ("YouTube refused ({}).", "YouTube отказал ({}).")
     ("Open channel on YouTube", "Открыть канал на YouTube")
     ("Remove YouTube chat", "Убрать чат YouTube")
     ("Add YouTube chat…", "Добавить чат YouTube…")
-    ("YouTube: connecting…", "YouTube: подключение…")
     ("YOUTUBE CHAT", "ЧАТ YOUTUBE")
-    ("Your API key is saved. Type /youtube and the link of a stream in a chat to read both there.", "Ключ API сохранён. Введите в чате /youtube и ссылку на трансляцию, чтобы читать там оба чата.")
     ("Remove the key", "Удалить ключ")
     ("Reads the live chat of a YouTube stream beside the one of a channel. It needs a free API key of your own for YouTube Data API v3, which lasts for about five hours a day.", "Показывает живой чат трансляции YouTube вместе с чатом канала. Нужен собственный бесплатный ключ YouTube Data API v3, его хватает примерно на пять часов в день.")
     ("API key", "Ключ API")
     ("Create a key at Google", "Создать ключ в Google")
+    ("There is no such YouTube channel.", "Такого канала на YouTube нет.")
+    ("Type the YouTube channel after /yt, such as @name, or paste a link, and press Enter", "Введите после /yt канал YouTube, например @name, или вставьте ссылку и нажмите Enter")
+    ("{} is not live on YouTube. The chat joins in when they are.", "{} сейчас не в эфире на YouTube. Чат появится, когда начнётся эфир.")
+    ("Also on YouTube: {}", "Также на YouTube: {}")
+    ("Read along", "Читать")
+    ("No", "Нет")
+    ("Your API key is saved. Type /yt and the YouTube channel in a chat, such as /yt @name. Lurkn remembers it, and reads both whenever they are live.", "Ключ API сохранён. Введите в чате /yt и канал YouTube, например /yt @name. Lurkn запомнит его и будет показывать оба чата, когда идёт эфир.")
 ]

@@ -59,3 +59,10 @@
     than five hours, for one reader: a key of Lurkn's could not serve everybody. The key stays in
     `app` and the keyring; `state` only knows whether there is one. People from YouTube get logins
     that begin with `yt_`, so that no rule or command about a name on Twitch meets them.
+    There will be no server of Lurkn's that reads for everybody: Lurkn stays a program that needs
+    nobody's upkeep. Google's policies want one project per app, which a key per reader may not fit;
+    so this is an experiment that is off until somebody enters a key.
+20. **A streamer's YouTube channel is remembered, their streams are found.** The latest 49 videos and
+    the last stream read are looked through, for 3 units; YouTube's search would do it in one call
+    but only 100 times a day. A hint in the description on Twitch leads to an offer, never to a chat
+    that joins in unasked. What the reader drops stays away.

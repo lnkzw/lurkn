@@ -250,6 +250,7 @@ pub struct Settings {
     pub ignores: IgnoreSettings = IgnoreSettings {}
     pub filters: Vec<ChatFilter> = []
     pub commands: Vec<CustomCommand> = []
+    pub youtube: Vec<YouTubeLink> = []
 }
 
 pub const MIN_FONT_SIZE: u8 = 10
@@ -316,6 +317,8 @@ pub fn Settings.sanitized(move s: Settings) -> Settings {
         f.expression = bounded(f.expression, MAX_PATTERN)
     }
     s.commands = [c.clone() for c in s.commands if !c.trigger.trim().is_empty()]
+    s.youtube = [y.clone() for y in s.youtube if is_channel_id(y.youtube) && !y.twitch.is_empty()]
+    s.youtube.truncate(MAX_RULES)
     s.commands.truncate(MAX_RULES)
     for c in mut s.commands {
         c.trigger = bounded(first_word(c.trigger), 32)

@@ -210,6 +210,8 @@ pub enum Msg {
     /// Leads the reader to tying a YouTube stream to the open channel.
     AddYouTube
     DropYouTube
+    /// Answers the offer to read along on YouTube.
+    TakeYouTube { wanted: bool }
     YouTubeKeyDraft { text: str }
     SaveYouTubeKey
     ForgetYouTubeKey
@@ -231,6 +233,17 @@ pub struct Peeking { pub login: str, pub at_ms: i64 }
 /// A chatter's card in a window of its own.
 @derive(Eq, Show)
 pub struct Popout { pub who: lurkn.core.ChatAuthor, pub profile: Option<ProfileCard> = .None }
+
+/// Why YouTube gave no answer, by what follows from it.
+@derive(Eq, Show)
+pub enum YouTubeTrouble {
+    Ended
+    /// Only the place in the chat is gone.
+    Lost
+    Later { why: str }
+    /// Asking again would change nothing.
+    Over { why: str }
+}
 
 pub enum News {
     /// The five second beat, with the wall clock.
@@ -288,9 +301,11 @@ pub enum News {
     Log { lines: Vec<str> }
     /// Whether there is a key for YouTube. The key itself never comes in here.
     YouTubeKey { there: bool }
-    YouTubeFound { video: str, name: str, chat: str }
-    YouTubeRead { video: str, channel: lurkn.core.UserId, page: lurkn.wire.YouTubePage }
-    YouTubeFailed { video: str, why: str, again: bool, lost: bool }
+    YouTubeFound { tie: u64, stream: lurkn.wire.YouTubeStream }
+    YouTubeRead { tie: u64, page: lurkn.wire.YouTubePage }
+    YouTubeFailed { tie: u64, trouble: YouTubeTrouble }
+    /// The streamer names a YouTube channel on Twitch, and it is live.
+    YouTubeHint { channel: lurkn.core.User, stream: lurkn.wire.YouTubeStream }
 }
 
 pub enum Job {
@@ -339,8 +354,9 @@ pub enum Job {
     Log { at_ms: i64, text: str }
     LoadLog
     OpenLog
-    FindYouTube { video: str }
-    ReadYouTube { video: str, chat: str, token: str, channel: lurkn.core.UserId }
+    FindYouTube { tie: u64, source: lurkn.core.YouTubeSource, last: str }
+    HintYouTube { channel: lurkn.core.User }
+    ReadYouTube { tie: u64, chat: str, token: str, channel: lurkn.core.UserId }
     /// Keeps the key where the session is kept; an empty one removes it.
     KeepYouTubeKey { key: str }
     LoadYouTubeKey

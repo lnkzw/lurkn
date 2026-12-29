@@ -23,8 +23,22 @@ test "the end of a stream, and answers that are none" {
     assert (try parse_youtube_page("<html>", user_id("1"))) is .Err(_)
 }
 
-test "a stream by its video" {
-    assert parse_youtube_stream(r#"{"items":[{"id":"v","snippet":{"channelTitle":"Lofi"},"liveStreamingDetails":{"activeLiveChatId":"Cg0K","concurrentViewers":"5"}}]}"#)? == .Some(YouTubeStream { name: "Lofi", chat: "Cg0K" })
-    assert parse_youtube_stream(r#"{"items":[{"id":"v","snippet":{"channelTitle":"Old"}}]}"#)? is .Some(s) && s.chat.is_empty()
-    assert parse_youtube_stream(r#"{"items":[]}"#)? is .None
+test "of several streams the one most people watch" {
+    let s = parse_youtube_streams(r#"{"items":[
+        {"id":"old","snippet":{"channelId":"UC1","channelTitle":"Lofi"}}
+        ,{"id":"a","snippet":{"channelId":"UC1","channelTitle":"Lofi"},"liveStreamingDetails":{"activeLiveChatId":"CA","concurrentViewers":"5"}}
+        ,{"id":"b","snippet":{"channelId":"UC1","channelTitle":"Lofi"},"liveStreamingDetails":{"activeLiveChatId":"CB","concurrentViewers":"70"}}
+        ,{"id":"c","snippet":{"channelId":"UC1","channelTitle":"Lofi"},"liveStreamingDetails":{"concurrentViewers":"900"}}]}"#)?
+    assert s == .Some(YouTubeStream { channel: "UC1", name: "Lofi", video: "b", chat: "CB" })
+    let quiet = parse_youtube_streams(r#"{"items":[{"id":"v","snippet":{"channelId":"UC1","channelTitle":"Old"}}]}"#)?
+    assert quiet == .Some(YouTubeStream { channel: "UC1", name: "Old" })
+    assert parse_youtube_streams(r#"{"items":[]}"#)? is .None
+}
+
+test "a channel and its videos" {
+    let c = parse_youtube_channel(r#"{"items":[{"id":"UC1","snippet":{"title":"Lofi"},"contentDetails":{"relatedPlaylists":{"likes":"","uploads":"UU1"}}}]}"#)?
+    assert c == .Some(YouTubeChannel { id: "UC1", name: "Lofi", uploads: "UU1" })
+    // An unknown name comes back without the list, not with an empty one.
+    assert parse_youtube_channel(r#"{"kind":"x"}"#)? is .None
+    assert parse_youtube_list(r#"{"items":[{"contentDetails":{"videoId":"a"}},{"contentDetails":{"videoId":"b&x"}}]}"#)? == ["a"]
 }

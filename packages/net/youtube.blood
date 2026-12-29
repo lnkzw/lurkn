@@ -12,8 +12,8 @@ pub enum YouTubeError {
     /// The key's allowance for today is used up.
     Quota
     Ended
-    NoChat
     NoVideo
+    NoChannel
     /// The place in the chat is no longer known: start over.
     Lost
     Unreachable
@@ -25,8 +25,8 @@ pub fn YouTubeError.describe(e: YouTubeError) -> str {
         .BadKey => "YouTube does not accept the API key. Check it in the settings, and that YouTube Data API v3 is enabled."
         .Quota => "The YouTube API key has reached its limit for today."
         .Ended => "The YouTube chat has ended."
-        .NoChat => "That YouTube video has no live chat."
         .NoVideo => "There is no such YouTube video."
+        .NoChannel => "There is no such YouTube channel."
         .Lost | .Unreachable => "Could not reach YouTube. Check your connection."
         .Refused(status) => "YouTube refused ($status)."
     }
@@ -56,17 +56,50 @@ priv fn reason(status: u16, body: str) -> YouTubeError {
     for (word, e) in [
         ("rateLimitExceeded", YouTubeError.Refused(429)), ("RATE_LIMIT_EXCEEDED", .Refused(429)), ("quotaExceeded", .Quota), ("dailyLimitExceeded", .Quota)
         ("API_KEY_", .BadKey), ("keyInvalid", .BadKey), ("accessNotConfigured", .BadKey), ("SERVICE_DISABLED", .BadKey)
-        ("liveChatEnded", .Ended), ("liveChatDisabled", .NoChat), ("liveChatNotFound", .Ended), ("pageTokenInvalid", .Lost)
+        ("liveChatEnded", .Ended), ("liveChatDisabled", .Ended), ("liveChatNotFound", .Ended), ("pageTokenInvalid", .Lost)
     ] { if body.contains("\"$word") { return e } }
     .Refused(status)
 }
 
-pub fn youtube_stream(video: str, key: str) -> lurkn.wire.YouTubeStream needs { http.Client } fails { YouTubeError } {
-    let body = ask("videos", [("part", "snippet,liveStreamingDetails"), ("id", video.clone())], key)?
-    let found = lurkn.wire.parse_youtube_stream(body) ?? fail YouTubeError.Refused(200)
-    let s = found ?? fail YouTubeError.NoVideo
-    if s.chat.is_empty() { fail .NoChat }
-    s
+/// The channel behind `source`, and its stream if it is live. `last` is a stream of it read before.
+/// Costs up to three units; YouTube's own search would find the same, but only 100 times a day.
+pub fn youtube_find(source: lurkn.core.YouTubeSource, last: str, key: str) -> lurkn.wire.YouTubeStream needs { http.Client } fails { YouTubeError } {
+    let who: (str, str) = match source {
+        .Video { id } => {
+            let s = youtube_videos(id, key)? ?? fail YouTubeError.NoVideo
+            if !s.chat.is_empty() { return s }
+            ("id", s.channel.clone())
+        }
+        .Channel { id } => ("id", id.clone())
+        .Handle { name } => ("forHandle", name.clone())
+        .User { name } => ("forUsername", name.clone())
+    }
+    let body = ask("channels", [("part", "snippet,contentDetails"), who], key)?
+    let found = lurkn.wire.parse_youtube_channel(body) ?? fail YouTubeError.Refused(200)
+    let c = found ?? fail YouTubeError.NoChannel
+    let nothing = lurkn.wire.YouTubeStream { channel: c.id.clone(), name: c.name.clone() }
+    // A channel without a single video has no list either.
+    let videos: Vec<str> = []
+    if (try ask("playlistItems", [("part", "contentDetails"), ("playlistId", c.uploads.clone()), ("maxResults", "49")], key)) is .Ok(list) {
+        videos = lurkn.wire.parse_youtube_list(list) ?? fail YouTubeError.Refused(200)
+    }
+    if !last.is_empty() && !videos.contains(last) { videos.push(last.clone()) }
+    if videos.is_empty() { return nothing }
+    let live = youtube_videos(std.text.join(videos, ","), key)? ?? return nothing
+    if live.chat.is_empty() || live.channel != c.id { nothing } else { live }
+}
+
+priv fn youtube_videos(ids: str, key: str) -> Option<lurkn.wire.YouTubeStream> needs { http.Client } fails { YouTubeError } {
+    lurkn.wire.parse_youtube_streams(ask("videos", [("part", "snippet,liveStreamingDetails"), ("id", ids.clone())], key)?) ?? fail YouTubeError.Refused(200)
+}
+
+/// The stream of whoever names a YouTube channel in what they tell about themselves on Twitch.
+pub fn youtube_hint(channel: lurkn.core.UserId, key: str) -> Option<lurkn.wire.YouTubeStream> needs { http.Client, Session, std.sys.Clock } {
+    let known = profile(channel) ?? return .None
+    let p = known ?? return .None
+    let source = lurkn.core.youtube_in(p.description) ?? return .None
+    let s = youtube_find(source, "", key) ?? return .None
+    if s.chat.is_empty() { .None } else { .Some(s) }
 }
 
 /// What was written since `token`; with an empty one, the latest messages.

@@ -111,22 +111,27 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock } {
     }
 }
 
-priv fn youtube(key: str, job: lurkn.state.Job, to: std.sync.Sink<Inbox>) needs { http.Client } {
+priv fn youtube(key: str, job: lurkn.state.Job, to: std.sync.Sink<Inbox>) needs { http.Client, lurkn.net.Session, std.sys.Clock } {
     match job {
-        .FindYouTube { video } => match try lurkn.net.youtube_stream(video, key) {
-            .Ok(s) => tell(to, .YouTubeFound { video: video.clone(), name: s.name, chat: s.chat })
-            .Err(e) => youtube_failed(video, e, to)
+        .FindYouTube { tie, source, last } => match try lurkn.net.youtube_find(source, last, key) {
+            .Ok(stream) => tell(to, .YouTubeFound { tie, stream })
+            .Err(e) => tell(to, .YouTubeFailed { tie, trouble: trouble_of(e) })
         }
-        .ReadYouTube { video, chat, token, channel } => match try lurkn.net.youtube_chat(chat, token, channel, key) {
-            .Ok(page) => tell(to, .YouTubeRead { video: video.clone(), channel: channel.clone(), page })
-            .Err(e) => youtube_failed(video, e, to)
+        .ReadYouTube { tie, chat, token, channel } => match try lurkn.net.youtube_chat(chat, token, channel, key) {
+            .Ok(page) => tell(to, .YouTubeRead { tie, page })
+            .Err(e) => tell(to, .YouTubeFailed { tie, trouble: trouble_of(e) })
         }
+        .HintYouTube { channel } => if lurkn.net.youtube_hint(channel.id, key) is .Some(stream) { tell(to, .YouTubeHint { channel: channel.clone(), stream }) }
         _ => ()
     }
 }
 
-priv fn youtube_failed(video: str, e: lurkn.net.YouTubeError, to: std.sync.Sink<Inbox>) {
-    tell(to, .YouTubeFailed { video: video.clone(), why: e.describe(), again: e.is_transient(), lost: e is .Lost })
+priv fn trouble_of(e: lurkn.net.YouTubeError) -> lurkn.state.YouTubeTrouble {
+    match e {
+        .Ended => .Ended
+        .Lost => .Lost
+        _ => if e.is_transient() { .Later { why: e.describe() } } else { .Over { why: e.describe() } }
+    }
 }
 
 /// The account behind a login, or the reason to tell the reader.

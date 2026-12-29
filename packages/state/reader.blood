@@ -192,6 +192,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .SaveRule => save_rule(mut m)
         .RunOn { template, id } => run_on(mut m, template, id)
         .AddYouTube => start_tie(mut m)
+        .TakeYouTube { wanted } => take_offer(mut m, wanted)
         .DropYouTube => { m.popup = .None; untie(mut m) }
         .YouTubeKeyDraft { text } => m.youtube_draft = text.clone()
         .SaveYouTubeKey => save_youtube_key(mut m)
@@ -205,6 +206,7 @@ priv fn log_out(mut m: Model) {
     m.jobs.push(.ForgetAccount)
     m.follows.clear()
     m.tied.clear()
+    m.offer = .None
     m.whispers.clear()
     m.log.clear()
     m.hits.clear()
@@ -393,7 +395,7 @@ priv fn suggest(mut m: Model) {
         }
         .Slash => {
             items.push("w")
-            items.push("youtube")
+            items.push("yt")
             if m.can_moderate() { for name in lurkn.core.MODERATOR_COMMANDS { items.push(name.clone()) } }
             for c in m.settings.commands { if c.trigger.starts_with("/") { items.push(c.trigger[1..c.trigger.len()].clone()) } }
         }

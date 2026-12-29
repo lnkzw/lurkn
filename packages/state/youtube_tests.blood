@@ -1,7 +1,10 @@
 namespace lurkn.state
 
-const LINK: str = "/youtube https://www.youtube.com/watch?v=rFZHOHl-L8A"
-const VIDEO: str = "rFZHOHl-L8A"
+const HERS: str = "UCSJ4gkVC6NrvII8umztf0Ow"
+
+priv fn stream(live: bool) -> lurkn.wire.YouTubeStream {
+    lurkn.wire.YouTubeStream { channel: HERS, name: "Lofi", video: if live { "rFZHOHl-L8A" } else { "" }, chat: if live { "C" } else { "" } }
+}
 
 priv fn theirs(id: str, text: str) -> lurkn.wire.YouTubeEvent {
     .Message { message: lurkn.core.ChatMessage {
@@ -10,60 +13,114 @@ priv fn theirs(id: str, text: str) -> lurkn.wire.YouTubeEvent {
     } }
 }
 
-priv fn read(next: str, events: Vec<lurkn.wire.YouTubeEvent>) -> News {
-    .YouTubeRead { video: VIDEO, channel: lurkn.core.UserId { text: "10" }, page: lurkn.wire.YouTubePage { events: events.clone(), next: next.clone(), wait_ms: 5_000, ended: false } }
+priv fn page(next: str, events: Vec<lurkn.wire.YouTubeEvent>) -> lurkn.wire.YouTubePage {
+    lurkn.wire.YouTubePage { events: events.clone(), next: next.clone(), wait_ms: 5_000, ended: false }
 }
 
-/// What YouTube is asked: the token, or "find".
-priv fn asked(mut m: Model) -> Vec<str> {
-    let out: Vec<str> = []
+/// What YouTube is asked, and with which number the answer has to come.
+priv struct Asked { find: Vec<lurkn.core.YouTubeSource>, read: Vec<str>, hint: u64, tie: u64 }
+
+priv fn asked(mut m: Model) -> Asked {
+    let out = Asked { find: [], read: [], hint: 0, tie: 0 }
     for j in m.take_jobs() {
-        if j is .FindYouTube { out.push("find") }
-        if j is .ReadYouTube { token, .. } { out.push("token:$token") }
+        if j is .FindYouTube { tie: id, source, .. } { out.find.push(source.clone()); out.tie = id }
+        if j is .ReadYouTube { tie: id, token, .. } { out.read.push(token.clone()); out.tie = id }
+        if j is .HintYouTube { out.hint += 1 }
     }
     out
 }
 
-priv fn tied() -> Model fails { lurkn.core.LoginError } {
-    let m = ready()?
+priv fn wait(mut m: Model, ms: i64) -> Asked { m.hear(.Tick { now_ms: m.now_ms + ms }); asked(mut m) }
+
+/// The chat of @lofi asked for in the open channel; answers the number of the question.
+priv fn tied(mut m: Model) -> u64 {
     m.hear(.YouTubeKey { there: true })
     let _ = m.take_jobs()
-    m.draft = LINK
+    m.draft = "/yt @lofi"
     m.act(.Submit)
-    m
+    let a = asked(mut m)
+    assert m.draft.is_empty() && a.find == [lurkn.core.YouTubeSource.Handle { name: "lofi" }]
+    a.tie
 }
 
 test "a YouTube chat runs in the open one, at a pace its key can bear" {
-    let m = tied()?
-    assert m.draft.is_empty() && asked(mut m) == ["find"]
-    m.hear(.YouTubeFound { video: VIDEO, name: "Lofi", chat: "C" })
-    assert asked(mut m) == ["token:"]
+    let m = ready()?
+    let id = tied(mut m)
+    m.hear(.YouTubeFound { tie: id, stream: stream(true) })
+    assert asked(mut m).read == [""]
     let before = m.log.len()
-    m.hear(read("T1", [theirs("$i", "hello $i") for i in 0..30]))
+    m.hear(.YouTubeRead { tie: id, page: page("T1", [theirs("$i", "hello $i") for i in 0..30]) })
     // The latest few of what was there.
     assert m.log.len() == before + 10 && m.log[m.log.len() - 1].raw_text == "hello 29"
-    let now = m.now_ms
-    m.hear(.Tick { now_ms: now + 5_000 })
-    assert asked(mut m).is_empty()
-    m.hear(.Tick { now_ms: now + 10_000 })
-    assert asked(mut m) == ["token:T1"]
+    assert wait(mut m, 5_000).read.is_empty()
+    assert wait(mut m, 5_000).read == ["T1"]
     // No second question while one is out.
-    m.hear(.Tick { now_ms: now + 25_000 })
-    assert asked(mut m).is_empty()
-    m.hear(read("T2", [theirs("29", "hello 29"), theirs("30", "hello 30"), .Deleted { id: lurkn.core.MessageId { text: "youtube:28" } }]))
+    assert wait(mut m, 15_000).read.is_empty()
+    m.hear(.YouTubeRead { tie: id, page: page("T2", [theirs("29", "hello 29"), theirs("30", "hello 30"), .Deleted { id: lurkn.core.MessageId { text: "youtube:28" } }]) })
     assert m.log.len() == before + 11 && m.find("youtube:28") is .Some(x) && x.state is .Deleted
+}
+
+test "a channel is remembered, joins in when it goes live, and stays away once dropped" {
+    let m = ready()?
+    let id = tied(mut m)
+    m.hear(.YouTubeFound { tie: id, stream: stream(false) })
+    assert m.youtube() is .None && m.has_youtube() && m.settings.youtube.len() == 1 && m.settings.youtube[0].youtube == HERS
+    let _ = m.take_jobs()
+    assert wait(mut m, 60_000).find.is_empty()
+    assert wait(mut m, 240_000).find == [lurkn.core.YouTubeSource.Channel { id: HERS }]
+    m.hear(.YouTubeFound { tie: id, stream: stream(true) })
+    assert m.youtube() is .Some && m.settings.youtube[0].video == "rFZHOHl-L8A"
+    // The next start knows it without being told.
+    let next = Model.new(key(), m.settings, m.follows.clone(), .None, [])
+    next.hear(.LoggedIn { me: person("1", "reader")?, rights: true })
+    next.hear(.YouTubeKey { there: true })
+    next.act(.Pick { login: "alice" })
+    assert asked(mut next).find == [lurkn.core.YouTubeSource.Channel { id: HERS }]
     m.draft = "/yt off"
     m.act(.Submit)
-    assert m.draft.is_empty()
-    m.hear(.Tick { now_ms: now + 90_000 })
-    assert asked(mut m).is_empty() && m.youtube() is .None
+    assert m.draft.is_empty() && !m.has_youtube() && !m.settings.youtube[0].on
+    let _ = m.take_jobs()
+    let a = wait(mut m, 900_000)
+    assert a.find.is_empty() && a.read.is_empty() && a.hint == 0
+    // The menu brings back the one that is known.
+    m.act(.AddYouTube)
+    assert asked(mut m).find == [lurkn.core.YouTubeSource.Channel { id: HERS }]
+}
+
+test "who names a YouTube channel on Twitch and is live there is offered, once" {
+    let m = ready()?
+    let _ = m.take_jobs()
+    assert wait(mut m, 1_000).hint == 0
+    m.hear(.YouTubeKey { there: true })
+    m.hear(.Live { streams: [on_air("10")] })
+    let _ = m.take_jobs()
+    assert wait(mut m, 5_000).hint == 1 && wait(mut m, 5_000).hint == 0
+    m.hear(.YouTubeHint { channel: person("10", "alice")?, stream: stream(true) })
+    assert m.youtube_offer() is .Some(o) && o.stream.name == "Lofi"
+    // In another chat it is not offered.
+    m.act(.Pick { login: "bobby" })
+    assert m.youtube_offer() is .None
+    m.act(.Pick { login: "alice" })
+    m.act(.TakeYouTube { wanted: false })
+    assert m.youtube_offer() is .None && !m.settings.youtube[0].on && wait(mut m, 2_000_000).hint == 0
+}
+
+test "an answer to an earlier question changes nothing" {
+    let m = ready()?
+    let old = tied(mut m)
+    m.draft = "/yt @other"
+    m.act(.Submit)
+    let _ = m.take_jobs()
+    m.hear(.YouTubeFound { tie: old, stream: stream(true) })
+    assert m.youtube() is .None && m.settings.youtube.is_empty()
 }
 
 test "nothing of YouTube goes to Twitch, and nothing of it to the pages" {
-    let m = tied()?
-    m.hear(.YouTubeFound { video: VIDEO, name: "Lofi", chat: "C" })
+    let m = ready()?
+    let id = tied(mut m)
+    m.hear(.YouTubeFound { tie: id, stream: stream(true) })
     let _ = m.take_jobs()
-    m.hear(read("T1", [theirs("1", "hi")]))
+    m.hear(.YouTubeRead { tie: id, page: page("T1", [theirs("1", "hi")]) })
     for j in m.take_jobs() { assert !(j is .PageMessages) }
     m.act(.Reply { id: "youtube:1" })
     assert m.reply_to is .None
@@ -78,25 +135,25 @@ test "nothing of YouTube goes to Twitch, and nothing of it to the pages" {
 }
 
 test "another channel stops the questions, and coming back goes on from the same place" {
-    let m = tied()?
-    m.hear(.YouTubeFound { video: VIDEO, name: "Lofi", chat: "C" })
-    m.hear(read("T1", [theirs("1", "hi")]))
-    m.hear(.Tick { now_ms: m.now_ms + 20_000 })
+    let m = ready()?
+    let id = tied(mut m)
+    m.hear(.YouTubeFound { tie: id, stream: stream(true) })
+    m.hear(.YouTubeRead { tie: id, page: page("T1", [theirs("1", "hi")]) })
+    let _ = wait(mut m, 20_000)
     m.act(.Pick { login: "bobby" })
     let _ = m.take_jobs()
     // The answer comes after the reader has gone.
-    m.hear(read("T2", [theirs("2", "missed?")]))
-    m.hear(.Tick { now_ms: m.now_ms + 20_000 })
-    assert m.youtube() is .None && asked(mut m).is_empty()
+    m.hear(.YouTubeRead { tie: id, page: page("T2", [theirs("2", "missed?")]) })
+    assert m.youtube() is .None && wait(mut m, 20_000).read.is_empty()
     m.act(.Pick { login: "alice" })
-    assert asked(mut m) == ["token:T1"]
+    assert asked(mut m).read == ["T1"]
 }
 
 test "without a key the way leads to the settings; what is wrong is said" {
     let m = ready()?
-    m.draft = LINK
+    m.draft = "/yt @lofi"
     m.act(.Submit)
-    assert m.panel is .Settings && m.section is .Streams && !m.error.is_empty() && asked(mut m).is_empty()
+    assert m.panel is .Settings && m.section is .Streams && !m.error.is_empty() && asked(mut m).find.is_empty()
     m.act(.YouTubeKeyDraft { text: " no key " })
     m.act(.SaveYouTubeKey)
     assert m.take_jobs().is_empty() && !m.error.is_empty()
@@ -105,21 +162,27 @@ test "without a key the way leads to the settings; what is wrong is said" {
     let jobs = m.take_jobs()
     assert m.youtube_draft.is_empty() && jobs.len() == 1 && jobs[0] is .KeepYouTubeKey
     m.hear(.YouTubeKey { there: true })
-    m.draft = "/yt https://example.com/watch?v=rFZHOHl-L8A"
+    m.draft = "/youtube https://example.com/watch?v=rFZHOHl-L8A"
     m.act(.Submit)
-    assert m.youtube() is .None && m.error.starts_with("Usage")
+    assert !m.has_youtube() && m.error.starts_with("Usage")
 }
 
-test "a failure is tried again, a spent key is not" {
-    let m = tied()?
-    m.hear(.YouTubeFound { video: VIDEO, name: "Lofi", chat: "C" })
-    m.hear(read("T1", []))
-    m.hear(.Tick { now_ms: m.now_ms + 20_000 })
-    let _ = m.take_jobs()
-    m.hear(.YouTubeFailed { video: VIDEO, why: "gone", again: true, lost: false })
-    m.hear(.Tick { now_ms: m.now_ms + 40_000 })
-    assert asked(mut m) == ["token:T1"]
-    m.hear(.YouTubeFailed { video: VIDEO, why: "spent", again: false, lost: false })
-    m.hear(.Tick { now_ms: m.now_ms + 40_000 })
-    assert asked(mut m).is_empty() && m.youtube() is .None
+test "each trouble has its own wait, and a wrong name is not remembered" {
+    let m = ready()?
+    let id = tied(mut m)
+    m.hear(.YouTubeFailed { tie: id, trouble: .Over { why: "no such channel" } })
+    assert !m.has_youtube() && m.settings.youtube.is_empty()
+    id = tied(mut m)
+    m.hear(.YouTubeFound { tie: id, stream: stream(true) })
+    m.hear(.YouTubeRead { tie: id, page: page("T1", []) })
+    let _ = wait(mut m, 20_000)
+    m.hear(.YouTubeFailed { tie: id, trouble: .Later { why: "gone" } })
+    assert wait(mut m, 20_000).read.is_empty() && wait(mut m, 20_000).read == ["T1"]
+    m.hear(.YouTubeFailed { tie: id, trouble: .Lost })
+    assert wait(mut m, 10_000).read == [""]
+    m.hear(.YouTubeFailed { tie: id, trouble: .Over { why: "spent" } })
+    assert m.youtube() is .None && wait(mut m, 600_000).find.is_empty() && wait(mut m, 3_600_000).find.len() == 1
+    m.hear(.YouTubeFound { tie: id, stream: stream(true) })
+    m.hear(.YouTubeFailed { tie: id, trouble: .Ended })
+    assert m.youtube() is .None && wait(mut m, 60_000).find.is_empty() && wait(mut m, 300_000).find.len() == 1
 }

@@ -3,11 +3,24 @@ namespace lurkn.core
 test "a stream is known by any of its links" {
     for link in ["https://www.youtube.com/watch?v=rFZHOHl-L8A", "https://youtube.com/watch?app=desktop&v=rFZHOHl-L8A&t=5", "youtu.be/rFZHOHl-L8A?si=x"
         "https://m.youtube.com/live/rFZHOHl-L8A", "https://studio.youtube.com/live_chat?v=rFZHOHl-L8A", " rFZHOHl-L8A "] {
-        assert youtube_video(link) == .Some("rFZHOHl-L8A")
+        assert youtube_source(link) == .Some(.Video { id: "rFZHOHl-L8A" })
     }
-    for link in ["", "https://evil.example/watch?v=rFZHOHl-L8A", "https://notyoutube.com/watch?v=rFZHOHl-L8A", "https://youtube.com/watch?v=short", "https://youtube.com/@name/live", "schöööön"] {
-        assert youtube_video(link) is .None
+    for link in ["", "@", "https://evil.example/watch?v=rFZHOHl-L8A", "https://notyoutube.com/@name", "https://youtube.com/watch?v=short", "schöööön", "https://youtube.com/channel/UC1", "@a b"] {
+        assert youtube_source(link) is .None
     }
+}
+
+test "a channel is known by its name or its links" {
+    assert youtube_source("@LofiGirl") == .Some(.Handle { name: "LofiGirl" })
+    assert youtube_source("https://www.youtube.com/@LofiGirl/streams?x=1") == .Some(.Handle { name: "LofiGirl" })
+    assert youtube_source("youtube.com/user/ChilledCow") == .Some(.User { name: "ChilledCow" })
+    assert youtube_source("https://youtube.com/channel/UCSJ4gkVC6NrvII8umztf0Ow") == .Some(.Channel { id: "UCSJ4gkVC6NrvII8umztf0Ow" })
+}
+
+test "what somebody tells about themselves leads to their channel, not to a video" {
+    assert youtube_in("Mo-Fr 8pm!\nmy favourite: youtube.com/watch?v=rFZHOHl-L8A | clips (https://YouTube.com/@AliceTV), mail a@b.c") == .Some(.Handle { name: "AliceTV" })
+    assert youtube_in("I am on YouTube too") is .None
+    assert youtube_in("") is .None
 }
 
 test "people on YouTube are never mistaken for people on Twitch" {

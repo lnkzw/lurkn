@@ -111,6 +111,7 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "french-card", act: [.Shut { panel: .Settings }, .Speak { language: .Fr }, .Card { user: kai.clone() }] }
         Shot { name: "russian", act: [.Dismiss, .Speak { language: .Ru }, .Menu { id: "m1" }] }
         Shot { name: "readme", act: [.Dismiss, .Speak { language: .En }, .ListAt { position: .Right }, .StatusBarAt { position: .Bottom }, .Newest] }
+        Shot { name: "offer", act: [] }
         Shot { name: "youtube", act: [.Shut { panel: .Settings }, .Dismiss, .Newest] }
         Shot { name: "emoji", act: [.Draft { text: "Oh, Kekse 🍪 🍪 🍪 ? 👍🏽🇩🇪 ok" }, .Card { user: kai }] }
         Shot { name: "login", act: [.Logout] }
@@ -159,13 +160,19 @@ pub fn main() -> u8 {
             }
             for msg in list[at].act { app.m.act(msg) }
             // The picture in the README: chat as it is, without the lines that test how they break.
+            if list[at].name == "offer" {
+                app.m.hear(.YouTubeKey { there: true })
+                let stream = lurkn.wire.YouTubeStream { channel: "UCSJ4gkVC6NrvII8umztf0Ow", name: "NightOwlPlays", video: "rFZHOHl-L8A", chat: "C" }
+                if app.m.channel is .Some(c) { app.m.hear(.YouTubeHint { channel: c.channel.user.clone(), stream }) }
+            }
             if list[at].name == "youtube" {
                 app.m.hear(.YouTubeKey { there: true })
-                app.m.draft = "/youtube https://youtu.be/rFZHOHl-L8A"
-                app.m.act(.Submit)
-                app.m.hear(.YouTubeFound { video: "rFZHOHl-L8A", name: "NightOwlPlays", chat: "C" })
+                let stream = lurkn.wire.YouTubeStream { channel: "UCSJ4gkVC6NrvII8umztf0Ow", name: "NightOwlPlays", video: "rFZHOHl-L8A", chat: "C" }
+                if app.m.channel is .Some(c) { app.m.hear(.YouTubeHint { channel: c.channel.user.clone(), stream: stream.clone() }) }
+                app.m.act(.TakeYouTube { wanted: true })
+                app.m.hear(.YouTubeFound { tie: 1, stream })
                 let channel = lurkn.core.UserId { text: "10" }
-                if (try lurkn.wire.parse_youtube_page(YOUTUBE, channel)) is .Ok(page) { app.m.hear(.YouTubeRead { video: "rFZHOHl-L8A", channel, page }) }
+                if (try lurkn.wire.parse_youtube_page(YOUTUBE, channel)) is .Ok(page) { app.m.hear(.YouTubeRead { tie: 1, page }) }
             }
             if list[at].name == "readme" {
                 app.m.flash = .None

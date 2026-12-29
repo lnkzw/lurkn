@@ -485,7 +485,7 @@ fn hand_out(
             let list = [lurkn.state.BrowserOption { id: b.id.clone(), name: b.name.clone() } for b in lurkn.host.installed_browsers()]
             app.m.hear(.Browsers { list })
         }
-        .FindYouTube | .ReadYouTube => { let _ = lines.work.send(.YouTube { key: app.youtube_key.clone(), job: job.clone() }) }
+        .FindYouTube | .ReadYouTube | .HintYouTube => { let _ = lines.work.send(.YouTube { key: app.youtube_key.clone(), job: job.clone() }) }
         .LoadFonts | .Log | .LoadLog | .OpenLog | .KeepYouTubeKey | .LoadYouTubeKey => { let _ = lines.files.send(job.clone()) }
         .TestOverlay { name } => if pages.overlay {
             if test_line(name, std.sys.Clock.wall().ns / 1_000_000) is .Some(line) { let _ = lines.overlay_news.send(.Messages([line.clone()])) }

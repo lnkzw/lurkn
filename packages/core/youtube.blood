@@ -10,19 +10,74 @@ pub const YOUTUBE_KEYS_URL: str = "https://console.cloud.google.com/apis/credent
 
 const VIDEO_ID: u64 = 11
 
-/// The video a link to YouTube names, or an id by itself.
-pub fn youtube_video(text: str) -> Option<str> {
+/// What a reader can name a YouTube chat by.
+@derive(Eq, Show)
+pub enum YouTubeSource { Video { id: str }, Channel { id: str }, Handle { name: str }, User { name: str } }
+
+/// A streamer's channel on YouTube, remembered for theirs on Twitch.
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct YouTubeLink {
+    pub twitch: str
+    pub youtube: str
+    pub name: str = ""
+    /// Off: the reader does not want it, so it is not offered again either.
+    pub on: bool = true
+    /// The last stream read. One that runs for months is not among the latest videos.
+    pub video: str = ""
+}
+
+/// Reads a link to a stream or a channel, a name with an `@`, or the bare id of a video.
+pub fn youtube_source(text: str) -> Option<YouTubeSource> {
     let word = text.trim().clone()
-    if is_video_id(word) { return .Some(word) }
-    let full = if std.text.ascii_lower_str(word).starts_with("http") { word } else { "https://$word" }
+    if word.starts_with("@") { return handle(word[1..word.len()].clone()) }
+    if is_video_id(word) { return .Some(.Video { id: word }) }
+    youtube_link(word)
+}
+
+/// The same for a link alone, as people write them in what they tell about themselves.
+priv fn youtube_link(word: str) -> Option<YouTubeSource> {
+    let full = if std.text.ascii_lower_str(word).starts_with("http") { word.clone() } else { "https://$word" }
     let u = std.url.parse(full) ?? return .None
     let host = std.text.ascii_lower_str(u.host)
     let rest = u.text.clone()
-    if host == "youtu.be" { return after(rest, "youtu.be/") }
+    if host == "youtu.be" { if after(rest, "youtu.be/") is .Some(id) { return .Some(.Video { id }) } else { return .None } }
     if host != "youtube.com" && !host.ends_with(".youtube.com") { return .None }
-    for mark in ["?v=", "&v=", "/live/", "/live_chat?v=", "/embed/"] { if after(rest, mark) is .Some(id) { return .Some(id) } }
+    for mark in ["?v=", "&v=", "/live/", "/embed/"] { if after(rest, mark) is .Some(id) { return .Some(.Video { id }) } }
+    if part_after(rest, "/channel/") is .Some(id) { if is_channel_id(id) { return .Some(.Channel { id }) } }
+    if part_after(rest, "/user/") is .Some(name) { if is_youtube_id(name) { return .Some(.User { name }) } }
+    if part_after(rest, "/@") is .Some(name) { return handle(name) }
     .None
 }
+
+/// The first channel on YouTube a text links to. Videos are passed over: one that somebody
+/// recommends is not where they stream.
+pub fn youtube_in(text: str) -> Option<YouTubeSource> {
+    let plain = text.clone()
+    for sign in ["\n", "\r", "\t", "(", ")", "|", ",", "<", ">", "\""] { plain = plain.replace(sign, " ") }
+    for word in plain.split(" ") {
+        if !std.text.ascii_lower_str(word).contains("youtube.com/") { continue }
+        if youtube_link(word.clone()) is .Some(s) && !(s is .Video) { return .Some(s) }
+    }
+    .None
+}
+
+/// Handles may hold letters of any script, dots and hyphens; they go into a query, encoded.
+priv fn handle(name: str) -> Option<YouTubeSource> {
+    let bare = name.trim().clone()
+    if bare.len() < 3 || bare.len() > 100 || bare.contains(" ") || bare.contains("/") { return .None }
+    .Some(.Handle { name: bare })
+}
+
+priv fn part_after(text: str, mark: str) -> Option<str> {
+    let at = text.find(mark) ?? return .None
+    let from = at + mark.len()
+    let end = from
+    while end < text.len() && text.byte(end) != '/' && text.byte(end) != '?' && text.byte(end) != '#' && text.byte(end) != '&' { end += 1 }
+    if end == from { .None } else { .Some(text[from..end].clone()) }
+}
+
+pub fn is_channel_id(id: str) -> bool { id.len() == 24 && id.starts_with("UC") && is_youtube_id(id) }
 
 priv fn after(text: str, mark: str) -> Option<str> {
     let at = text.find(mark) ?? return .None
