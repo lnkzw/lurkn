@@ -399,17 +399,7 @@ needs { http.Client, Session, std.sys.Clock } fails { NetError } {
     let _ = call(.Delete, url, .None)?
 }
 
-/// One change to the room. Twitch leaves modes it is not told about as they are.
-@derive(std.Eq, std.Show, Copy)
-pub enum RoomChange {
-    EmoteOnly { on: bool }
-    SubscriberOnly { on: bool }
-    UniqueOnly { on: bool }
-    FollowerOnly { minutes: Option<u32> }
-    Slow { seconds: Option<u32> }
-}
-
-pub fn change_room(channel: lurkn.core.UserId, me: lurkn.core.UserId, change: RoomChange)
+pub fn change_room(channel: lurkn.core.UserId, me: lurkn.core.UserId, change: lurkn.core.RoomChange)
 needs { http.Client, Session, std.sys.Clock } fails { NetError } {
     let body = match change {
         .EmoteOnly(on) => "{\"emote_mode\":$on}"

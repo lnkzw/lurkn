@@ -1,0 +1,302 @@
+/// What the composer understands: the reader's own commands, the ones Lurkn carries out itself,
+/// and completion. Pure: a draft goes in, a decision comes out.
+namespace lurkn.core
+
+/// What a custom command can be filled in from. What is not known is empty.
+@derive(Eq, Show)
+pub struct CommandVars {
+    pub channel_name: str = ""
+    pub channel_id: str = ""
+    pub stream_title: str = ""
+    pub stream_game: str = ""
+    pub my_name: str = ""
+    pub my_id: str = ""
+    pub user_name: str = ""
+    pub user_id: str = ""
+    pub msg_id: str = ""
+    pub msg_text: str = ""
+}
+
+priv fn variable(vars: CommandVars, name: str) -> Option<str> {
+    match name {
+        "channel.name" => .Some(vars.channel_name.clone())
+        "channel.id" => .Some(vars.channel_id.clone())
+        "stream.title" => .Some(vars.stream_title.clone())
+        "stream.game" => .Some(vars.stream_game.clone())
+        "my.name" => .Some(vars.my_name.clone())
+        "my.id" => .Some(vars.my_id.clone())
+        "user.name" => .Some(vars.user_name.clone())
+        "user.id" => .Some(vars.user_id.clone())
+        "msg.id" => .Some(vars.msg_id.clone())
+        "msg.text" => .Some(vars.msg_text.clone())
+        _ => .None
+    }
+}
+
+priv fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+/// The words of `text`, split at any run of white space.
+pub fn words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..text.len() + 1 {
+        if i == text.len() || is_space(text.byte(i)) {
+            if i > from { out.push(text[from..i].clone()) }
+            from = i + 1
+        }
+    }
+    out
+}
+
+/// The draft with the reader's command filled in, `None` when it starts with none of them.
+/// Triggers are compared without case: `/HI` is what Caps Lock does to `/hi`.
+pub fn expand_command(draft: str, commands: Vec<CustomCommand>, vars: CommandVars) -> Option<str> {
+    let typed = words(draft)
+    if typed.is_empty() { return .None }
+    for c in commands {
+        let trigger = c.trigger.trim()
+        if !trigger.is_empty() && trigger.eq_ignore_ascii_case(typed[0]) {
+            return .Some(expand(c.template, typed[1..typed.len()].to_vec(), vars))
+        }
+    }
+    .None
+}
+
+/// Fills in a template: `{1}`, `{1+}`, `{channel.name}` and the like, `{{` for a literal brace.
+/// An unknown name stays as written. A template that names no word gets the words appended.
+pub fn expand(template: str, args: Vec<str>, vars: CommandVars) -> str {
+    let out = ""
+    let named = false
+    let at: u64 = 0
+    while at < template.len() {
+        let open = template.find_from("{", at) ?? template.len()
+        out.push(template[at..open])
+        if open == template.len() { break }
+        if open + 1 < template.len() && template.byte(open + 1) == '{' {
+            out.push("{")
+            at = open + 2
+            continue
+        }
+        let close = template.find_from("}", open) ?? template.len()
+        if close == template.len() {
+            out.push(template[open..close])
+            break
+        }
+        let name = std.text.lower(template[open + 1..close])
+        if word_index(name) is .Some((index, rest)) {
+            named = true
+            out.push(pick_words(args, index, rest))
+        } else {
+            out.push(variable(vars, name) ?? template[open..close + 1].clone())
+        }
+        at = close + 1
+    }
+    if !named && !args.is_empty() { out = "$out ${std.text.join(args, " ")}" }
+    out.trim().clone()
+}
+
+/// Reads `3` and `3+`.
+priv fn word_index(name: str) -> Option<(u64, bool)> {
+    let rest = name.ends_with("+")
+    let digits = if rest { name[0..name.len() - 1].clone() } else { name.clone() }
+    if digits.is_empty() || digits.len() > 4 { return .None }
+    let n: u64 = 0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some((n, rest))
+}
+
+priv fn pick_words(args: Vec<str>, index: u64, rest: bool) -> str {
+    if index == 0 || index > args.len() { return "" }
+    if rest { std.text.join(args[index - 1..args.len()].to_vec(), " ") } else { args[index - 1].clone() }
+}
+
+const MAX_TITLE_COMMANDS: u64 = 12
+
+/// The `!commands` a stream title advertises, without the `!`, in order. The first spelling of
+/// a name wins, because Twitch treats `!Drops` and `!drops` as one command.
+pub fn title_commands(title: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while out.len() < MAX_TITLE_COMMANDS {
+        let bang = title.find_from("!", at) ?? break
+        at = bang + 1
+        if bang > 0 {
+            let before = title.byte(bang - 1)
+            if is_word_byte(before) || before == '_' || before == '!' || before == '/' { continue }
+        }
+        let end = at
+        while end < title.len() && is_command_byte(title.byte(end)) { end += 1 }
+        // A name ends in a letter or a digit: "!drops-" advertises "drops".
+        while end > at && (title.byte(end - 1) == '-' || title.byte(end - 1) == '_') { end -= 1 }
+        if end == at || end - at > 24 || !is_word_byte(title.byte(at)) { continue }
+        let name = title[at..end].clone()
+        at = end
+        let seen = false
+        for known in out { if known.eq_ignore_ascii_case(name) { seen = true } }
+        if !seen { out.push(name) }
+    }
+    out
+}
+
+priv fn is_command_byte(b: u8) -> bool { (b < 128 && is_word_byte(b)) || b == '_' || b == '-' }
+
+@derive(Copy, Eq, Show)
+pub enum CompletionKind { User, Command, Emote, Slash }
+
+/// The completable word the draft ends in.
+@derive(Eq, Show)
+pub struct ActiveToken {
+    pub kind: CompletionKind
+    /// What follows the sigil, lowercase.
+    pub query: str
+    pub start: u64
+}
+
+/// The word at the end of `draft` when it starts with `@`, `!`, `:` or, at the very start of
+/// the message, `/`. A lone `:` is punctuation far more often than the start of an emote.
+pub fn active_token(draft: str) -> Option<ActiveToken> {
+    let start = draft.len()
+    while start > 0 && !is_space(draft.byte(start - 1)) { start -= 1 }
+    if start == draft.len() { return .None }
+    let query = std.text.lower(draft[start + 1..draft.len()])
+    let kind: CompletionKind = match draft.byte(start) {
+        '@' => .User
+        '!' => .Command
+        ':' => if query.is_empty() { return .None } else { .Emote }
+        '/' => if start > 0 { return .None } else { .Slash }
+        _ => return .None
+    }
+    .Some(ActiveToken { kind, query, start })
+}
+
+/// Candidates for a query: those that start with it, then those that contain it, the shorter
+/// name first in each group.
+pub fn rank(items: Vec<str>, query: str, limit: u64) -> Vec<str> {
+    let first: Vec<str> = []
+    let second: Vec<str> = []
+    for item in items {
+        let name = std.text.lower(item)
+        if name.starts_with(query) { first.push(item.clone()) } else if name.contains(query) { second.push(item.clone()) }
+    }
+    if !query.is_empty() {
+        first.sort_by_key(|s: str| -> u64 { s.len() })
+        second.sort_by_key(|s: str| -> u64 { s.len() })
+    }
+    first.append_cloned(second)
+    if first.len() > limit { first.truncate(limit) }
+    first
+}
+
+/// The draft with `value` in place of the token, ready for the next word.
+pub fn complete(draft: str, token: ActiveToken, value: str) -> str {
+    let sigil = if token.kind is .Emote { "" } else { draft[token.start..token.start + 1].clone() }
+    "${draft[0..token.start]}$sigil$value "
+}
+
+/// One change to the room. Twitch leaves modes it is not told about as they are.
+@derive(Eq, Show, Copy)
+pub enum RoomChange {
+    EmoteOnly { on: bool }
+    SubscriberOnly { on: bool }
+    UniqueOnly { on: bool }
+    FollowerOnly { minutes: Option<u32> }
+    Slow { seconds: Option<u32> }
+}
+
+/// A command Lurkn carries out itself. Twitch drops slash commands that apps send as text.
+@derive(Eq, Show)
+pub enum SlashCommand {
+    Whisper { login: str, body: str }
+    Ban { login: str, reason: str }
+    Timeout { login: str, seconds: u32, reason: str }
+    Unban { login: str }
+    Clear
+    Announce { text: str }
+    Room(RoomChange)
+}
+
+pub enum Slash {
+    /// Not one of Lurkn's commands.
+    None
+    Run(SlashCommand)
+    /// One of them, but incomplete. The text says how it goes.
+    Usage(str)
+}
+
+pub const MODERATOR_COMMANDS: [str; 15] = [
+    "ban", "unban", "timeout", "clear", "announce", "slow", "slowoff", "followers", "followersoff",
+    "emoteonly", "emoteonlyoff", "subscribers", "subscribersoff", "uniquechat", "uniquechatoff",
+]
+
+const DEFAULT_TIMEOUT: u32 = 600
+const DEFAULT_SLOW: u32 = 30
+
+/// Reads the command a draft starts with. Names and argument order are Twitch's own.
+pub fn parse_slash(draft: str) -> Slash {
+    let text = draft.trim().clone()
+    if !text.starts_with("/") { return .None }
+    let w = words(text)
+    let name = std.text.lower(w[0][1..w[0].len()])
+    let login = if w.len() > 1 { std.text.lower(strip_at(w[1])) } else { "" }
+    let number: Option<u32> = if w.len() > 1 { positive(w[1]) } else { .None }
+    match name {
+        "w" | "whisper" => {
+            let body = after_words(text, 2)
+            if login.is_empty() || body.is_empty() { .Usage("/w name message") } else { .Run(.Whisper { login, body }) }
+        }
+        "ban" => if login.is_empty() { .Usage("/ban name reason") } else { .Run(.Ban { login, reason: after_words(text, 2) }) }
+        "unban" => if login.is_empty() { .Usage("/unban name") } else { .Run(.Unban { login }) }
+        "timeout" => {
+            if login.is_empty() { return .Usage("/timeout name seconds reason") }
+            let given: Option<u32> = if w.len() > 2 { positive(w[2]) } else { .None }
+            let skip: u64 = if given is .None { 2 } else { 3 }
+            .Run(.Timeout { login, seconds: given ?? DEFAULT_TIMEOUT, reason: after_words(text, skip) })
+        }
+        "clear" => .Run(.Clear)
+        "announce" => {
+            let said = after_words(text, 1)
+            if said.is_empty() { .Usage("/announce message") } else { .Run(.Announce { text: said }) }
+        }
+        "slow" => .Run(.Room(.Slow { seconds: .Some(number ?? DEFAULT_SLOW) }))
+        "slowoff" => .Run(.Room(.Slow { seconds: .None }))
+        "followers" => .Run(.Room(.FollowerOnly { minutes: .Some(number ?? 0) }))
+        "followersoff" => .Run(.Room(.FollowerOnly { minutes: .None }))
+        "emoteonly" => .Run(.Room(.EmoteOnly { on: true }))
+        "emoteonlyoff" => .Run(.Room(.EmoteOnly { on: false }))
+        "subscribers" => .Run(.Room(.SubscriberOnly { on: true }))
+        "subscribersoff" => .Run(.Room(.SubscriberOnly { on: false }))
+        "uniquechat" => .Run(.Room(.UniqueOnly { on: true }))
+        "uniquechatoff" => .Run(.Room(.UniqueOnly { on: false }))
+        _ => .None
+    }
+}
+
+priv fn strip_at(name: str) -> str { if name.starts_with("@") { name[1..name.len()].clone() } else { name.clone() } }
+
+priv fn positive(text: str) -> Option<u32> {
+    if text.is_empty() || text.len() > 9 { return .None }
+    let n: u32 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u32()
+    }
+    if n == 0 { .None } else { .Some(n) }
+}
+
+/// What follows the first `count` words, with its own spacing and capitals.
+priv fn after_words(text: str, count: u64) -> str {
+    let at: u64 = 0
+    for _ in 0..count {
+        while at < text.len() && is_space(text.byte(at)) { at += 1 }
+        while at < text.len() && !is_space(text.byte(at)) { at += 1 }
+    }
+    text[at..text.len()].trim().clone()
+}
+
+/// Whether a message belongs in the activity feed: a channel event, or bits.
+pub fn is_activity(m: ChatMessage) -> bool { m.event is .Some }

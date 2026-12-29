@@ -75,3 +75,17 @@ test "settings are cut to their limits" {
     assert clean.overlay.hidden_users == ["bot"] && clean.commands[0].trigger == "!so"
     assert bounded("aé", 2) == "a"
 }
+
+priv fn follow(category: str, language: str) -> FollowedChannel fails { LoginError } {
+    let c: Option<Category> = if category.is_empty() { .None } else { .Some(Category { id: category.clone(), name: "Name $category" }) }
+    let user = User { id: UserId { text: "1" }, login: Login.parse("someone")?, display_name: "Someone" }
+    FollowedChannel { channel: TwitchChannel { user, category: c, language: .Some(language.clone()) } }
+}
+
+test "suggestions come from what several follows share" {
+    let follows: Vec<FollowedChannel> = [follow("1", "de")?, follow("2", "en")?, follow("2", "en")?, follow("", "other")?]
+    assert top_categories(follows) == ["2"]
+    assert top_languages(follows) == ["en", "de"]
+    assert top_categories([follow("7", "de")?]) == ["7"]
+    assert top_categories(Vec.new()) == []
+}

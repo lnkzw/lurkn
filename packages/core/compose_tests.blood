@@ -1,0 +1,76 @@
+namespace lurkn.core
+
+priv fn filled(template: str, args: Vec<str>) -> str {
+    expand(template, args, CommandVars { channel_name: "alice", stream_game: "Chess" })
+}
+
+test "a template takes words, the rest of them, and variables" {
+    assert filled("hi {1}!", ["bob", "x"]) == "hi bob!"
+    assert filled("{2+} <- {1}", ["a", "b", "c"]) == "b c <- a"
+    assert filled("{channel.name} plays {Stream.Game}", []) == "alice plays Chess"
+    assert filled("[{3}]", ["a"]) == "[]"
+    assert filled("{0}x", ["a"]) == "x"
+}
+
+test "braces, unknown names and unnamed words survive" {
+    assert filled("{{1} {nope} {open", []) == "{1} {nope} {open"
+    assert filled("Hello!", ["dear", "chat"]) == "Hello! dear chat"
+    assert filled("ünï {1}", ["ö"]) == "ünï ö"
+}
+
+test "a trigger is the first word, whatever its case" {
+    let commands: Vec<CustomCommand> = [CustomCommand { trigger: "/hi", template: "hello {1}" }]
+    assert expand_command("  /HI  bob ", commands, CommandVars {}) == .Some("hello bob")
+    assert expand_command("/high bob", commands, CommandVars {}) is .None
+    assert expand_command("", commands, CommandVars {}) is .None
+}
+
+test "a title gives up its commands once each" {
+    assert title_commands("RANKED !rested !holy | !Rested !ppm-") == ["rested", "holy", "ppm"]
+    assert title_commands("wow!! foo!bar example.com/a/!b hi!") == []
+    assert title_commands("!a !b !c !d !e !f !g !h !i !j !k !l !m").len() == 12
+}
+
+test "only the word being typed is completed" {
+    assert active_token("hi @For") == .Some(ActiveToken { kind: .User, query: "for", start: 3 })
+    assert active_token("/ti") == .Some(ActiveToken { kind: .Slash, query: "ti", start: 0 })
+    assert active_token("say /ti") is .None
+    assert active_token("well :") is .None
+    assert active_token("a:b") is .None
+    assert active_token("@bob ") is .None
+    assert active_token("") is .None
+}
+
+test "a prefix beats a match inside, and the short name wins" {
+    assert rank(["Joanna", "Annabelle", "Ann", "Bob"], "ann", 8) == ["Ann", "Annabelle", "Joanna"]
+    assert rank(["a", "b", "c"], "", 2) == ["a", "b"]
+}
+
+test "a completion keeps its sigil, except an emote" {
+    let user = active_token("hi @an") ?? ActiveToken { kind: .User, query: "", start: 0 }
+    assert complete("hi @an", user, "Ann") == "hi @Ann "
+    let emote = active_token("hi :kap") ?? user
+    assert complete("hi :kap", emote, "Kappa") == "hi Kappa "
+}
+
+priv fn ran(draft: str) -> Option<SlashCommand> {
+    match parse_slash(draft) { .Run(c) => .Some(c.clone()), _ => .None }
+}
+
+test "slash commands read as Twitch's own" {
+    assert ran("/w @Bob  Hello  There") == .Some(.Whisper { login: "bob", body: "Hello  There" })
+    assert ran("/ban Bob Being Rude") == .Some(.Ban { login: "bob", reason: "Being Rude" })
+    assert ran("/timeout bob 60 Calm down") == .Some(.Timeout { login: "bob", seconds: 60, reason: "Calm down" })
+    assert ran("/timeout bob calm") == .Some(.Timeout { login: "bob", seconds: 600, reason: "calm" })
+    assert ran("/Slow 5") == .Some(.Room(.Slow { seconds: .Some(5) }))
+    assert ran("/slowoff") == .Some(.Room(.Slow { seconds: .None }))
+    assert ran("/me waves") is .None
+    assert ran("ban bob") is .None
+}
+
+test "an incomplete command says how it goes" {
+    for draft in ["/w bob", "/ban", "/announce  ", "/unban", "/timeout"] {
+        assert parse_slash(draft) is .Usage
+    }
+    assert parse_slash("/") is .None
+}
