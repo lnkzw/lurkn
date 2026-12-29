@@ -52,7 +52,9 @@ test "a YouTube chat runs in the open one, at a pace its key can bear" {
     assert asked(mut m).is_empty()
     m.hear(read("T2", [theirs("29", "hello 29"), theirs("30", "hello 30"), .Deleted { id: lurkn.core.MessageId { text: "youtube:28" } }]))
     assert m.log.len() == before + 11 && m.find("youtube:28") is .Some(x) && x.state is .Deleted
-    m.act(.DropYouTube)
+    m.draft = "/yt off"
+    m.act(.Submit)
+    assert m.draft.is_empty()
     m.hear(.Tick { now_ms: now + 90_000 })
     assert asked(mut m).is_empty() && m.youtube() is .None
 }
@@ -103,7 +105,7 @@ test "without a key the way leads to the settings; what is wrong is said" {
     let jobs = m.take_jobs()
     assert m.youtube_draft.is_empty() && jobs.len() == 1 && jobs[0] is .KeepYouTubeKey
     m.hear(.YouTubeKey { there: true })
-    m.draft = "/youtube https://example.com/watch?v=rFZHOHl-L8A"
+    m.draft = "/yt https://example.com/watch?v=rFZHOHl-L8A"
     m.act(.Submit)
     assert m.youtube() is .None && m.error.starts_with("Usage")
 }

@@ -280,7 +280,7 @@ priv fn submit(mut m: Model) {
 
 /// Carries out what a finished text says: a command of Lurkn's, or a message. Answers whether it did.
 priv fn dispatch(mut m: Model, text: str, reply_to: Option<lurkn.core.MessageId>) -> bool {
-    if text == "/youtube" || text.starts_with("/youtube ") { return tie(mut m, text[8..text.len()].trim().clone()) }
+    for name in ["/youtube", "/yt"] { if text == name || text.starts_with("$name ") { return tie(mut m, text[name.len()..text.len()].trim().clone()) } }
     match lurkn.core.parse_slash(text) {
         .Usage(how) => { m.error = "Usage: $how"; return false }
         .Run(.Whisper { login, body }) => {

@@ -15,7 +15,7 @@ pages/html""".split()
 # Names, keys, protocol and files.
 NOT_WORDS = {"Kai", "Mia", 
     "Lurkn", "RATE_LIMIT_EXCEEDED", "API_KEY_", "SERVICE_DISABLED", "still there", "English", "Deutsch", "Tab", "Ctrl K", "Ctrl ,", "Ctrl C", "F5", "Ctrl O", "Alt ↑ / ↓", "Ctrl Shift W", "Ctrl End", "Page ↑ / ↓", "Ctrl + / −", "Esc", "Lurkn started", "Lurkn card",
-    "Lurkn settings", "Lurkn activity", "{} — Lurkn",
+    "Lurkn settings", "YouTube: {}", "Lurkn activity", "{} — Lurkn",
     "Name", "Exec", "Hidden", "Terminal", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "This is a test message from Lurkn", "Kappa", "{}Kappa", "LURKN_CONFIG_DIR", "Read", "XDG_DATA_DIRS", "client id",
     "Category", "Title", "Status", "Version", "Communications", "Active", "Get", "Activate", "Scroll",
     "Hello", "Ping", "Event", "Whispers (99+)",  # the last one fits "Whispers ({})"

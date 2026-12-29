@@ -23,7 +23,7 @@ const YOUTUBE_LOST_MS: i64 = 60_000
 /// How much of what was written before the reader sees.
 const YOUTUBE_BEFORE: u64 = 10
 
-const YOUTUBE_USAGE: str = "/youtube link, or /youtube off"
+const YOUTUBE_USAGE: str = "/yt link, or /yt off"
 
 /// The YouTube stream whose chat runs in the open one.
 pub fn Model.youtube(m: Model) -> Option<Tied> {
