@@ -20,6 +20,8 @@ const MAX_SENT: u64 = 30
 const PIN_POLL_MS: i64 = 30_000
 /// Long enough to survive the beat right after the jump.
 const FLASH_MS: i64 = 5_000
+/// Long enough to read, and gone before it is taken for something new.
+const ERROR_MS: i64 = 20_000
 const PIN_RETRY_MS: i64 = 300_000
 /// How many messages a card shows of a conversation.
 pub const MAX_EXCHANGE: u64 = 12
@@ -75,7 +77,18 @@ pub struct Model {
     pub completions: Vec<str>
     pub picked: u64
     pub sending: bool
+    /// The channel the message on its way was written for.
+    priv sending_to: Option<lurkn.core.User>
     pub error: str
+    /// The error as the last beat saw it, and since when.
+    priv error_seen: (str, i64)
+
+    /// The channels left behind, the latest last.
+    priv shelf: Vec<Shelved>
+    /// Where the reader was before a raid or their own stream took them here.
+    pub came_from: Option<lurkn.core.User>
+    /// That happened while they were typing: the next Enter was meant for the old chat.
+    priv startled: bool
 
     /// What the reader sent, as typed, the latest last.
     priv typed: Vec<str>
@@ -109,6 +122,10 @@ pub struct Model {
     pub search: str
     pub searching: bool
     pub hits: Vec<lurkn.core.ChannelHit>
+    /// What `hits` answers; empty for suggestions.
+    priv hits_for: Option<str>
+    /// The marked line of the search.
+    pub found_at: u64
 
     pub whispers: Vec<lurkn.core.Whisper>
     pub peer: Option<lurkn.core.User>
@@ -150,10 +167,11 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         phase: .Starting, me: .None, now_ms: 0, settings: settings.clone(), own_live: false, follows, loading: false, stale: ""
         channel, log: [], trimmed: 0, anchor: .None, unseen: 0, focused: true, last_seen: .None
         flash: .None, flash_ms: 0, pin: .None, folded: "", next_pin_ms: 0, joined: false, link: .Idle
-        room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
+        room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, sending_to: .None, error: "", error_seen: ("", 0)
+        shelf: [], came_from: .None, startled: false
         typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], unfolded: .Look
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
-        panel: .None, menu: .None, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: []
+        panel: .None, menu: .None, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, found_at: 0
         whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, log_lines: .None, rule_error: "", overlay_url: "", key
         rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
         global_sets: [], channel_sets: [], own_sets: []
@@ -433,8 +451,14 @@ priv fn overlay_own(m: Model) -> bool { m.settings.overlay.enabled && m.settings
 /// Opens a channel's chat. `follow` also moves the synced window.
 priv fn open_channel(mut m: Model, target: lurkn.core.FollowedChannel, follow: bool) {
     if m.channel is .Some(c) && c.channel.user.id == target.channel.user.id && m.joined { return }
+    shelve(mut m)
     m.channel = .Some(target.clone())
     m.log.clear()
+    m.draft = ""
+    m.recall = .None
+    m.completions.clear()
+    m.came_from = .None
+    m.startled = false
     m.trimmed = 0
     m.anchor = .None
     m.unseen = 0
@@ -455,11 +479,18 @@ priv fn open_channel(mut m: Model, target: lurkn.core.FollowedChannel, follow: b
     m.channel_sets = []
     m.channel_badges = []
     m.emotes = lurkn.wire.EmoteRegistry.build(m.global_sets, m.key)
+    unshelve(mut m)
     listen(mut m)
     m.jobs.push(.LoadChannel { channel: target.channel.clone(), history: m.settings.chat.history_on_join })
     m.jobs.push(.SaveCache { follows: m.follows.clone(), last: .Some(target.channel.user.clone()) })
     if follow { m.jobs.push(.PageChannel { channel: target.channel.user.clone() }) }
     m.jobs.push(.FocusComposer)
+}
+
+/// A user's channel, with what the list knows about it.
+priv fn channel_of(m: Model, user: lurkn.core.User) -> lurkn.core.FollowedChannel {
+    for f in m.follows { if f.channel.user.id == user.id { return f.clone() } }
+    blank_channel(user)
 }
 
 priv fn known_channel(m: Model, login: str) -> Option<lurkn.core.FollowedChannel> {

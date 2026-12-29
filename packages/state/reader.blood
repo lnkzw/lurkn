@@ -107,6 +107,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             if m.settings.ignores.users.len() >= lurkn.core.MAX_RULES { m.error = "The list of ignored users is full"; return }
             // What they wrote goes now, not only what they write from here on.
             m.log = [x.clone() for x in m.log if x.author.login.as_str() != who]
+            for i in 0..m.shelf.len() { m.shelf[i].log = [x.clone() for x in m.shelf[i].log if x.author.login.as_str() != who] }
             if m.anchor is .Some(id) && m.find(id) is .None { m.anchor = .None }
             m.settings.ignores.users.push(who)
             settled(mut m)
@@ -130,7 +131,11 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         })
         .Unban { login } => moderate(mut m, .Unban { login: login.clone() })
         .Show { panel } => show(mut m, panel)
-        .SearchDraft { text } => m.search = text.clone()
+        .SearchDraft { text } => { m.search = text.clone(); m.found_at = 0 }
+        .FindMove { down } => find_move(mut m, down)
+        .FindGo => find_go(mut m)
+        .GoBack => if m.came_from is .Some(u) { open_channel(mut m, channel_of(m, u), true) }
+        .Stay => m.came_from = .None
         .Search => {
             m.searching = true
             let query = m.search.trim().clone()
@@ -198,6 +203,10 @@ priv fn log_out(mut m: Model) {
     m.peek = .None
     m.me = .None
     m.draft = ""
+    m.shelf.clear()
+    m.came_from = .None
+    m.sending_to = .None
+    m.typed.clear()
     m.joined = false
     m.phase = .LoggedOut { why: "" }
 }
@@ -236,6 +245,10 @@ priv fn vars(m: Model) -> lurkn.core.CommandVars {
 priv fn submit(mut m: Model) {
     if m.sending || !(m.phase is .Ready) { return }
     let .Some(c) = m.channel else { return }
+    if m.startled {
+        m.startled = false
+        if !m.draft.trim().is_empty() { m.error = m.t("This is the chat of ${c.channel.user.display_name} now. Press Enter again to write here."); return }
+    }
     let typed = m.draft.trim().clone()
     let text = lurkn.core.expand_command(typed, m.settings.commands, vars(m)) ?? typed
     if text.is_empty() { return }
@@ -249,6 +262,7 @@ priv fn dispatch(mut m: Model, text: str, reply_to: Option<lurkn.core.MessageId>
         .Usage(how) => { m.error = "Usage: $how"; return false }
         .Run(.Whisper { login, body }) => {
             m.sending = true
+            m.sending_to = if m.channel is .Some(c) { .Some(c.channel.user.clone()) } else { .None }
             m.jobs.push(.Whisper { to: login.clone(), text: body.clone() })
             return true
         }
@@ -292,6 +306,7 @@ priv fn send(mut m: Model, text: str, reply_to: Option<lurkn.core.MessageId>) ->
     recent.push(m.now_ms)
     m.sent_at = recent
     m.sending = true
+    m.sending_to = .Some(c.channel.user.clone())
     m.anchor = .None
     m.unseen = 0
     m.jobs.push(.Send { channel: c.channel.user.id.clone(), text: text.clone(), reply_to: reply_to.clone() })
@@ -405,7 +420,9 @@ priv fn dismiss(mut m: Model) {
     if m.panel is .Emotes { m.panel = .None; return }
     if !m.completions.is_empty() { m.completions.clear(); return }
     if m.reply_to is .Some { m.reply_to = .None; return }
-    if m.panel is .None { m.anchor = .None; m.unseen = 0 } else { m.panel = .None }
+    if !(m.panel is .None) { m.panel = .None; return }
+    // The place in the chat stays: only going to the newest message leaves it.
+    m.error = ""
 }
 
 /// Opens or closes a panel's own window. Answers whether it can have one.
@@ -428,7 +445,8 @@ priv fn show(mut m: Model, panel: Panel) {
     m.card = .None
     m.error = ""
     if m.panel is .Settings { m.jobs.push(.LoadBrowsers); m.jobs.push(.LoadThemes); m.jobs.push(.LoadFonts) }
-    if m.panel is .Search && m.hits.is_empty() { m.jobs.push(.Suggest { follows: m.follows.clone() }) }
+    if m.panel is .Search { m.search = ""; m.found_at = 0 }
+    if m.panel is .Search && m.hits_for != .Some("") { m.jobs.push(.Suggest { follows: m.follows.clone() }) }
 }
 
 priv fn use_theme_file(mut m: Model, id: str) {

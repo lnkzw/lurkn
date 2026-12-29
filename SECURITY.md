@@ -16,7 +16,9 @@ Lurkn in Twitch's settings under *Connections*.
   removes it and reports an error if it can still be read afterwards. It does not revoke the
   token at Twitch.
 - **Settings, follows and up to 5000 whispers** as JSON in the same folder, unencrypted.
-- There is no log file and no telemetry. No password ever reaches the program.
+- **A log** of the last 1000 lines in the same folder: starts, the connection and failures. It
+  holds no chat, no whispers and no login.
+- There is no telemetry. No password ever reaches the program.
 
 ## Rights asked for
 

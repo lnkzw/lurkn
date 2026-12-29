@@ -1,5 +1,5 @@
 /// Draws every view with made-up data into PNG files, without a window or an account:
-/// `scripts/preview.sh`. The pictures are real emotes, so the providers are needed once.
+/// `scripts/preview.sh`, a second argument for another width of the window. The pictures are real emotes, so the providers are needed once.
 namespace lurkn.app.preview
 
 priv struct Shot { name: str, act: Vec<lurkn.state.Msg>, win: lurkn.app.Win = .Main }
@@ -76,6 +76,8 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
     [
         Shot { name: "chat", act: [] }
         Shot { name: "marked", act: [] }
+        Shot { name: "find", act: [.Show { panel: .Search }, .SearchDraft { text: "co" }] }
+        Shot { name: "raided", act: [.Dismiss] }
         Shot { name: "menu", act: [.Menu { id: "m1" }] }
         Shot { name: "settings", act: [.Dismiss, .Show { panel: .Settings }] }
         Shot { name: "emotes", act: [.Show { panel: .Emotes }] }
@@ -108,6 +110,7 @@ pub fn main() -> u8 {
     provide { ui.WindowHost, http.Client.Host } {
         let dir = std.sys.Env.arg(0) ?? "build"
         let app = sample() catch { e => { std.sys.Stdio.eprintln("preview: $e"); return 2 } }
+        if std.sys.Env.arg(1) is .Some(w) { app.size.w = (std.num.parse_u64(w) ?? 1080).to_f32() }
         let r = ui.app.Runner.open_headless<lurkn.app.Win, lurkn.app.Ui>(.Scale1x)
         defer r.close()
         let list = shots() ?? return 2
@@ -141,6 +144,7 @@ pub fn main() -> u8 {
                 if at == list.len() { return 0 }
             }
             for msg in list[at].act { app.m.act(msg) }
+            app.m.came_from = if list[at].name == "raided" { .Some(person("77", "Alice") ?? return 2) } else { .None }
             // 823 is the width of the chat in this window, less its margins.
             app.marking = if list[at].name == "marked" {
                 .Some(lurkn.app.Marking {

@@ -283,6 +283,7 @@ priv fn sent(mut w: ui.Scene<Ui>, mut app: App, ev: ui.Input) {
             .At { msg: what, x, y } => { a.at_x = x; a.at_y = y; a.m.act(what) }
             .Mark { at, width, start } => mark(mut a, at, width, start)
             .MarkEnd => mark_end(mut a)
+            .Wheel { dy } => { let _ = wheel(mut a, dy) }
             _ => ()
         }
         cmds
@@ -428,4 +429,45 @@ test "a language is picked from the list below its field" {
         }
     }
     assert app.m.settings.language is .Ru && app.m.popup is .None
+}
+
+test "many small turns of a touchpad move the chat as far as one of a wheel" {
+    let app = chatting(["line $i" for i in 0..60])?
+    for _ in 0..12 { let _ = wheel(mut app, -2.0) }
+    assert app.m.anchor == .Some("m58")
+    let _ = wheel(mut app, -72.0)
+    assert app.m.anchor == .Some("m55")
+    // A turn the other way starts afresh.
+    let _ = wheel(mut app, -20.0)
+    let _ = wheel(mut app, 24.0)
+    assert app.m.anchor == .Some("m56")
+}
+
+test "a channel is found and opened without the mouse" {
+    let app = chatting([])?
+    let star = lurkn.core.User { id: lurkn.core.UserId { text: "9" }, login: lurkn.core.Login.parse("star")?, display_name: "Star" }
+    app.m.hear(.Follows { list: [lurkn.core.FollowedChannel { channel: lurkn.core.TwitchChannel { user: star } }] })
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    typed(mut w, mut app, .Key { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: true } })
+    shown(mut w, app)
+    typed(mut w, mut app, .Commit { text: "sta" })
+    assert app.m.search == "sta"
+    shown(mut w, app)
+    typed(mut w, mut app, .Key { key: .Enter })
+    assert app.m.channel is .Some(c) && c.channel.user.login.as_str() == "star"
+    shown(mut w, app)
+    assert w.focused() == composer_id()
+}
+
+/// Sends one input and moves the caret as the window's loop does.
+priv fn typed(mut w: ui.Scene<Ui>, mut app: App, ev: ui.Input) {
+    w.input_with(mut app, ev, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => {
+        if msg is .Act { msg: what } {
+            let before = (a.m.panel, a.m.draft.clone())
+            a.m.act(what)
+            if next_field(a.m, what, before) is .Some(id) { cmds.focus(id) }
+        }
+        cmds
+    } })
 }

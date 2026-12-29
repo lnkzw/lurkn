@@ -1,0 +1,85 @@
+/// What stays behind in a channel the reader leaves: the draft, their place, and the chat so far.
+namespace lurkn.state
+
+/// How many channels keep their chat. A draft is kept for every channel.
+const SHELVED_LOGS: u64 = 8
+
+struct Shelved {
+    channel: lurkn.core.User
+    draft: str
+    reply_to: Option<str>
+    log: Vec<lurkn.core.ChatMessage>
+    trimmed: u64
+    anchor: Option<str>
+    unseen: u64
+    last_seen: Option<str>
+    history_end: Option<str>
+}
+
+/// Puts the open channel away. Its fields in the model are the next channel's to set.
+fn shelve(mut m: Model) {
+    let .Some(c) = m.channel else { return }
+    stop_reading(mut m)
+    let user = c.channel.user.clone()
+    m.shelf = [s.clone() for s in m.shelf if s.channel.id != user.id]
+    m.shelf.push(Shelved {
+        channel: user, draft: m.draft.clone(), reply_to: m.reply_to.clone(), log: std.mem.replace(mut m.log, []), trimmed: m.trimmed
+        anchor: m.anchor.clone(), unseen: m.unseen, last_seen: m.last_seen.clone(), history_end: m.history_end.clone()
+    })
+    let n = m.shelf.len()
+    for i in 0..n { if i + SHELVED_LOGS < n { m.shelf[i].log = []; m.shelf[i].anchor = .None } }
+    m.shelf = [s.clone() for s in m.shelf if !s.log.is_empty() || !s.draft.is_empty()]
+}
+
+/// Brings back what was left in the channel that is open now.
+fn unshelve(mut m: Model) {
+    let .Some(c) = m.channel else { return }
+    let id = c.channel.user.id.clone()
+    for s in m.shelf {
+        if s.channel.id != id { continue }
+        m.draft = s.draft.clone()
+        m.reply_to = s.reply_to.clone()
+        m.log = s.log.clone()
+        m.trimmed = s.trimmed
+        m.anchor = s.anchor.clone()
+        m.unseen = s.unseen
+        m.last_seen = s.last_seen.clone()
+        m.history_end = s.history_end.clone()
+    }
+    m.shelf = [s.clone() for s in m.shelf if s.channel.id != id]
+    // Nobody listened in the meantime. The history service fills the gap for those who use it.
+    if !m.log.is_empty() && !m.settings.chat.history_on_join {
+        say(mut m, "gap", m.t("What was written while you were away is missing here"), .Other)
+    }
+}
+
+/// Opens a channel the reader did not ask for, and remembers the way back.
+fn carry_to(mut m: Model, target: lurkn.core.FollowedChannel) {
+    let from: Option<lurkn.core.User> = if m.channel is .Some(c) { .Some(c.channel.user.clone()) } else { .None }
+    let typing = !m.draft.trim().is_empty()
+    if from is .Some(u) && u.id == target.channel.user.id { return }
+    open_channel(mut m, target, true)
+    m.came_from = from
+    m.startled = typing
+}
+
+/// A message that did not go out returns to the channel it was written for.
+fn give_back(mut m: Model, text: str, why: str) {
+    let .Some(meant) = m.sending_to else {
+        m.error = why.clone()
+        if m.draft.is_empty() { m.draft = text.clone() }
+        return
+    }
+    if m.channel is .Some(c) && c.channel.user.id == meant.id {
+        m.error = why.clone()
+        if m.draft.is_empty() { m.draft = text.clone() }
+        return
+    }
+    m.error = "${m.t("Not sent to ${meant.display_name}")}: ${m.t(why)}"
+    for i in 0..m.shelf.len() {
+        if m.shelf[i].channel.id != meant.id { continue }
+        if m.shelf[i].draft.is_empty() { m.shelf[i].draft = text.clone() }
+        return
+    }
+    m.shelf.push(Shelved { channel: meant.clone(), draft: text.clone(), reply_to: .None, log: [], trimmed: 0, anchor: .None, unseen: 0, last_seen: .None, history_end: .None })
+}

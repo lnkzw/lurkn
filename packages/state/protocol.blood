@@ -123,6 +123,10 @@ pub enum Msg {
     MoveCompletion { down: bool }
     Insert { word: str }
     Reply { id: str }
+    /// Back to the channel a raid or the own stream took the reader from.
+    GoBack
+    /// Takes that offer away.
+    Stay
     /// Positive scrolls towards older messages.
     Scroll { by: i64 }
     Newest
@@ -160,6 +164,10 @@ pub enum Msg {
     Show { panel: Panel }
     SearchDraft { text: str }
     Search
+    /// Moves the mark in the list of the search.
+    FindMove { down: bool }
+    /// Opens what is marked there.
+    FindGo
     /// Opens the reader's own chat.
     PickMine
     WhisperTo { peer: lurkn.core.User }

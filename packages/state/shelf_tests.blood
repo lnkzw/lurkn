@@ -1,0 +1,162 @@
+/// Nothing the reader wrote or read gets lost when a channel changes.
+namespace lurkn.state
+
+priv fn raid_to(name: str) -> News fails { lurkn.core.LoginError } {
+    .Chat { event: .Raided { raid: lurkn.wire.Raid { from_id: lurkn.core.UserId { text: "10" }, from_name: "alice", to: person("30", name)?, viewers: 7 } } }
+}
+
+priv fn went(mut m: Model) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for j in m.take_jobs() { if j is .Send { channel, text, .. } { out.push((channel.text.clone(), text.clone())) } }
+    out
+}
+
+test "a draft and its reply stay with their channel" {
+    let m = ready()?
+    say_in(mut m, line("a", "10", "5", "chatter", "hi")?)
+    m.act(.Reply { id: "a" })
+    m.act(.Draft { text: "for alice" })
+    m.act(.Pick { login: "bobby" })
+    assert m.draft == "" && m.reply_to is .None
+    m.act(.Draft { text: "for bobby" })
+    m.act(.Pick { login: "alice" })
+    assert m.draft == "for alice" && m.reply_to == .Some("a")
+    m.act(.Pick { login: "bobby" })
+    assert m.draft == "for bobby"
+}
+
+test "a raid takes the reader along, and the way back leads to their draft and place" {
+    let m = ready()?
+    for i in 0..20 { say_in(mut m, line("m$i", "10", "5", "chatter", "x")?) }
+    m.act(.Scroll { by: 9 })
+    m.act(.Draft { text: "dear alice" })
+    m.hear(raid_to("carol")?)
+    assert open_login(m) == "carol" && m.draft == ""
+    assert m.came_from is .Some(u) && u.display_name == "alice"
+    m.act(.GoBack)
+    assert open_login(m) == "alice" && m.draft == "dear alice" && m.anchor == .Some("m10")
+    assert m.came_from is .None
+}
+
+test "the offer to go back ends with a choice of one's own" {
+    let m = ready()?
+    m.hear(raid_to("carol")?)
+    m.act(.Stay)
+    assert m.came_from is .None && open_login(m) == "carol"
+    m.act(.Pick { login: "alice" })
+    m.hear(raid_to("carol")?)
+    m.act(.Pick { login: "bobby" })
+    assert m.came_from is .None
+}
+
+test "whoever is typing while a raid moves them has to press Enter twice" {
+    let m = ready()?
+    m.act(.Draft { text: "half a sen" })
+    m.hear(raid_to("carol")?)
+    let _ = m.take_jobs()
+    m.act(.Draft { text: "tence" })
+    m.act(.Submit)
+    assert went(mut m).is_empty() && m.draft == "tence" && !m.error.is_empty()
+    m.act(.Submit)
+    assert went(mut m) == [("30", "tence")]
+}
+
+test "a message that fails after a switch goes back to its own channel" {
+    let m = ready()?
+    m.act(.Draft { text: "hello alice" })
+    m.act(.Submit)
+    m.act(.Pick { login: "bobby" })
+    m.hear(.SendFailed { text: "hello alice", why: "no" })
+    assert m.draft == "" && m.error == "Not sent to alice: no"
+    m.act(.Pick { login: "alice" })
+    assert m.draft == "hello alice"
+}
+
+test "the chat of a channel is still there on return, with its gap told" {
+    let m = ready()?
+    say_in(mut m, line("a", "10", "5", "chatter", "hi")?)
+    m.act(.Pick { login: "bobby" })
+    assert m.log.is_empty()
+    m.act(.Pick { login: "alice" })
+    assert m.log.len() == 2 && m.log[0].id.text == "a" && m.log[1].kind is .System
+    assert m.unread_at() == .Some(1)
+}
+
+priv fn at(id: str, ms: i64) -> lurkn.core.ChatMessage fails { lurkn.core.LoginError } {
+    let x = line(id, "10", "5", "chatter", id)?
+    x.sent_at_ms = ms
+    x
+}
+
+test "history fills the gap in the middle" {
+    let m = ready()?
+    m.act(.Flip { which: .History })
+    say_in(mut m, at("a", 10)?)
+    m.act(.Pick { login: "bobby" })
+    m.act(.Pick { login: "alice" })
+    say_in(mut m, at("c", 30)?)
+    m.hear(.History { channel: lurkn.core.UserId { text: "10" }, list: [at("0", 5)?, at("a", 10)?, at("b", 20)?] })
+    assert [x.id.text.clone() for x in m.log] == ["0", "a", "b", "c"]
+}
+
+test "only the latest channels keep their chat, every draft stays, and a logout keeps neither" {
+    let m = ready()?
+    m.hear(.Follows { list: [followed("${100 + i}", "channel_$i")? for i in 0..12] })
+    for i in 0..12 {
+        m.act(.Pick { login: "channel_$i" })
+        say_in(mut m, line("x$i", "${100 + i}", "5", "chatter", "hi")?)
+        if i == 0 { m.act(.Draft { text: "first" }) }
+    }
+    m.act(.Pick { login: "channel_11" })
+    m.act(.Pick { login: "channel_0" })
+    assert m.log.is_empty() && m.draft == "first"
+    m.act(.Pick { login: "channel_10" })
+    assert m.log[0].id.text == "x10"
+    m.act(.Logout)
+    assert m.shelf.is_empty() && m.came_from is .None
+}
+
+test "ignoring somebody reaches the channels left behind" {
+    let m = ready()?
+    say_in(mut m, line("a", "10", "5", "chatter", "hi")?)
+    say_in(mut m, line("b", "10", "6", "friend", "hi")?)
+    m.act(.Pick { login: "bobby" })
+    m.act(.Ignore { login: "chatter" })
+    m.act(.Pick { login: "alice" })
+    assert m.log[0].id.text == "b"
+}
+
+test "Escape keeps the place in the chat, and an error goes with it or with time" {
+    let m = ready()?
+    for i in 0..20 { say_in(mut m, line("m$i", "10", "5", "chatter", "x")?) }
+    m.act(.Scroll { by: 5 })
+    m.hear(.Failed { why: "no" })
+    m.act(.Dismiss)
+    assert m.anchor == .Some("m14") && m.error == ""
+    m.hear(.Failed { why: "no" })
+    m.hear(.Tick { now_ms: 1_005_000 })
+    assert m.error == "no"
+    m.hear(.Tick { now_ms: 1_030_000 })
+    assert m.error == ""
+}
+
+test "the search finds one's own channels at once, and Twitch's on request" {
+    let m = ready()?
+    m.act(.Show { panel: .Search })
+    m.act(.SearchDraft { text: "BO" })
+    assert [f.login.clone() for f in m.found()] == ["bobby"] && m.can_ask()
+    m.act(.FindMove { down: false })
+    let _ = m.take_jobs()
+    m.act(.FindGo)
+    let asked = false
+    for j in m.take_jobs() { if j is .Search { query } { asked = query == "BO" } }
+    assert asked
+    let hit = lurkn.core.ChannelHit { id: lurkn.core.UserId { text: "40" }, login: lurkn.core.Login.parse("bonnie")?, display_name: "Bonnie", live: true }
+    m.hear(.Hits { query: "BO", list: [hit] })
+    assert [f.login.clone() for f in m.found()] == ["bobby", "bonnie"] && !m.can_ask()
+    m.act(.FindMove { down: true })
+    m.act(.FindGo)
+    assert open_login(m) == "bonnie" && m.panel is .None
+    m.act(.Show { panel: .Search })
+    assert m.search == "" && !m.can_ask()
+}

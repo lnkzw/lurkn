@@ -190,3 +190,10 @@ test "highlight words of old settings become phrases, once" {
     assert [p.pattern.clone() for p in now.highlights.phrases] == ["poe", "patch notes"]
     assert now.highlights.phrases[0].notify && now.chat.highlight_keywords.is_empty()
 }
+
+test "frames stand out from their ground in every palette" {
+    for p in [DARK, LIGHT] {
+        assert contrast(visible(p.border, p.surface), p.surface) >= 3.0
+        assert contrast(readable(p.ok, p.surface), p.surface) >= 4.5
+    }
+}

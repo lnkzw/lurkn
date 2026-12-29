@@ -79,7 +79,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 363] = [
+const GERMAN: [(str, str); 370] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn läuft nicht mehr, dieses Fenster folgt ihm deshalb nicht länger. Der Stream läuft weiter.")
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
@@ -96,7 +96,6 @@ const GERMAN: [(str, str); 363] = [
     ("In menu", "Im Menü")
     ("Refresh", "Aktualisieren")
     ("Send", "Senden")
-    ("Search", "Suchen")
     ("Use", "Übernehmen")
     ("Add", "Hinzufügen")
     ("Remove", "Entfernen")
@@ -443,4 +442,12 @@ const GERMAN: [(str, str); 363] = [
     ("Open folder", "Ordner öffnen")
     ("Could not open the folder", "Ordner ließ sich nicht öffnen")
     ("No whispers of the original Lurkn were found", "Kein Flüstern des originalen Lurkn gefunden")
+    ("Back to {}", "Zurück zu {}")
+    ("Stay here", "Hierbleiben")
+    ("Search all of Twitch for {}", "Auf ganz Twitch nach {} suchen")
+    ("No channel found.", "Kein Kanal gefunden.")
+    ("What was written while you were away is missing here", "Was in deiner Abwesenheit geschrieben wurde, fehlt hier")
+    ("Not sent to {}", "Nicht an {} gesendet")
+    ("This is the chat of {} now. Press Enter again to write here.", "Das ist jetzt der Chat von {}. Drücke noch einmal Enter, um hier zu schreiben.")
+    ("A page of chat back or forward", "Eine Seite im Chat zurück oder vor")
 ]

@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const RUSSIAN: [(str, str); 363] = [
+const RUSSIAN: [(str, str); 370] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn больше не запущен, поэтому это окно за ним не следует. Стрим продолжается.")
     ("Dismiss", "Понятно")
     ("Lurkn is reading", "Lurkn читает")
@@ -18,7 +18,6 @@ const RUSSIAN: [(str, str); 363] = [
     ("In menu", "В меню")
     ("Refresh", "Обновить")
     ("Send", "Отправить")
-    ("Search", "Искать")
     ("Use", "Применить")
     ("Add", "Добавить")
     ("Remove", "Удалить")
@@ -365,4 +364,12 @@ const RUSSIAN: [(str, str); 363] = [
     ("Open folder", "Открыть папку")
     ("Could not open the folder", "Не удалось открыть папку")
     ("No whispers of the original Lurkn were found", "Личные сообщения оригинального Lurkn не найдены")
+    ("Back to {}", "Назад к {}")
+    ("Stay here", "Остаться здесь")
+    ("Search all of Twitch for {}", "Искать {} на всём Twitch")
+    ("No channel found.", "Канал не найден.")
+    ("What was written while you were away is missing here", "Здесь нет того, что было написано в ваше отсутствие")
+    ("Not sent to {}", "Не отправлено: {}")
+    ("This is the chat of {} now. Press Enter again to write here.", "Теперь это чат {}. Нажмите Enter ещё раз, чтобы написать здесь.")
+    ("A page of chat back or forward", "На страницу чата назад или вперёд")
 ]

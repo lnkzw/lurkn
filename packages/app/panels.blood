@@ -85,24 +85,44 @@ fn heading(mut v: ui.View<Ui>, key: str, text: str, l: Look) {
     v.col(key, ui.Box { pad: ui.Insets.xy(0.0, 6.0) }) { mut v => say(mut v, "text", l.t(text), l.p.text_dim, 12.0, ui.FACE_SEMIBOLD) }
 }
 
+/// The field, and below it what the arrows walk through.
 fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     v.field("query", l.t("Channel name"), m.search, framed(mut v, l, 0.0), { move text => act(.SearchDraft { text }) })
-    v.on_key(.Enter, ui.Mods {}, act(.Search))
-    button(mut v, "go", if m.searching { "Searching…" } else { "Search" }, l, .Search)
+    v.on_key(.Enter, ui.Mods {}, act(.FindGo))
+    v.on_key(.Down, ui.Mods {}, act(.FindMove { down: true }))
+    v.on_key(.Up, ui.Mods {}, act(.FindMove { down: false }))
+    let list = m.found()
+    let n = list.len()
+    v.col("found", ui.Box { gap: 1.0 }) { mut v =>
+        for i in 0..n {
+            let f = list[i].clone()
+            // Suggestions come after the channels one follows.
+            if m.search.trim().is_empty() && !f.followed && (i == 0 || list[i - 1].followed) { heading(mut v, "why", "Like what you follow", l) }
+            v.col(f.login, ui.Box { pad: ui.Insets.xy(8.0, 5.0), style: found_style(mut v, i == m.found_at, l) }) { mut v =>
+                v.on_click(act(.Pick { login: f.login.clone() }))
+                say_line(mut v, "name", if f.live { "● ${f.name}" } else { f.name.clone() }, if f.live { l.p.live } else { l.p.text }, 13.0, ui.FACE_SEMIBOLD, .Fill)
+                if !f.about.is_empty() { say_line(mut v, "about", f.about, l.p.text_dim, 12.0, 0, .Fill) }
+            }
+        }
+        if m.can_ask() {
+            v.col("ask", ui.Box { pad: ui.Insets.xy(8.0, 7.0), style: found_style(mut v, m.found_at >= n, l) }) { mut v =>
+                v.on_click(act(.Search))
+                let what = m.search.trim().clone()
+                say_line(mut v, "text", if m.searching { l.t("Searching…") } else { l.t("Search all of Twitch for $what") }, l.p.text, 13.0, 0, .Fill)
+            }
+        } else if n == 0 && !m.search.trim().is_empty() {
+            say(mut v, "none", l.t("No channel found."), l.p.text_dim, 13.0, 0)
+        }
+    }
     if m.me is .Some {
         button(mut v, "mine", if m.own_live { "● My channel, live" } else { "My channel" }, l, .PickMine)
     }
-    if m.search.trim().is_empty() && !m.hits.is_empty() { heading(mut v, "why", "Like what you follow", l) }
-    let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: l.radius })
-    for h in m.hits {
-        let login = h.login.as_str().to_owned()
-        v.col(login, ui.Box { pad: ui.Insets.xy(6.0, 5.0), style: hover }) { mut v =>
-            v.on_click(act(.Pick { login: login.clone() }))
-            let mark = if h.live { "● " } else { "" }
-            say_line(mut v, "name", "$mark${h.display_name}", if h.live { l.p.live } else { l.p.text }, 13.0, ui.FACE_SEMIBOLD, .Fill)
-            say_line(mut v, "about", h.category.clone() ?? "", l.p.text_dim, 12.0, 0, .Fill)
-        }
-    }
+}
+
+priv fn found_style(mut v: ui.View<Ui>, on: bool, l: Look) -> ui.StyleId {
+    let base = ink(l.p.surface)
+    let bg = if on { ui.Color.over_srgb(base, ink(l.p.text), 0.14) } else { base }
+    v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.06)), radius: l.radius })
 }
 
 fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
@@ -156,7 +176,7 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
             let peer = lurkn.core.User { id: w.peer_id.clone(), login: w.peer_login.clone(), display_name: w.peer_name.clone() }
             v.col(w.peer_id.text, ui.Box { pad: ui.Insets.xy(6.0, 5.0), style: hover }) { mut v =>
                 v.on_click(act(.WhisperTo { peer: peer.clone() }))
-                say_line(mut v, "name", w.peer_name, if w.read || w.outgoing { l.p.text } else { l.p.accent }, 13.0, ui.FACE_SEMIBOLD, .Fill)
+                say_line(mut v, "name", w.peer_name, if w.read || w.outgoing { l.p.text } else { lurkn.core.readable(l.p.accent, l.p.surface) }, 13.0, ui.FACE_SEMIBOLD, .Fill)
                 say_line(mut v, "body", w.body, l.p.text_dim, 12.0, 0, .Fill)
             }
         }
@@ -193,13 +213,21 @@ fn card(mut v: ui.View<Ui>, app: App, a: lurkn.core.ChatAuthor, l: Look) {
     sheet(mut v, "card", a.display_name, w, h, place, l, .Dismiss) { mut v => chatter(mut v, app, a, m.profile, app.placed, false, l) }
 }
 
+/// What went wrong, in a window beside the chat.
+fn trouble(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    if !m.error.is_empty() { say(mut v, "trouble", l.t(m.error), l.p.warn, 12.5, 0) }
+}
+
 /// The card in a window of its own.
 pub fn draw_card(app: App, mut v: ui.View<Ui>) {
     let l = look_of(app.m)
     let root = v.style(ui.Style { bg: .Some(ink(l.p.surface)), color: .Some(ink(l.p.text)) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         let .Some(p) = app.m.popout else { return }
-        titled(mut v, p.who.display_name, l, .PopIn, .None) { mut v => chatter(mut v, app, p.who, p.profile, app.card_placed, true, l) }
+        titled(mut v, p.who.display_name, l, .PopIn, .None) { mut v =>
+            trouble(mut v, app.m, l)
+            chatter(mut v, app, p.who, p.profile, app.card_placed, true, l)
+        }
     }
     v.key(.Escape, ui.Mods {}, act(.PopIn))
 }
@@ -211,6 +239,7 @@ pub fn draw_out(app: App, mut v: ui.View<Ui>, panel: lurkn.state.Panel) {
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         let back = Way { sign: .In, name: "Back over the chat", msg: .Show { panel } }
         titled(mut v, l.t(if panel is .Settings { "Settings" } else { "Activity" }), l, .Shut { panel }, .Some(back)) { mut v =>
+            trouble(mut v, app.m, l)
             if panel is .Settings { settings(mut v, app, l) } else { activity(mut v, app, l) }
         }
     }

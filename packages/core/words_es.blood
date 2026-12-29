@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const SPANISH: [(str, str); 363] = [
+const SPANISH: [(str, str); 370] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn ya no está abierto, así que esta ventana ha dejado de seguirlo. El stream continúa.")
     ("Dismiss", "Entendido")
     ("Lurkn is reading", "Lurkn lee")
@@ -18,7 +18,6 @@ const SPANISH: [(str, str); 363] = [
     ("In menu", "En el menú")
     ("Refresh", "Actualizar")
     ("Send", "Enviar")
-    ("Search", "Buscar")
     ("Use", "Aplicar")
     ("Add", "Añadir")
     ("Remove", "Quitar")
@@ -365,4 +364,12 @@ const SPANISH: [(str, str); 363] = [
     ("Open folder", "Abrir carpeta")
     ("Could not open the folder", "No se pudo abrir la carpeta")
     ("No whispers of the original Lurkn were found", "No se encontraron susurros del Lurkn original")
+    ("Back to {}", "Volver a {}")
+    ("Stay here", "Quedarse aquí")
+    ("Search all of Twitch for {}", "Buscar {} en todo Twitch")
+    ("No channel found.", "No se encontró ningún canal.")
+    ("What was written while you were away is missing here", "Aquí falta lo que se escribió en tu ausencia")
+    ("Not sent to {}", "No enviado a {}")
+    ("This is the chat of {} now. Press Enter again to write here.", "Este es ahora el chat de {}. Pulsa Intro otra vez para escribir aquí.")
+    ("A page of chat back or forward", "Una página del chat atrás o adelante")
 ]

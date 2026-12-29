@@ -61,13 +61,18 @@ pub fn contrast(a: Rgb, b: Rgb) -> f64 {
 
 /// Twitch lets anyone pick #0000ff, which vanishes on a dark background. The colour moves
 /// toward white or black only as far as it takes to read.
-pub fn readable(color: Rgb, on: Rgb) -> Rgb {
+pub fn readable(color: Rgb, on: Rgb) -> Rgb { moved_to(color, on, 4.5) }
+
+/// The same for frames and signs, which need less than text.
+pub fn visible(color: Rgb, on: Rgb) -> Rgb { moved_to(color, on, 3.0) }
+
+priv fn moved_to(color: Rgb, on: Rgb, least: f64) -> Rgb {
     let white = Rgb { r: 255, g: 255, b: 255 }
     let black = Rgb { r: 0, g: 0, b: 0 }
     let target = if contrast(on, white) >= contrast(on, black) { white } else { black }
     let c = color
     for _ in 0..12 {
-        if contrast(c, on) >= 4.5 { return c }
+        if contrast(c, on) >= least { return c }
         c = Rgb { r: toward(c.r, target.r), g: toward(c.g, target.g), b: toward(c.b, target.b) }
     }
     c

@@ -1,0 +1,57 @@
+/// The quick way to a channel: the reader's own at once, all of Twitch on request.
+namespace lurkn.state
+
+const MOST_FOUND: u64 = 8
+
+/// A channel the search offers.
+@derive(Eq, Show)
+pub struct Found { pub login: str, pub name: str, pub about: str, pub live: bool, pub followed: bool }
+
+priv fn own(f: lurkn.core.FollowedChannel) -> Found {
+    let about = if f.stream is .Some(s) && s.category is .Some(c) { c.name.clone() } else { "" }
+    Found { login: f.channel.user.login.as_str().to_owned(), name: f.channel.user.display_name.clone(), about, live: f.is_live(), followed: true }
+}
+
+/// What the search lists, best first. With nothing typed that is who is live, and suggestions.
+pub fn Model.found(m: Model) -> Vec<Found> {
+    let query = std.text.lower(m.search.trim())
+    let first: Vec<Found> = []
+    let second: Vec<Found> = []
+    // The follows are sorted, the busiest live ones first.
+    for f in m.follows {
+        let one = own(f)
+        if query.is_empty() {
+            if one.live && !is_open(m, f.channel.user.id) { first.push(one) }
+            continue
+        }
+        let name = std.text.lower(one.name)
+        if one.login.starts_with(query) || name.starts_with(query) { first.push(one) } else if one.login.contains(query) || name.contains(query) { second.push(one) }
+    }
+    first.append_cloned(second)
+    if first.len() > MOST_FOUND { first.truncate(MOST_FOUND) }
+    if m.hits_for != .Some(m.search.trim().clone()) { return first }
+    for h in m.hits {
+        let login = h.login.as_str().to_owned()
+        let known = false
+        for f in first { if f.login == login { known = true } }
+        if !known { first.push(Found { login, name: h.display_name.clone(), about: h.category.clone() ?? "", live: h.live, followed: false }) }
+    }
+    first
+}
+
+/// Whether the list ends with an offer to ask Twitch for what is typed.
+pub fn Model.can_ask(m: Model) -> bool {
+    let query = m.search.trim().clone()
+    !query.is_empty() && m.hits_for != .Some(query)
+}
+
+fn find_move(mut m: Model, down: bool) {
+    let n = m.found().len() + (if m.can_ask() { 1 } else { 0 })
+    if n > 0 { m.found_at = (m.found_at + (if down { 1 } else { n - 1 })) % n }
+}
+
+/// Opens the marked channel, or asks Twitch.
+fn find_go(mut m: Model) {
+    let list = m.found()
+    if m.found_at < list.len() { m.act(.Pick { login: list[m.found_at].login.clone() }) } else if m.can_ask() && !m.searching { m.act(.Search) }
+}

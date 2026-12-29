@@ -4,6 +4,8 @@ namespace lurkn.app
 @derive(Eq, Show)
 pub enum Ui {
     Act { msg: lurkn.state.Msg }
+    /// The wheel or two fingers over the chat, in points.
+    Wheel { dy: f32 }
     /// Like `Act`, for what opens a menu where the pointer is.
     At { msg: lurkn.state.Msg, x: f32, y: f32 }
     CloseWindow
@@ -48,6 +50,10 @@ pub struct App {
     marking: Option<Marking> = .None
     /// The caret is in the message field.
     typing: bool = false
+    /// What the wheel has turned since the last whole message.
+    turned: f32 = 0.0
+    /// How large the window first opens.
+    size: ui.Size = ui.Size { w: 1080.0, h: 720.0 }
 }
 
 const LIST_W: f32 = 232.0
@@ -69,6 +75,10 @@ const NOTE_H: f32 = 22.0
 const MENU_W: f32 = 236.0
 const MENU_ROW: f32 = 28.0
 const PAD: f32 = 12.0
+/// How far a notch of the wheel turns, which moves the chat by one message.
+const NOTCH: f32 = 24.0
+/// How many messages a page is. Less than fit a window, so that one keeps the thread.
+const PAGE: i64 = 10
 /// Between two labels of the status bar, and inside one, both sides together.
 const PILL_GAP: f32 = 5.0
 const PILL_PAD: f32 = 15.0
@@ -185,7 +195,7 @@ fn press(mut v: ui.View<Ui>, key: str, label: str, weight: Weight, l: Look, msg:
 fn framed(mut v: ui.View<Ui>, l: Look, right: f32) -> ui.FieldSpec {
     let style = v.style(ui.Style {
         bg: .Some(ink(l.p.background)), radius: l.radius, border_w: 1.0
-        border: .Some(ui.Color.over_srgb(ink(l.p.border), ink(l.p.text), 0.08)), pressed_border: .Some(ink(l.p.accent))
+        border: .Some(ink(lurkn.core.visible(l.p.border, l.p.background))), pressed_border: .Some(ink(lurkn.core.visible(l.p.accent, l.p.background)))
         pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0 + right, bottom: 8.0 }
     })
     ui.FieldSpec { h: .Fixed { pt: FIELD_H }, style }
@@ -265,6 +275,8 @@ pub fn draw(app: App, mut v: ui.View<Ui>) {
     // Which of the two a host names depends on the host.
     v.key(.Char { ch: 'w' }, ui.Mods { cmd: true, shift: true }, act(.Show { panel: .Whispers }))
     v.key(.Char { ch: 'W' }, ui.Mods { cmd: true, shift: true }, act(.Show { panel: .Whispers }))
+    v.key(.PageUp, ui.Mods {}, act(.Scroll { by: PAGE }))
+    v.key(.PageDown, ui.Mods {}, act(.Scroll { by: -PAGE }))
     v.key(.End, ui.Mods { cmd: true }, act(.Newest))
     v.key(.Down, ui.Mods { opt: true }, act(.Step { forward: true }))
     v.key(.Up, ui.Mods { opt: true }, act(.Step { forward: false }))
@@ -277,7 +289,7 @@ fn login(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
             .Contacting => say(mut v, "wait", l.t("Contacting Twitch…"), l.p.text_dim, 14.0, 0)
             .Code { code, .. } => {
                 say(mut v, "title", l.t("Enter this code on Twitch"), l.p.text, 20.0, ui.FACE_SEMIBOLD)
-                say(mut v, "code", code, l.p.accent, 34.0, ui.FACE_MONO)
+                say(mut v, "code", code, lurkn.core.readable(l.p.accent, l.p.background), 34.0, ui.FACE_MONO)
                 say(mut v, "hint", l.t("This window continues on its own once you are done."), l.p.text_dim, 13.0, 0)
                 v.row("actions", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
                     press(mut v, "open", "Open Twitch", .Main, l, .OpenActivation)
@@ -450,6 +462,12 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
         if m.anchor is .Some {
             v.row("jump", ui.Box { h: .Fixed { pt: 32.0 }, justify: .Center }) { mut v =>
                 button(mut v, "newest", if m.unseen > 0 { "${m.unseen} new messages" } else { "Jump to newest" }, l, .Newest)
+            }
+        }
+        if m.came_from is .Some(u) {
+            v.row("way-back", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+                button(mut v, "back", "Back to ${u.display_name}", l, .GoBack)
+                press(mut v, "stay", "Stay here", .Quiet, l, .Stay)
             }
         }
         rule_across(mut v, "over-field", l)
@@ -640,12 +658,7 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
     // handled here as well: the toolkit gives a left press to the topmost handler only.
     let held = if app.marking is .Some(k) { k.held } else { false }
     v.on_input({ move e => match e.kind {
-        .Wheel { dy, .. } => {
-            // Whole messages: up is towards the older ones.
-            let steps = std.num.clamp((dy / 24.0).to_i64(), -8, 8)
-            let by = if steps == 0 { if dy < 0.0 { 1 } else { -1 } } else { -steps }
-            .Send(act(.Scroll { by }))
-        }
+        .Wheel { dy, .. } => .Send(.Wheel { dy })
         .Down { button: .Right, .. } => {
             let msg: lurkn.state.Msg = if message_at(standing, e.rect.h - 6.0 - e.y) is .Some(id) { .Menu { id } } else { .Open { popup: .App } }
             .Send(.At { msg, x: e.rect.x + e.x, y: e.rect.y + e.y })
@@ -746,7 +759,7 @@ pub fn reply_line(m: lurkn.state.Model, message: lurkn.core.ChatMessage) -> Opti
 
 fn event_ink(kind: lurkn.core.ChannelEventKind, l: Look) -> lurkn.core.Rgb {
     match kind {
-        .Raid | .Charity => l.p.ok
+        .Raid | .Charity => lurkn.core.readable(l.p.ok, l.p.background)
         .BitsBadge => l.p.warn
         .Other => l.p.text_dim
         _ => lurkn.core.readable(l.p.accent, l.p.background)

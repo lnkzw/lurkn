@@ -22,7 +22,7 @@ pub fn Model.hear(mut m: Model, news: News) {
             polled(mut m)
             sync_channel(mut m)
             save_cache(mut m)
-            if m.hits.is_empty() && m.panel is .Search { m.jobs.push(.Suggest { follows: m.follows.clone() }) }
+            if m.hits_for is .None && m.panel is .Search { m.jobs.push(.Suggest { follows: m.follows.clone() }) }
         }
         .FollowsFailed { why } => { m.loading = false; m.stale = why.clone() }
         .Live { streams } => live(mut m, streams)
@@ -45,11 +45,10 @@ pub fn Model.hear(mut m: Model, news: News) {
         .Sent => m.sending = false
         .SendFailed { text, why } => {
             m.sending = false
-            m.error = why.clone()
-            if m.draft.is_empty() { m.draft = text.clone() }
+            give_back(mut m, text, why)
         }
         .WhisperSent { whisper } => { m.sending = false; keep_whisper(mut m, whisper) }
-        .Hits { query, list } => if query == m.search.trim() { m.searching = false; m.hits = list.clone() }
+        .Hits { query, list } => if query == m.search.trim() { m.searching = false; m.hits = list.clone(); m.hits_for = .Some(query.clone()); m.found_at = 0 }
         .StartedAgain => m.jobs.push(.Notify { title: m.t("Lurkn is already running"), body: m.t("Its window is open.") })
         .Profile { card } => {
             if m.card is .Some(c) && c.id == card.user.id { m.profile = .Some(card.clone()) }
@@ -159,6 +158,7 @@ priv fn tick(mut m: Model, now_ms: i64) {
     let woke = m.now_ms > 0 && now_ms - m.now_ms > WAKE_GAP_MS
     m.now_ms = now_ms
     if m.flash is .Some && now_ms - m.flash_ms > FLASH_MS { m.flash = .None }
+    if m.error != m.error_seen.0 { m.error_seen = (m.error.clone(), now_ms) } else if now_ms - m.error_seen.1 > ERROR_MS { m.error = "" }
     if !(m.phase is .Ready) { return }
     if m.joined && m.can_moderate() && now_ms >= m.next_pin_ms {
         if m.channel is .Some(c) { m.jobs.push(.LoadPin { channel: c.channel.user.id.clone() }) }
@@ -207,12 +207,18 @@ priv fn backfill(mut m: Model, list: Vec<lurkn.core.ChatMessage>) {
     }
     if older.is_empty() { return }
     m.jobs.push(.PageHistory { channel: older[0].channel_id.clone(), list: older.clone() })
-    let room = MAX_LOG - std.num.min(m.log.len(), MAX_LOG)
-    let from = if older.len() > room { older.len() - room } else { 0 }
     m.history_end = .Some(older[older.len() - 1].id.text.clone())
-    let all = older[from..older.len()].to_vec()
-    all.append_cloned(m.log)
-    m.log = all
+    // By time: a chat the reader comes back to has its gap in the middle.
+    let all: Vec<lurkn.core.ChatMessage> = []
+    let next: u64 = 0
+    for live in m.log {
+        while next < older.len() && older[next].sent_at_ms <= live.sent_at_ms { all.push(older[next].clone()); next += 1 }
+        all.push(live.clone())
+    }
+    while next < older.len() { all.push(older[next].clone()); next += 1 }
+    let extra = if all.len() > MAX_LOG { all.len() - MAX_LOG } else { 0 }
+    m.log = all[extra..all.len()].to_vec()
+    if m.anchor is .Some(id) && m.find(id) is .None { m.anchor = .Some(m.log[0].id.text.clone()) }
 }
 
 priv fn chat(mut m: Model, event: lurkn.wire.ChatEvent) {
@@ -261,11 +267,11 @@ priv fn chat(mut m: Model, event: lurkn.wire.ChatEvent) {
                     .Notify { title: m.t("Your stream ended"), body: m.t("Twitch no longer receives it.") }
                 })
             }
-            if live && m.settings.broadcast.follow_own_stream { open_mine(mut m) }
+            if live && m.settings.broadcast.follow_own_stream { if m.me is .Some(me) { carry_to(mut m, channel_of(m, me)) } }
         }
         .Raided { raid } => {
             if !is_open(m, raid.from_id) { return }
-            open_channel(mut m, blank_channel(raid.to), true)
+            carry_to(mut m, channel_of(m, raid.to))
             say(mut m, "raid", m.t("Followed ${raid.from_name}'s raid with ${raid.viewers} viewers"), .Raid)
         }
     }

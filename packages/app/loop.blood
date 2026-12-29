@@ -5,9 +5,8 @@ fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
     sh.every("beat", std.time.seconds(BEAT_S), .Beat)
     if app.hidden { return }
     let name = if app.opened && app.m.channel is .Some(c) { "${c.channel.user.display_name} — Lurkn" } else { "Lurkn" }
-    let size = ui.Size { w: 1080.0, h: 720.0 }
     sh.window_with(.Main, name, ui.app.WindowSpec {
-        kind: .Standard { initial_size: size, min: .Some(ui.Size { w: 760.0, h: 420.0 }) }
+        kind: .Standard { initial_size: app.size, min: .Some(ui.Size { w: 320.0, h: 300.0 }) }
         theme: look_of(app.m).theme, capacity: 2048
     })
     sh.on_close(.CloseWindow)
@@ -206,15 +205,38 @@ fn update(mut app: App, msg: Ui, mut cmds: ui.Cmds<Ui>) needs { std.sys.Clock } 
         .Focused { on } => app.m.hear(.Focus { on })
         .CloseWindow => if app.tray { hide(mut app) } else { cmds.quit() }
         .At { msg: what, x, y } => { app.at_x = x; app.at_y = y; app.stirred = true; app.m.act(what) }
+        .Wheel { dy } => if wheel(mut app, dy) { app.stirred = true }
         .Act(what) => {
             app.stirred = true
-            let before = app.m.draft.clone()
+            let before = (app.m.panel, app.m.draft.clone())
             app.m.act(what)
-            // Whatever put words into the composer wants the reader to go on typing.
-            let picked = what is .Pick || what is .Reply || what is .Insert || what is .Complete || what is .AcceptCompletion
-            if picked || (what is .Submit && before != app.m.draft) { cmds.focus(composer_id()) }
+            if next_field(app.m, what, before) is .Some(id) { cmds.focus(id) }
         }
     }
+}
+
+/// Moves the chat by whole messages and keeps the rest: a touchpad sends many small turns where
+/// a wheel sends one. Up is towards the older ones. Answers whether it moved.
+pub fn wheel(mut app: App, dy: f32) -> bool {
+    if app.turned * dy < 0.0 { app.turned = 0.0 }
+    app.turned += dy
+    let steps = (app.turned / NOTCH).to_i64()
+    if steps == 0 { return false }
+    app.turned -= steps.to_f32() * NOTCH
+    app.m.act(.Scroll { by: -steps })
+    true
+}
+
+/// Where the caret goes after `what`, given the panel and the draft before it.
+pub fn next_field(m: lurkn.state.Model, what: lurkn.state.Msg, before: (lurkn.state.Panel, str)) -> Option<ui.Id> {
+    let (panel, draft) = before
+    let in_panel = ui.key("root").child("over-chat").child("panel").child("inside").child("body")
+    if m.panel is .Search && panel != .Search { return .Some(in_panel.child("query")) }
+    if m.panel is .Whispers && what is .WhisperTo { return .Some(in_panel.child("draft")) }
+    // Whatever closed a panel or put words into the message field wants the reader to go on typing.
+    let closed = m.panel is .None && !(panel is .None)
+    let picked = what is .Pick || what is .Reply || what is .Insert || what is .Complete || what is .AcceptCompletion || what is .GoBack
+    if closed || picked || (what is .Submit && draft != m.draft) { .Some(composer_id()) } else { .None }
 }
 
 /// Takes in everything that arrived since the last frame. Answers whether anything did.

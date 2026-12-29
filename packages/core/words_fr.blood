@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const FRENCH: [(str, str); 363] = [
+const FRENCH: [(str, str); 370] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn ne tourne plus, cette fenêtre ne le suit donc plus. Le stream continue.")
     ("Dismiss", "Compris")
     ("Lurkn is reading", "Lurkn lit")
@@ -18,7 +18,6 @@ const FRENCH: [(str, str); 363] = [
     ("In menu", "Au menu")
     ("Refresh", "Actualiser")
     ("Send", "Envoyer")
-    ("Search", "Rechercher")
     ("Use", "Appliquer")
     ("Add", "Ajouter")
     ("Remove", "Retirer")
@@ -365,4 +364,12 @@ const FRENCH: [(str, str); 363] = [
     ("Open folder", "Ouvrir le dossier")
     ("Could not open the folder", "Impossible d’ouvrir le dossier")
     ("No whispers of the original Lurkn were found", "Aucun chuchotement du Lurkn original trouvé")
+    ("Back to {}", "Retour à {}")
+    ("Stay here", "Rester ici")
+    ("Search all of Twitch for {}", "Chercher {} sur tout Twitch")
+    ("No channel found.", "Aucune chaîne trouvée.")
+    ("What was written while you were away is missing here", "Ce qui a été écrit en votre absence manque ici")
+    ("Not sent to {}", "Non envoyé à {}")
+    ("This is the chat of {} now. Press Enter again to write here.", "Ceci est maintenant le chat de {}. Appuyez encore une fois sur Entrée pour écrire ici.")
+    ("A page of chat back or forward", "Une page de chat en arrière ou en avant")
 ]
