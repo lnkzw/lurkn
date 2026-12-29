@@ -966,9 +966,9 @@ fn menu(mut v: ui.View<Ui>, list: Vec<Entry>, x: f32, y: f32, l: Look) {
                 let row = v.style(ui.Style { overlay: true, bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.1)), radius: 5.0 })
                 v.row_ix(i, ui.Box { h: .Fixed { pt: MENU_ROW }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: row }) { mut v =>
                     v.on_click(act(e.msg))
-                    if e.msg is .Rest { still(mut v) }
                     if e.on is .Some(on) { say_line(mut v, "mark", if on { "✓" } else { "" }, l.p.text, 13.0, 0, .Fixed { pt: 14.0 }) }
                     say_line(mut v, "label", l.t(e.label), if e.danger { l.danger } else { l.p.text }, 13.0, 0, .Fill)
+                    if e.msg is .Rest { still(mut v) }
                     if !e.hint.is_empty() { say(mut v, "hint", e.hint, l.p.text_dim, 11.5, 0) }
                 }
             }
