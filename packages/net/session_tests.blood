@@ -28,6 +28,9 @@ test "a login: code, waiting, done; the token is stored and the scopes field is 
         http.ClientStubCtrl.clear_routes()
         http.ClientStubCtrl.on_post("/oauth2/token", 200, TOKEN)
         http.ClientStubCtrl.on_get("/oauth2/validate", 200, WHO)
+        // More rights are for the account in use: another one changes nothing.
+        assert poll_login(p, .Some(lurkn.core.UserId { text: "7" }))? == .Stranger
+        assert lurkn.core.TokenStore.load()? is .None
         assert poll_login(p)? is .Done(who) && who.login.as_str() == "abc" && who.id.text == "42"
         assert lurkn.core.TokenStore.load()? is .Some(t) && t.refresh_token == "r2"
         assert Session.access_token()? == "new"

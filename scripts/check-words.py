@@ -13,7 +13,7 @@ FILES = """app/view app/places app/tips app/panels app/options state/options sta
 state/news core/model core/filter core/theme host/browser host/themes tray/scheme host/secrets net/error net/chat net/helix tray/menu
 pages/html""".split()
 # Names, keys, protocol and files.
-NOT_WORDS = {
+NOT_WORDS = {"Kai", "Mia", 
     "Lurkn", "English", "Deutsch", "Tab", "Ctrl K", "Ctrl ,", "Ctrl C", "F5", "Ctrl O", "Alt ↑ / ↓", "Ctrl Shift W", "Ctrl End", "Page ↑ / ↓", "Ctrl + / −", "Esc", "Lurkn started", "Lurkn card",
     "Lurkn settings", "Lurkn activity", "{} — Lurkn",
     "Name", "Exec", "Hidden", "Terminal", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "This is a test message from Lurkn", "Kappa", "{}Kappa", "LURKN_CONFIG_DIR", "Read", "XDG_DATA_DIRS", "client id",

@@ -78,7 +78,7 @@ test "the buttons inside the message field leave the rest of it for typing" {
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let settings = lurkn.core.Settings { commands: [lurkn.core.CustomCommand { trigger: "!hi", template: "hi", in_menu: true }] }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
-    m.hear(.LoggedIn { me })
+    m.hear(.LoggedIn { me, rights: true })
     m.act(.Flip { which: .ComposerHints })
     let app = App { m, pictures: Map.new() }
     let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
@@ -113,7 +113,7 @@ test "the buttons inside the message field leave the rest of it for typing" {
 test "the program's own focus counts as typing too" {
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .Some(me.clone()), [])
-    m.hear(.LoggedIn { me })
+    m.hear(.LoggedIn { me, rights: true })
     let app = App { m, pictures: Map.new() }
     let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
     shown(mut w, app)
@@ -134,7 +134,7 @@ test "a card opens at the name, takes its own clicks and closes on one beside it
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let settings = lurkn.core.Settings { chat: lurkn.core.ChatSettings { show_timestamps: false } }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
-    m.hear(.LoggedIn { me: me.clone() })
+    m.hear(.LoggedIn { me: me.clone(), rights: true })
     let author = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "5" }, login: lurkn.core.Login.parse("carol")?, display_name: "Carolina" }
     m.hear(.Chat { event: .Message { message: lurkn.core.ChatMessage {
         id: lurkn.core.MessageId { text: "m1" }, channel_id: me.id.clone(), author, tokens: [.Text { text: "hi" }], raw_text: "hi", sent_at_ms: 1
@@ -168,7 +168,7 @@ test "a card opens at the name, takes its own clicks and closes on one beside it
 test "chat stays in use beside a panel, and the panel takes its own clicks" {
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .Some(me.clone()), [])
-    m.hear(.LoggedIn { me })
+    m.hear(.LoggedIn { me, rights: true })
     m.act(.Show { panel: .Settings })
     let app = App { m, pictures: Map.new() }
     let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
@@ -193,7 +193,7 @@ priv fn card_shown(mut w: ui.Scene<Ui>, app: App) {
 test "a card in its own window has the newest message on top and closes by its button" {
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .Some(me.clone()), [])
-    m.hear(.LoggedIn { me: me.clone() })
+    m.hear(.LoggedIn { me: me.clone(), rights: true })
     let author = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "5" }, login: lurkn.core.Login.parse("carol")?, display_name: "Carolina" }
     m.act(.Card { user: author.clone() })
     m.act(.PopOut)
@@ -229,7 +229,7 @@ test "the pointer is a hand over what can be clicked, a bar over text, an arrow 
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let settings = lurkn.core.Settings { chat: lurkn.core.ChatSettings { show_timestamps: false } }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
-    m.hear(.LoggedIn { me: me.clone() })
+    m.hear(.LoggedIn { me: me.clone(), rights: true })
     let star = lurkn.core.User { id: lurkn.core.UserId { text: "9" }, login: lurkn.core.Login.parse("star")?, display_name: "Star" }
     m.hear(.Follows { list: [lurkn.core.FollowedChannel {
         channel: lurkn.core.TwitchChannel { user: star.clone() }
@@ -295,7 +295,7 @@ priv fn chatting(lines: Vec<str>) -> App fails { lurkn.core.LoginError } {
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let settings = lurkn.core.Settings { chat: lurkn.core.ChatSettings { show_timestamps: false } }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
-    m.hear(.LoggedIn { me: me.clone() })
+    m.hear(.LoggedIn { me: me.clone(), rights: true })
     let author = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "5" }, login: lurkn.core.Login.parse("carol")?, display_name: "Carol" }
     for i in 0..lines.len() {
         m.hear(.Chat { event: .Message { message: lurkn.core.ChatMessage {

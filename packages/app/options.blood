@@ -99,7 +99,58 @@ fn settings(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
 priv fn settings_body(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
     v.scroll("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v =>
         trouble(mut v, app.m, l)
+        if app.m.shows_sample() { sample(mut v, app, width - (if width >= NAV_FROM { NAV_W } else { 0.0 }) - 2.0 * PAD - 2.0, l) }
         if app.m.settings_query.trim().is_empty() { open_part(mut v, app, width, l) } else { settings_found(mut v, app.m, l) }
+    }
+}
+
+/// Chat as the settings make it, while the settings lie over it.
+priv fn sample(mut v: ui.View<Ui>, app: App, room: f32, l: Look) {
+    let frame = v.style(ui.Style { border_w: 1.0, border: .Some(ink(l.p.border)), radius: l.radius, clip_children: true })
+    let on = l
+    on.p.background = l.p.surface
+    let base = ink(l.p.surface)
+    v.col("sample", ui.Box { style: frame }) { mut v =>
+        v.describe_label(l.t("Preview"))
+        for i in 0..app.m.sample().len() {
+            let m = app.m.sample()[i].clone()
+            let bg = base
+            if app.m.settings.chat.alternate_backgrounds && i == 1 { bg = ui.Color.over_srgb(base, ink(l.p.text), 0.04) }
+            if m.highlighted { bg = ui.Color.over_srgb(base, ink(l.p.highlight), 0.12) }
+            let st = v.style(ui.Style { bg: .Some(bg) })
+            let rows = line_rows(mut v, app, m, room - 2.0 * PAD, on)
+            v.col_ix(i, ui.Box { pad: ui.Insets.xy(PAD, 4.0), style: st }) { mut v =>
+                for r in 0..rows.len() {
+                    v.row_ix(r, ui.Box { h: .Fixed { pt: rows[r].h }, align: .Center }) { mut v =>
+                        // Nobody is behind these names, so they do nothing.
+                        for k in 0..rows[r].atoms.len() { let a = rows[r].atoms[k].clone(); a.act = .None; atom(mut v, app, k, a, on) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Whispers and moderation, for whoever logged in without them.
+fn more_rights(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    if m.rights { return }
+    v.col("rights", ui.Box { gap: 6.0 }) { mut v =>
+        match m.grant {
+            .No => {
+                say(mut v, "why", l.t("Whispers and moderation need further rights from Twitch."), l.p.text_dim, 12.5, 0)
+                v.row("ask", ui.Box {}) { mut v => press(mut v, "go", "Allow on Twitch", .Main, l, .Login { more: true }) }
+            }
+            .Asking => say(mut v, "wait", l.t("Contacting Twitch…"), l.p.text_dim, 12.5, 0)
+            .Code { code, .. } => {
+                say(mut v, "title", l.t("Enter this code on Twitch"), l.p.text, 12.5, 0)
+                say(mut v, "code", code, lurkn.core.readable(l.p.accent, l.p.surface), 24.0, ui.FACE_MONO)
+                v.row("actions", ui.Box { gap: 6.0 }) { mut v =>
+                    press(mut v, "open", "Open Twitch", .Main, l, .OpenActivation)
+                    press(mut v, "copy", "Copy code", .Plain, l, .Copy { text: code.clone() })
+                    press(mut v, "cancel", "Cancel", .Quiet, l, .CancelLogin)
+                }
+            }
+        }
     }
 }
 
@@ -263,6 +314,7 @@ priv fn account_part(mut v: ui.View<Ui>, app: App, l: Look) {
     languages(mut v, m.settings.language, m.popup is .Languages, l)
     heading(mut v, "h-account", "ACCOUNT", l)
     if m.me is .Some(me) { say(mut v, "me", l.t("Logged in as ${me.display_name}"), l.p.text, 13.0, 0) }
+    more_rights(mut v, m, l)
     if app.in_file { say(mut v, "place", l.t("No keyring was found, so your session is kept in a file only your account can read."), l.p.warn, 12.0, 0) }
     v.row("out", ui.Box {}) { mut v => press(mut v, "logout", "Log out", .Danger, l, .Logout) }
     heading(mut v, "h-agents", "AGENTS AND SCRIPTS", l)

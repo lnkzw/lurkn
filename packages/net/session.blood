@@ -167,14 +167,17 @@ pub enum LoginStep {
     Denied
     /// Twitch granted less than Lurkn needs.
     Incomplete
+    /// Somebody else logged in than the account that is to get more rights.
+    Stranger
     Done(Identity)
 }
 
 @derive(std.Eq, std.Show)
 pub struct Identity { pub id: lurkn.core.UserId, pub login: lurkn.core.Login }
 
-/// Step 2, once per `interval_s` until it is no longer `Pending`.
-pub fn poll_login(p: DevicePrompt) -> LoginStep needs { http.Client, std.sys.Clock, Session } fails { NetError } {
+/// Step 2, once per `interval_s` until it is no longer `Pending`. With `only`, the session in use
+/// stays unless that very account logs in.
+pub fn poll_login(p: DevicePrompt, only: Option<lurkn.core.UserId> = .None) -> LoginStep needs { http.Client, std.sys.Clock, Session } fails { NetError } {
     if now_ms() >= p.expires_at_ms { return .Expired }
     let form = form_of([
         ("client_id", Session.client_id()), ("device_code", p.device_code.clone())
@@ -186,6 +189,7 @@ pub fn poll_login(p: DevicePrompt) -> LoginStep needs { http.Client, std.sys.Clo
     }
     if !tokens.has_scopes(lurkn.core.REQUIRED_SCOPES) { return .Incomplete }
     let who = identify(tokens.access_token)?
+    if only is .Some(id) { if id != who.id { return .Stranger } }
     Session.adopt(tokens)?
     .Done(who)
 }

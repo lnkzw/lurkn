@@ -69,6 +69,10 @@ pub struct ThemeOption { pub id: str, pub name: str }
 @derive(Eq, Show)
 pub struct BrowserOption { pub id: str, pub name: str }
 
+/// Asking Twitch for more rights while logged in.
+@derive(Eq, Show)
+pub enum Grant { No, Asking, Code { code: str, url: str } }
+
 @derive(Eq, Show)
 pub enum Msg {
     /// `more` also asks for whispers and moderation; reading and writing chat needs neither.
@@ -227,7 +231,10 @@ pub enum News {
     Tick { now_ms: i64 }
     LoggedOut { why: str }
     LoginCode { code: str, url: str }
-    LoggedIn { me: lurkn.core.User }
+    /// `rights`: whispers and moderation were granted as well.
+    LoggedIn { me: lurkn.core.User, rights: bool }
+    /// A login came to nothing. One for more rights leaves the session as it was.
+    LoginFailed { why: str }
     Follows { list: Vec<lurkn.core.FollowedChannel> }
     FollowsFailed { why: str }
     Live { streams: Vec<lurkn.core.Stream> }
@@ -279,6 +286,8 @@ pub enum Job {
     /// `more` also asks for whispers and moderation; reading and writing chat needs neither.
     Login { more: bool }
     CancelLogin
+    /// Chat connects anew, with the rights there are now.
+    Reconnect
     Logout
     LoadGlobals
     LoadFollows

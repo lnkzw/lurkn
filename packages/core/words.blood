@@ -80,7 +80,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 406] = [
+const GERMAN: [(str, str); 412] = [
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
     (", not this stream.", ", nicht diesen Stream.")
@@ -487,4 +487,10 @@ const GERMAN: [(str, str); 406] = [
     ("Read and configure", "Lesen und einstellen")
     ("Programs of your account can ask Lurkn with \"lurkn ctl\", and AI agents with \"lurkn mcp\". They see the open chat, never whispers, and cannot write. Read and configure also lets them open channels and change settings.", "Programme deines Kontos können Lurkn mit „lurkn ctl“ fragen, KI-Agenten mit „lurkn mcp“. Sie sehen den offenen Chat, nie Geflüstertes, und können nicht schreiben. Mit „Lesen und einstellen“ dürfen sie auch Kanäle öffnen und Einstellungen ändern.")
     ("Off", "Aus")
+    ("Whispers and moderation need further rights from Twitch.", "Flüstern und Moderation brauchen weitere Rechte von Twitch.")
+    ("Allow on Twitch", "Auf Twitch erlauben")
+    ("That was another account. Use the one you are logged in with here.", "Das war ein anderes Konto. Nimm das, mit dem du hier angemeldet bist.")
+    ("Preview", "Vorschau")
+    ("This is how your chat looks.", "So sieht dein Chat aus.")
+    ("and this is a message that names you.", "und das ist eine Nachricht, die dich nennt.")
 ]

@@ -30,6 +30,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Publishing a draft made by hand creates the tag, which starts this as well.
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "There already."; exit 0; fi
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md >build/dist/notes.md
           [ -s build/dist/notes.md ] || { echo "CHANGELOG.md says nothing about $version"; exit 1; }

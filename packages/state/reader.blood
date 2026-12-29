@@ -47,9 +47,9 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .OpenLog => m.jobs.push(.OpenLog)
         .Step { forward } => step(mut m, forward)
         .WatchOpen => if m.channel is .Some(c) { m.act(.Watch { login: c.channel.user.login.as_str().to_owned() }) }
-        .Login { more } => { m.phase = .Contacting; m.jobs.push(.Login { more }) }
-        .CancelLogin => { m.phase = .LoggedOut { why: "" }; m.jobs.push(.CancelLogin) }
-        .OpenActivation => if m.phase is .Code { url, .. } { m.jobs.push(.OpenUrl { url: url.clone() }) }
+        .Login { more } => { if m.phase is .Ready { m.grant = .Asking; m.error = "" } else { m.phase = .Contacting }; m.jobs.push(.Login { more }) }
+        .CancelLogin => { if m.grant is .No { m.phase = .LoggedOut { why: "" } } else { m.grant = .No }; m.jobs.push(.CancelLogin) }
+        .OpenActivation => if m.phase is .Code { url, .. } { m.jobs.push(.OpenUrl { url: url.clone() }) } else if m.grant is .Code { url, .. } { m.jobs.push(.OpenUrl { url: url.clone() }) }
         .Logout => log_out(mut m)
         .Pick { login } => pick(mut m, login)
         .Watch { login } => {
@@ -215,6 +215,9 @@ priv fn log_out(mut m: Model) {
     m.settings_out = false
     m.peek = .None
     m.me = .None
+    if !(m.grant is .No) { m.jobs.push(.CancelLogin) }
+    m.grant = .No
+    m.rights = false
     m.draft = ""
     m.shelf.clear()
     m.came_from = .None

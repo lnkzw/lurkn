@@ -42,6 +42,9 @@ pub enum Phase {
 pub struct Model {
     pub phase: Phase
     pub me: Option<lurkn.core.User>
+    /// Whispers and moderation are allowed as well.
+    pub rights: bool
+    pub grant: Grant
     pub now_ms: i64
     pub settings: lurkn.core.Settings
 
@@ -178,7 +181,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         flash: .None, flash_ms: 0, pin: .None, unfolded_pin: "", title_open: false, next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, sending_to: .None, error: "", error_seen: ("", 0)
         shelf: [], came_from: .None, startled: false
-        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], emojis: false, theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", agent_changes: [], rule_kind: .Highlights
+        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], emojis: false, rights: false, grant: .No, theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", agent_changes: [], rule_kind: .Highlights
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, menu_part: .Main, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, found_at: 0
         whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, log_lines: .None, rule_error: "", overlay_url: "", key
@@ -366,6 +369,7 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
         near += 1
         pictures_of(m.log[i], m.emojis, mut out)
     }
+    if m.shows_sample() { for x in m.sample() { pictures_of(x, false, mut out) } }
     if m.panel is .Emotes { for e in m.picker() { out.push(emote_url(e)) } }
     for f in m.follows { if f.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     while i > 0 { i -= 1; pictures_of(m.log[i], m.emojis, mut out) }
@@ -413,6 +417,28 @@ pub fn Model.popout_pictures(m: Model) -> Vec<str> {
     }
     if m.emojis { for x in m.exchange(p.who.id, MAX_POPPED) { lurkn.core.emoji_urls(x.raw_text, mut out); lurkn.core.emoji_urls(x.reply_text, mut out) } }
     out
+}
+
+/// Settings about how chat looks show it at once, as the panel covers the chat.
+pub fn Model.shows_sample(m: Model) -> bool { m.panel is .Settings && (m.section is .Look || m.section is .Chat) && m.settings_query.trim().is_empty() }
+
+/// Two messages that show what the settings change.
+pub fn Model.sample(m: Model) -> Vec<lurkn.core.ChatMessage> {
+    let me = m.me.clone() ?? return []
+    let one = "${m.t("This is how your chat looks.")} "
+    let two = "@${me.display_name} ${m.t("and this is a message that names you.")}"
+    let kai = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "sample-1" }, login: lurkn.core.Login.parse("kai") ?? return [], display_name: "Kai" }
+    let mia = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "sample-2" }, login: lurkn.core.Login.parse("mia") ?? return [], display_name: "Mia" }
+    let words: Vec<lurkn.core.ChatToken> = [.Text { text: one.clone() }]
+    if lurkn.core.twitch_emote("25", "Kappa", false) is .Some(e) { words.push(.Emote { emote: e }) }
+    let first = lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: "sample-1" }, channel_id: me.id.clone(), author: kai, tokens: words, raw_text: one.clone(), sent_at_ms: m.now_ms
+    }
+    let second = lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: "sample-2" }, channel_id: me.id.clone(), author: mia, tokens: [.Text { text: two.clone() }], raw_text: two, sent_at_ms: m.now_ms
+        reply_to: .Some(first.id.clone()), reply_name: "Kai", reply_text: one, highlighted: m.settings.chat.highlight_mentions
+    }
+    [first, second]
 }
 
 /// What people wrote that stands outside the chat's own lines.

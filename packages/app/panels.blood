@@ -188,6 +188,7 @@ fn activity(mut v: ui.View<Ui>, app: App, l: Look) {
 fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let room = panel_room(mut v, m)
+    more_rights(mut v, m, l)
     let .Some(peer) = m.peer else {
         let list = m.conversations()
         if list.is_empty() { say(mut v, "empty", l.t("No whispers yet. Start one with /w name message."), l.p.text_dim, 13.0, 0) }

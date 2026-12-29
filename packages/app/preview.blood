@@ -16,7 +16,7 @@ priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.Login
         commands: [lurkn.core.CustomCommand { trigger: "/so", template: "!so {user.name}", in_menu: true }, lurkn.core.CustomCommand { trigger: "/hi", template: "Hello {1}, welcome to {channel.name}!" }]
     }, [], .None, [])
     m.hear(.Tick { now_ms: NOW })
-    m.hear(.LoggedIn { me: person("1", "Reader")? })
+    m.hear(.LoggedIn { me: person("1", "Reader")?, rights: false })
     let names = ["NightOwlPlays", "PixelForge", "SpeedrunSally", "CozyCorner", "RetroRudi"]
     let follows: Vec<lurkn.core.FollowedChannel> = []
     for i in 0..names.len() {

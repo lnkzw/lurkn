@@ -28,7 +28,7 @@ priv fn line(id: str, channel: str, author: str, login: str, text: str) -> lurkn
 priv fn ready() -> Model fails { lurkn.core.LoginError } {
     let m = Model.new(key(), lurkn.core.Settings {}, [], .None, [])
     m.hear(.Tick { now_ms: 1_000_000 })
-    m.hear(.LoggedIn { me: person("1", "reader")? })
+    m.hear(.LoggedIn { me: person("1", "reader")?, rights: true })
     m.hear(.Follows { list: [followed("10", "alice")?, followed("20", "bobby")?] })
     m.act(.Pick { login: "alice" })
     let _ = m.take_jobs()
@@ -52,7 +52,7 @@ priv fn polls(mut m: Model) -> u64 {
 
 test "a login loads the follows and joins the last channel" {
     let m = Model.new(key(), lurkn.core.Settings {}, [], .Some(person("10", "alice")?), [])
-    m.hear(.LoggedIn { me: person("1", "reader")? })
+    m.hear(.LoggedIn { me: person("1", "reader")?, rights: true })
     let follows = false
     let joined = false
     for j in m.take_jobs() {
@@ -945,4 +945,31 @@ test "the menu of a message starts at its first part every time" {
     m.act(.MenuPart { part: .Timeouts })
     m.act(.Menu { id: "b" })
     assert m.menu_part is .Main && m.menu == .Some("b")
+}
+
+test "more rights are asked for without leaving the chat, and a failure changes nothing" {
+    let m = Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .None, [])
+    m.hear(.LoggedIn { me: lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }, rights: false })
+    let _ = m.take_jobs()
+    m.draft = "half a"
+    m.act(.Login { more: true })
+    m.hear(.LoginCode { code: "ABCD", url: "https://www.twitch.tv/activate" })
+    assert m.phase is .Ready && m.grant is .Code { code, .. } && code == "ABCD"
+    m.hear(.LoginFailed { why: "The code ran out. Try again." })
+    assert m.phase is .Ready && m.grant is .No && !m.error.is_empty() && !m.rights
+    m.act(.Login { more: true })
+    m.act(.CancelLogin)
+    assert m.phase is .Ready && m.grant is .No
+    m.act(.Login { more: true })
+    let _ = m.take_jobs()
+    let me = m.me.clone() ?? return
+    m.hear(.LoggedIn { me, rights: true })
+    assert m.rights && m.draft == "half a"
+    let jobs = m.take_jobs()
+    assert jobs.len() == 2 && jobs[0] is .Log && jobs[1] is .Reconnect
+    // Without a session a failure is told on the first page.
+    let new = Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .None, [])
+    new.act(.Login { more: false })
+    new.hear(.LoginFailed { why: "no" })
+    assert new.phase is .LoggedOut { why } && why == "no"
 }

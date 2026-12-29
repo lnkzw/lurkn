@@ -12,12 +12,13 @@ pub enum Inbox {
 
 pub enum Work {
     Restore
-    Login { round: u64, more: bool }
+    /// `only` is the account in use when it is to get more rights.
+    Login { round: u64, more: bool, only: Option<lurkn.core.UserId> }
     /// `me` is the account the job runs as.
     Do { me: lurkn.core.UserId, job: lurkn.state.Job }
 }
 
-pub struct ChatOrder { me: lurkn.core.UserId, whispers: bool }
+pub struct ChatOrder { me: lurkn.core.UserId }
 pub struct PageOrder { kind: lurkn.pages.PageKind, settings: lurkn.core.Settings, palette: lurkn.core.Palette }
 
 priv fn tell(to: std.sync.Sink<Inbox>, news: lurkn.state.News) { let _ = to.send(.News { news: news.clone() }) }
@@ -30,7 +31,7 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process, std.task
         let order = orders.recv() ?? return
         match order {
             .Restore => restore(to)
-            .Login { round: mine, more } => log_in(mine, more, round, to)
+            .Login { round: mine, more, only } => log_in(mine, more, only, round, to)
             .Do { me, job } => run(me, job, to)
         }
     }
@@ -50,18 +51,18 @@ priv fn welcome(id: lurkn.net.Identity, to: std.sync.Sink<Inbox>) needs { http.C
     let me = lurkn.core.User { id: id.id.clone(), login: id.login.clone(), display_name: id.login.as_str().to_owned() }
     // The picture and the capitals of the name are nice to have, not a condition.
     if (lurkn.net.profile(id.id) ?? .None) is .Some(p) { me = p.user.clone() }
-    tell(to, .LoggedIn { me: me.clone() })
+    tell(to, .LoggedIn { me: me.clone(), rights: lurkn.net.Session.granted(lurkn.core.WHISPER_SCOPES) && lurkn.net.Session.granted(lurkn.core.MODERATION_SCOPES) })
     if (try lurkn.net.moderated_channels(me.id)) is .Ok(channels) { tell(to, .Moderates { channels }) }
 }
 
-priv fn log_in(mine: u64, more: bool, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
+priv fn log_in(mine: u64, more: bool, only: Option<lurkn.core.UserId>, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
 needs { http.Client, lurkn.net.Session, std.sys.Clock, std.tasks.Tasks } {
     let extra: Vec<str> = []
     if more {
         for s in lurkn.core.WHISPER_SCOPES { extra.push(s.clone()) }
         for s in lurkn.core.MODERATION_SCOPES { extra.push(s.clone()) }
     }
-    let prompt = lurkn.net.begin_login(extra) catch { e => { tell(to, .LoggedOut { why: e.describe() }); return } }
+    let prompt = lurkn.net.begin_login(extra) catch { e => { tell(to, .LoginFailed { why: e.describe() }); return } }
     if round.load(.Acquire) != mine { return }
     tell(to, .LoginCode { code: prompt.user_code.clone(), url: prompt.verification_uri.clone() })
     let pause = prompt.interval_s
@@ -69,19 +70,20 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock, std.tasks.Tasks } {
         std.tasks.sleep(std.time.seconds(pause.to_i64())) ?? return
         // Cancelled, or replaced by a newer attempt.
         if round.load(.Acquire) != mine { return }
-        let step = lurkn.net.poll_login(prompt) catch {
+        let step = lurkn.net.poll_login(prompt, only) catch {
             e => {
                 if e.is_transient() { continue }
-                tell(to, .LoggedOut { why: e.describe() })
+                tell(to, .LoginFailed { why: e.describe() })
                 return
             }
         }
         match step {
             .Pending => ()
             .SlowDown => pause += 5
-            .Expired => { tell(to, .LoggedOut { why: "The code ran out. Try again." }); return }
-            .Denied => { tell(to, .LoggedOut { why: "The login was declined on Twitch." }); return }
-            .Incomplete => { tell(to, .LoggedOut { why: "Twitch granted less than Lurkn needs. Try again." }); return }
+            .Expired => { tell(to, .LoginFailed { why: "The code ran out. Try again." }); return }
+            .Denied => { tell(to, .LoginFailed { why: "The login was declined on Twitch." }); return }
+            .Stranger => { tell(to, .LoginFailed { why: "That was another account. Use the one you are logged in with here." }); return }
+            .Incomplete => { tell(to, .LoginFailed { why: "Twitch granted less than Lurkn needs. Try again." }); return }
             .Done(id) => { welcome(id, to); return }
         }
     }
@@ -316,7 +318,7 @@ pub fn listener(orders: std.sync.Channel<ChatOrder>, wanted: std.sync.Shared<std
 needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
     while true {
         let order = orders.recv() ?? return
-        lurkn.net.run_chat(order.me, order.whispers, wanted, say)
+        lurkn.net.run_chat(order.me, wanted, say)
     }
 }
 

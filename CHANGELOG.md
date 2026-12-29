@@ -16,7 +16,9 @@ been audited. The first start takes over the settings of an earlier Lurkn.
   window it turns into pictures by itself. A right click changes it.
 - Drafts, reading place and chat of the last channels are still there when you come back.
 - After a raid Lurkn goes along, and one click leads back to where you were.
-- Settings in six parts, with a search.
+- Settings in six parts, with a search and a preview of the chat.
+- Emoji in colour, in chat and where you type.
+- Whispers and moderation can be allowed later, without logging out.
 - Activity of every channel you read lately in one list.
 - Chat beside the player in the browser has its own font, size, width and side, set right there. It
   connects again by itself after Lurkn restarts.

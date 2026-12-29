@@ -11,8 +11,13 @@ pub fn Model.hear(mut m: Model, news: News) {
             m.joined = false
             m.link = .Idle
         }
-        .LoginCode { code, url } => m.phase = .Code { code: code.clone(), url: url.clone() }
-        .LoggedIn { me } => logged_in(mut m, me)
+        .LoginFailed { why } => if m.grant is .No { m.phase = .LoggedOut { why: why.clone() } } else { m.grant = .No; m.error = why.clone() }
+        .LoginCode { code, url } => if m.grant is .Asking { m.grant = .Code { code: code.clone(), url: url.clone() } } else { m.phase = .Code { code: code.clone(), url: url.clone() } }
+        .LoggedIn { me, rights } => {
+            m.rights = rights
+            // Only the rights are new: chat and all that is open stays.
+            if m.grant is .No { logged_in(mut m, me) } else { m.grant = .No; m.error = ""; m.next_pin_ms = m.now_ms; m.jobs.push(.Reconnect) }
+        }
         .Follows { list } => {
             m.loading = false
             m.stale = ""

@@ -433,9 +433,10 @@ fn hand_out(
     match job {
         .Login { more } => {
             let mine = round.fetch_add(1, .AcqRel) + 1
-            let _ = lines.work.send(.Login { round: mine, more })
+            let _ = lines.work.send(.Login { round: mine, more, only: if app.m.me is .Some(me) { .Some(me.id.clone()) } else { .None } })
         }
         .CancelLogin => { let _ = round.fetch_add(1, .AcqRel) }
+        .Reconnect => std.sync.Shared.with_mutex(wanted) { mut w => w.renew = true }
         .Listen { channels } => {
             let on = !channels.is_empty() || app.m.me is .Some
             std.sync.Shared.with_mutex(wanted) { mut w => { w.channels = channels.clone(); w.stop = !on } }
@@ -444,8 +445,7 @@ fn hand_out(
                     pages.listening = true
                     // A window left open by the last run connects again by itself.
                     if app.m.settings.browser.sync_window { serve_window(app, mut pages, lines) }
-                    let whispers = lurkn.net.Session.granted(lurkn.core.WHISPER_SCOPES)
-                    let _ = lines.chat.send(ChatOrder { me: me.id.clone(), whispers })
+                    let _ = lines.chat.send(ChatOrder { me: me.id.clone() })
                 }
             }
             if !on { pages.listening = false }
