@@ -1,0 +1,34 @@
+/// What a reader's follows have in common.
+namespace lurkn.core
+
+priv struct Tally { key: str, name: str, count: u64 }
+
+priv fn count_up(mut tallies: Vec<Tally>, key: str, name: str) {
+    for i in 0..tallies.len() {
+        if tallies[i].key == key { tallies[i].count += 1; return }
+    }
+    tallies.push(Tally { key: key.clone(), name: name.clone(), count: 1 })
+}
+
+priv fn top_three(mut tallies: Vec<Tally>) -> Vec<str> {
+    tallies.sort_by { (a: Tally, b: Tally) -> Ordering => if a.count == b.count { a.name.cmp(b.name) } else { b.count.cmp(a.count) } }
+    tallies.truncate(3)
+    [t.key.clone() for t in tallies]
+}
+
+/// Ids of the three most common categories. One shared by several follows says more than one
+/// seen once, so singles count only when there is nothing else.
+pub fn top_categories(follows: Vec<FollowedChannel>) -> Vec<str> {
+    let all: Vec<Tally> = []
+    for f in follows { if f.channel.category is .Some(c) && !c.id.is_empty() { count_up(mut all, c.id, c.name) } }
+    let shared = [Tally { key: t.key.clone(), name: t.name.clone(), count: t.count } for t in all if t.count > 1]
+    if shared.is_empty() { top_three(mut all) } else { top_three(mut shared) }
+}
+
+pub fn top_languages(follows: Vec<FollowedChannel>) -> Vec<str> {
+    let all: Vec<Tally> = []
+    for f in follows {
+        if f.channel.language is .Some(l) && !l.is_empty() && l != "other" { count_up(mut all, l, l) }
+    }
+    top_three(mut all)
+}

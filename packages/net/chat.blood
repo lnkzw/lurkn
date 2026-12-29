@@ -1,0 +1,257 @@
+/// The live chat connection: one EventSub WebSocket, kept alive for as long as Lurkn runs.
+namespace lurkn.net
+
+pub const EVENTSUB: str = "wss://eventsub.wss.twitch.tv/ws"
+
+@derive(std.Eq, std.Show)
+pub enum ChatLink { Connecting, Connected, Waiting { attempt: u32 }, Stopped { why: str } }
+
+@derive(std.Eq, std.Show)
+pub enum ChatNews { Link { state: ChatLink }, Event { event: lurkn.wire.ChatEvent }, NotJoined { channel: lurkn.core.UserId, why: str } }
+
+/// What a channel's chat needs. Without the first there is no chat; the rest are extras whose
+/// refusal is only a missing extra.
+const CHANNEL_KINDS: [str; 7] = [
+    "channel.chat.message", "channel.chat.clear", "channel.chat.clear_user_messages", "channel.chat.message_delete"
+    "channel.chat_settings.update", "channel.chat.notification", "channel.raid"
+]
+
+@derive(std.Eq, std.Show)
+pub struct Subscription { pub channel: str, pub kind: str, pub id: str }
+
+@derive(std.Eq, std.Show)
+pub struct SubscriptionPlan { pub create: Vec<(str, str)>, pub delete: Vec<str> }
+
+/// What to change so that exactly `wanted` is subscribed.
+pub fn plan_subscriptions(have: Vec<Subscription>, wanted: Vec<lurkn.core.UserId>) -> SubscriptionPlan {
+    let plan = SubscriptionPlan { create: [], delete: [] }
+    for s in have {
+        let keep = false
+        for w in wanted { if w.text == s.channel { keep = true } }
+        if !keep { plan.delete.push(s.id.clone()) }
+    }
+    for w in wanted {
+        for kind in CHANNEL_KINDS {
+            let found = false
+            for s in have { if s.channel == w.text && s.kind == kind { found = true } }
+            if !found { plan.create.push((w.text.clone(), kind.clone())) }
+        }
+    }
+    plan
+}
+
+/// Remembers the last messages seen. Twitch may deliver one twice, notably on a handover.
+pub struct Dedupe { priv seen: Map<str, bool>, priv order: std.VecDeque<str> }
+
+const DEDUPE_CAPACITY: u64 = 4096
+
+pub fn Dedupe.new() -> Dedupe { Dedupe { seen: Map.new(), order: std.VecDeque.new() } }
+
+/// `true` the first time an id is seen.
+pub fn Dedupe.accept(mut d: Dedupe, id: str) -> bool {
+    if d.seen.contains(id) { return false }
+    if d.order.len() == DEDUPE_CAPACITY {
+        if d.order.pop_front() is .Some(old) { let _ = d.seen.remove(old) }
+    }
+    d.seen.insert(id.clone(), true)
+    d.order.push_back(id.clone())
+    true
+}
+
+/// The longest wait before attempt `n`: 1 s doubling to 30 s. The real wait is drawn below it,
+/// so that clients cut off together do not return together.
+pub fn backoff_ceiling_ms(attempt: u32) -> u64 {
+    std.num.min(1000u64 << std.num.min(attempt, 5).to_u64(), 30_000)
+}
+
+/// Twitch closes a socket that has not subscribed to anything 10 s after its welcome.
+const WELCOME_TIMEOUT_NS: u64 = 15_000_000_000
+const KEEPALIVE_GRACE_S: u64 = 5
+/// How long a read may wait before the wanted channels are looked at again.
+const TURN_NS: u64 = 150_000_000
+const NS_PER_S: u64 = 1_000_000_000
+
+/// The channels to be in, shared between the program and the chat task.
+pub struct Wanted { pub channels: Vec<lurkn.core.UserId>, pub stop: bool }
+
+priv enum Ending { Stop, Fatal { why: str }, Retry { was_connected: bool } }
+
+/// Runs until `wanted.stop`. `say` is called from this task's thread.
+pub fn run_chat(me: lurkn.core.UserId, whispers: bool, wanted: std.sync.Shared<std.sync.Mutex<Wanted>>, say: std.sync.Sink<ChatNews>)
+needs { http.Client, Session, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    let attempt: u32 = 0
+    while true {
+        let _ = say.send(.Link(if attempt == 0 { .Connecting } else { .Waiting(attempt) }))
+        match serve(me, whispers, wanted, say) {
+            .Stop => return
+            .Fatal(why) => { let _ = say.send(.Link(.Stopped(why.clone()))); return }
+            .Retry(was_connected) => { if was_connected { attempt = 0 } }
+        }
+        let pause = draw_below(backoff_ceiling_ms(attempt))
+        attempt += 1
+        let _ = say.send(.Link(.Waiting(attempt)))
+        // In short steps, so that quitting does not wait for a long pause.
+        let slept: u64 = 0
+        while slept < pause {
+            if is_stopped(wanted) { return }
+            std.sys.Clock.sleep(std.time.Duration { ns: 100_000_000 })
+            slept += 100
+        }
+    }
+}
+
+priv fn draw_below(limit: u64) -> u64 needs { std.sys.Random } {
+    if limit == 0 { return 0 }
+    std.rand.below(limit) ?? limit
+}
+
+priv fn is_stopped(wanted: std.sync.Shared<std.sync.Mutex<Wanted>>) -> bool {
+    std.sync.Shared.with_mutex(wanted, |mut w: Wanted| -> bool { w.stop })
+}
+
+/// One session with Twitch, from its welcome on.
+priv struct Talk {
+    id: str
+    /// Silence longer than this means the connection is dead.
+    patience_ns: u64
+    heard_ns: u64
+    joined: Vec<lurkn.core.UserId>
+    subscriptions: Vec<Subscription>
+    dedupe: Dedupe
+}
+
+priv fn dial(url: str) -> http.WsConn
+needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } fails { http.WsConnError } {
+    http.WsConn.connect(url, [], .None, http.WsDialConfig {})?
+}
+
+/// Reads until the welcome. Twitch sends nothing else before it.
+priv fn await_welcome(mut conn: http.WsConn) -> Option<(str, u64)>
+needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    let deadline = std.sys.Clock.now() + WELCOME_TIMEOUT_NS
+    while std.sys.Clock.now() < deadline {
+        let event = http.WsConn.next_event(mut conn, deadline) ?? return .None
+        match event {
+            .Some(.Message(.Text(frame))) => {
+                let envelope = lurkn.wire.parse_envelope(frame) ?? continue
+                if envelope is .Welcome { session_id, keepalive_secs } {
+                    return .Some((session_id.clone(), (keepalive_secs + KEEPALIVE_GRACE_S) * NS_PER_S))
+                }
+            }
+            .Some(.Closed(_)) => return .None
+            _ => ()
+        }
+    }
+    .None
+}
+
+priv fn serve(me: lurkn.core.UserId, whispers: bool, wanted: std.sync.Shared<std.sync.Mutex<Wanted>>, say: std.sync.Sink<ChatNews>) -> Ending
+needs { http.Client, Session, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    let conn = dial(EVENTSUB) ?? return .Retry(false)
+    let .Some((id, patience_ns)) = await_welcome(mut conn) else {
+        http.WsConn.abort(move conn)
+        return .Retry(false)
+    }
+    let talk = Talk { id, patience_ns, heard_ns: std.sys.Clock.now(), joined: [], subscriptions: [], dedupe: Dedupe.new() }
+    // Refused when the reader has not granted the scope; chat goes on without whispers.
+    if whispers { let _ = try subscribe(lurkn.wire.WHISPER, me, me, talk.id) }
+    let _ = say.send(.Link(.Connected))
+    let ending = Ending.Stop
+    while true {
+        match turn(mut conn, mut talk, me, wanted, say) {
+            .Go => ()
+            .End(e) => { ending = e.clone(); break }
+            .Move(url) => {
+                // The old socket keeps delivering until the new one has greeted us, and Twitch
+                // carries the subscriptions over by itself.
+                let next = dial(url) ?? { http.WsConn.abort(move conn); return .Retry(true) }
+                let .Some((id, patience_ns)) = await_welcome(mut next) else {
+                    http.WsConn.abort(move next)
+                    http.WsConn.abort(move conn)
+                    return .Retry(true)
+                }
+                while read_one(mut conn, mut talk, say, TURN_NS) is .Heard { }
+                http.WsConn.abort(move conn)
+                conn = move next
+                talk.id = id
+                talk.patience_ns = patience_ns
+                talk.heard_ns = std.sys.Clock.now()
+            }
+        }
+    }
+    http.WsConn.abort(move conn)
+    ending
+}
+
+priv enum Step { Go, End { ending: Ending }, Move { url: str } }
+
+priv fn turn(mut conn: http.WsConn, mut talk: Talk, me: lurkn.core.UserId, wanted: std.sync.Shared<std.sync.Mutex<Wanted>>, say: std.sync.Sink<ChatNews>) -> Step
+needs { http.Client, Session, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    if is_stopped(wanted) { return .End(.Stop) }
+    let channels = std.sync.Shared.with_mutex(wanted, |mut w: Wanted| -> Vec<lurkn.core.UserId> { w.channels.clone() })
+    if channels != talk.joined {
+        if join(mut talk, channels, me, say) is .Some(ending) { return .End(ending) }
+        talk.joined = channels
+    }
+    match read_one(mut conn, mut talk, say, TURN_NS) {
+        .Heard => .Go
+        .Quiet => if std.sys.Clock.now() - talk.heard_ns > talk.patience_ns { .End(.Retry(true)) } else { .Go }
+        .Lost => .End(.Retry(true))
+        .Revoked(why) => .End(.Fatal(why))
+        .Move(url) => if lurkn.wire.is_twitch_socket(url) { .Move(url) } else { .End(.Retry(true)) }
+    }
+}
+
+/// Brings the subscriptions in line with `channels`; an answer ends the session.
+priv fn join(mut talk: Talk, channels: Vec<lurkn.core.UserId>, me: lurkn.core.UserId, say: std.sync.Sink<ChatNews>) -> Option<Ending>
+needs { http.Client, Session, std.sys.Clock } {
+    let plan = plan_subscriptions(talk.subscriptions, channels)
+    for id in plan.delete {
+        // One that cannot be deleted ends with the socket.
+        let _ = try unsubscribe(id)
+        talk.subscriptions.retain { (s: Subscription) -> bool => s.id != id }
+    }
+    for (channel, kind) in plan.create {
+        let target = lurkn.core.UserId { text: channel.clone() }
+        match try subscribe(kind, target, me, talk.id) {
+            .Ok(id) => talk.subscriptions.push(Subscription { channel: channel.clone(), kind: kind.clone(), id: id.clone() })
+            .Err(.LoggedOut) => return .Some(.Fatal(NetError.LoggedOut.describe()))
+            .Err(e) => {
+                if kind != lurkn.wire.CHAT_MESSAGE { continue }
+                if e.is_transient() { return .Some(.Retry(true)) }
+                let _ = say.send(.NotJoined { channel: target, why: e.describe() })
+            }
+        }
+    }
+    .None
+}
+
+priv enum Reading { Heard, Quiet, Lost, Revoked { why: str }, Move { url: str } }
+
+priv fn read_one(mut conn: http.WsConn, mut talk: Talk, say: std.sync.Sink<ChatNews>, wait_ns: u64) -> Reading
+needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    let event = http.WsConn.next_event(mut conn, std.sys.Clock.now() + wait_ns) ?? return .Lost
+    let .Some(got) = event else { return .Quiet }
+    talk.heard_ns = std.sys.Clock.now()
+    match got {
+        .Message(.Text(frame)) => hear(mut talk, frame, say)
+        .Closed(_) => .Lost
+        _ => .Heard
+    }
+}
+
+/// One frame. What cannot be read is skipped: it is no reason to drop the socket.
+priv fn hear(mut talk: Talk, frame: str, say: std.sync.Sink<ChatNews>) -> Reading needs { std.sys.Clock } {
+    let envelope = lurkn.wire.parse_envelope(frame) ?? return .Heard
+    match envelope {
+        .Notification { message_id, kind, event } => {
+            if talk.dedupe.accept(message_id) {
+                if lurkn.wire.parse_event(kind, event, now_ms()) is .Some(e) { let _ = say.send(.Event(e)) }
+            }
+            .Heard
+        }
+        .Reconnect(url) => .Move(url.clone())
+        .Revocation { kind, status } => .Revoked("Twitch ended the $kind subscription ($status).")
+        _ => .Heard
+    }
+}

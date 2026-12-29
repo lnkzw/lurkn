@@ -1,0 +1,54 @@
+/// What can go wrong on the way to Twitch, sorted by what the reader can do about it.
+namespace lurkn.net
+
+@derive(std.Eq, std.Show)
+pub enum NetError {
+    /// The session is gone: only a new login helps.
+    LoggedOut
+    RateLimited { seconds: u64 }
+    /// Twitch answered and said no; `message` is its own wording.
+    Refused { status: u16, message: str }
+    /// No answer at all.
+    Unreachable { why: str }
+    Unreadable { what: str }
+    /// The session could not be read from or written to this computer.
+    Storage { why: str }
+}
+
+pub fn NetError.is_transient(e: NetError) -> bool {
+    match e {
+        .Unreachable(_) | .RateLimited(_) => true
+        .Refused { status, .. } => status >= 500
+        _ => false
+    }
+}
+
+/// A sentence for the reader.
+pub fn NetError.describe(e: NetError) -> str {
+    match e {
+        .LoggedOut => "Your Twitch login expired."
+        .RateLimited(seconds) => "Twitch is rate limiting us. Try again in ${seconds}s."
+        .Refused { status, message } => if message.is_empty() { "Twitch refused ($status)." } else { "Twitch said: $message" }
+        .Unreachable(_) => "Could not reach Twitch. Check your connection."
+        .Unreadable(_) => "Twitch sent an answer Lurkn could not read."
+        .Storage(why) => "Could not save the Twitch session: $why"
+    }
+}
+
+@derive(std.Json)
+priv struct TwitchError { message: str = "" }
+
+/// The `message` of Twitch's error envelope, or nothing. The raw body is never passed on:
+/// it can be a whole HTML page.
+priv fn error_message(body: [u8]) -> str {
+    let e = std.json.decode_bytes<TwitchError>(body) ?? return ""
+    lurkn.core.bounded(e.message, 300)
+}
+
+/// The URL is left out on purpose: queries and forms can carry ids nobody needs in a log.
+priv fn transport_error(e: http.ClientError) -> NetError {
+    match e {
+        .Request { kind, .. } => .Unreachable("$kind")
+        .Response { status, body, .. } => .Refused { status, message: error_message(body) }
+    }
+}

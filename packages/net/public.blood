@@ -1,0 +1,53 @@
+/// Services that need no login: emote providers, chat history and pictures.
+namespace lurkn.net
+
+/// The largest picture Lurkn accepts, and the largest JSON answer from a provider.
+const MAX_IMAGE_BYTES: u64 = 4_194_304
+const MAX_JSON_BYTES: u64 = 16_777_216
+
+const QUICK: http.ClientTimeout = http.ClientTimeout { connect_ms: 5_000, headers_ms: 8_000, total_ms: 15_000, idle_ms: 8_000 }
+
+priv fn fetch(url: str, max: u64) -> http.ClientResponse needs { http.Client } fails { NetError } {
+    let r = send(http.ClientRequest.get(url).with_timeout(QUICK).with_max_response_bytes(max))?
+    if r.is_ok() { r } else { fail .Refused { status: r.status, message: "" } }
+}
+
+/// One provider's answer, or nothing. A provider that is down or changed its format costs its
+/// emotes and nothing else; a 404 only means the channel has none.
+priv fn answer(url: str) -> str needs { http.Client } {
+    let r = fetch(url, MAX_JSON_BYTES) ?? return ""
+    r.text() ?? ""
+}
+
+pub fn global_emotes() -> Vec<Vec<lurkn.core.Emote>> needs { http.Client } {
+    [
+        lurkn.wire.seventv_global(answer("https://7tv.io/v3/emote-sets/global")) ?? []
+        lurkn.wire.bttv_global(answer("https://api.betterttv.net/3/cached/emotes/global")) ?? []
+        lurkn.wire.ffz_global(answer("https://api.frankerfacez.com/v1/set/global")) ?? []
+    ]
+}
+
+pub fn channel_emotes(channel: lurkn.core.UserId) -> Vec<Vec<lurkn.core.Emote>> needs { http.Client } {
+    if !lurkn.core.is_plain_id(channel.text) { return [] }
+    [
+        lurkn.wire.seventv_channel(answer("https://7tv.io/v3/users/twitch/${channel.text}")) ?? []
+        lurkn.wire.bttv_channel(answer("https://api.betterttv.net/3/cached/users/twitch/${channel.text}")) ?? []
+        lurkn.wire.ffz_channel(answer("https://api.frankerfacez.com/v1/room/id/${channel.text}")) ?? []
+    ]
+}
+
+/// Recent messages from a third party. Asking tells that service which channel is being read,
+/// so the caller asks only when the reader turned it on.
+pub fn history(channel: lurkn.core.TwitchChannel, limit: u64) -> Vec<lurkn.core.ChatMessage> needs { http.Client } fails { NetError } {
+    let url = "https://recent-messages.robotty.de/api/v2/recent-messages/${channel.user.login.as_str()}?hide_moderation_messages=true&limit=$limit"
+    let r = fetch(url, MAX_JSON_BYTES)?
+    let text = r.text() ?? fail NetError.Unreadable("history")
+    lurkn.wire.parse_history(text, channel.user.id) ?? fail NetError.Unreadable("history")
+}
+
+/// A picture's bytes. Only the hosts `lurkn.core.image_url` allows are ever asked.
+pub fn image(url: str) -> Vec<u8> needs { http.Client } fails { NetError } {
+    let safe = lurkn.core.image_url(url) ?? fail NetError.Unreadable("picture address")
+    let r = fetch(safe, MAX_IMAGE_BYTES)?
+    r.body.clone()
+}

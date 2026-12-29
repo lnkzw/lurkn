@@ -1,0 +1,228 @@
+/// Twitch login (device code flow) and the session that comes out of it.
+namespace lurkn.net
+
+pub const ID_BASE: str = "https://id.twitch.tv/oauth2"
+
+/// Lurkn's public Twitch application. A client id is no secret; the client *secret*, which the
+/// device code flow does not need, does not exist here.
+pub const DEFAULT_CLIENT_ID: str = "x298sg845rfhwemuvdurx3psnadkz1"
+
+/// Holds the tokens for the whole program. Nothing outside this package can ask for one.
+/// Twitch rotates the refresh token, so two refreshes at once would end the session; every
+/// refresh happens under one lock.
+pub shareable service Session {
+    fn client_id() -> str
+    /// An access token that is good now, refreshed first when it is due.
+    fn access_token() -> str fails { NetError }
+    /// Call after a 401 on `stale`. A token already replaced by someone else is just returned.
+    fn renew(stale: str) -> str fails { NetError }
+    fn adopt(tokens: TokenSet) fails { NetError }
+    fn restore() -> bool fails { NetError }
+    fn granted(scopes: [str]) -> bool
+    fn forget() fails { NetError }
+}
+
+pub layer Session.Live(move id: str): Session needs { http.Client, std.sys.Clock, TokenStore } {
+    let state: std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> = empty_slot()
+
+    fn client_id() -> str { id.clone() }
+
+    fn access_token() -> str fails { NetError } {
+        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> str {
+            current_token(mut s, .None, id)?
+        })
+    }
+
+    fn renew(stale: str) -> str fails { NetError } {
+        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> str {
+            current_token(mut s, .Some(stale.clone()), id)?
+        })
+    }
+
+    fn adopt(tokens: TokenSet) fails { NetError } {
+        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> () {
+            keep(tokens)?
+            s = .Some(tokens.clone())
+        })
+    }
+
+    fn restore() -> bool fails { NetError } {
+        let saved = try { TokenStore.load()? } catch { StoreError { why } => fail NetError.Storage(why) }
+        let .Some(tokens) = saved else { return false }
+        if tokens.is_beyond_refresh(now_ms()) { fail NetError.LoggedOut }
+        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| { s = .Some(tokens.clone()) })
+        true
+    }
+
+    fn granted(scopes: [str]) -> bool {
+        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> bool {
+            if s is .Some(t) { t.has_scopes(scopes) } else { false }
+        })
+    }
+
+    fn forget() fails { NetError } {
+        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| { s = .None })
+        try { TokenStore.clear()? } catch { StoreError { why } => fail NetError.Storage(why) }
+    }
+}
+
+/// The token in the slot, replaced first if it is due or is the `stale` one a 401 came back on.
+priv fn current_token(mut slot: Option<TokenSet>, stale: Option<str>, client_id: str) -> str
+needs { http.Client, std.sys.Clock, TokenStore } fails { NetError } {
+    let current = slot.clone() ?? fail NetError.LoggedOut
+    let due = if stale is .Some(t) { current.access_token == t } else { current.needs_refresh(now_ms()) }
+    if due { replace(mut slot, current, client_id)? } else { current.access_token.clone() }
+}
+
+pub fn now_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+priv fn keep(tokens: TokenSet) needs { TokenStore } fails { NetError } {
+    try { TokenStore.save(tokens)? } catch { StoreError { why } => fail NetError.Storage(why) }
+}
+
+/// Refreshes `current` and stores the result before anyone uses it: the old refresh token
+/// stopped working the moment Twitch answered. A refused refresh empties the slot.
+priv fn replace(mut slot: Option<TokenSet>, current: TokenSet, client_id: str) -> str
+needs { http.Client, std.sys.Clock, TokenStore } fails { NetError } {
+    let form = form_of([("client_id", client_id.clone()), ("refresh_token", current.refresh_token.clone()), ("grant_type", "refresh_token")])
+    let fresh = try { request_tokens(form)? } catch {
+        NetError.Refused { status, .. } if status == 400 || status == 401 => { slot = .None; fail NetError.LoggedOut }
+        e => fail e
+    }
+    let access = fresh.access_token.clone()
+    slot = .Some(fresh.clone())
+    keep(fresh)?
+    access
+}
+
+priv fn form_of(fields: [(str, str)]) -> str {
+    let out = ""
+    for (k, v) in fields {
+        if !out.is_empty() { out.push("&") }
+        std.url.push_query(mut out, k, v)
+    }
+    out
+}
+
+priv fn send(req: http.ClientRequest) -> http.ClientResponse needs { http.Client } fails { NetError } {
+    try { http.Client.execute(req)? } catch { e => fail transport_error(e) }
+}
+
+priv fn post_form(url: str, form: str) -> http.ClientResponse needs { http.Client } fails { NetError } {
+    let req = http.ClientRequest.post(url).with_text_body(form)
+        .with_header("Content-Type", "application/x-www-form-urlencoded") ?? fail NetError.Unreadable("request")
+    send(req)?
+}
+
+@derive(std.Json)
+priv struct TokenResponse { access_token: str, refresh_token: str, expires_in: i64, scope: Vec<str> = [] }
+
+priv fn request_tokens(form: str) -> TokenSet needs { http.Client, std.sys.Clock } fails { NetError } {
+    let r = post_form("$ID_BASE/token", form)?
+    if !r.is_ok() { fail .Refused { status: r.status, message: error_message(r.body) } }
+    let t = std.json.decode_bytes<TokenResponse>(r.body) ?? fail NetError.Unreadable("token")
+    TokenSet {
+        access_token: t.access_token, refresh_token: t.refresh_token, scopes: t.scope
+        expires_in_s: t.expires_in, obtained_at_ms: now_ms()
+    }
+}
+
+/// The code to show, and the one to poll with. No `Show`: `device_code` is a credential.
+pub struct DevicePrompt {
+    pub user_code: str
+    pub verification_uri: str
+    pub expires_at_ms: i64
+    pub interval_s: u64
+    priv device_code: str
+}
+
+@derive(std.Json)
+priv struct DeviceResponse {
+    device_code: str, user_code: str, verification_uri: str, expires_in: i64, interval: u64 = 5
+}
+
+/// Step 1. `extra` names the optional scopes of features the reader turned on.
+pub fn begin_login(extra: [str]) -> DevicePrompt needs { http.Client, std.sys.Clock, Session } fails { NetError } {
+    let scopes = [s.clone() for s in REQUIRED_SCOPES]
+    for s in extra { scopes.push(s.clone()) }
+    // Twitch calls this field `scopes`, not OAuth's `scope`.
+    let r = post_form("$ID_BASE/device", form_of([("client_id", Session.client_id()), ("scopes", std.text.join(scopes, " "))]))?
+    if !r.is_ok() { fail .Refused { status: r.status, message: error_message(r.body) } }
+    let d = std.json.decode_bytes<DeviceResponse>(r.body) ?? fail NetError.Unreadable("login code")
+    // The address is opened in a browser, so it has to be Twitch's.
+    let u = std.url.parse(d.verification_uri) ?? fail NetError.Unreadable("login address")
+    if u.scheme != "https" || (u.host != "twitch.tv" && !u.host.ends_with(".twitch.tv")) { fail .Unreadable("login address") }
+    DevicePrompt {
+        user_code: d.user_code, verification_uri: d.verification_uri, device_code: d.device_code
+        expires_at_ms: now_ms() + d.expires_in * 1000, interval_s: std.num.clamp(d.interval, 1, 60)
+    }
+}
+
+@derive(std.Eq, std.Show)
+pub enum LoginStep {
+    Pending
+    /// Twitch asked for longer pauses.
+    SlowDown
+    Expired
+    Denied
+    /// Twitch granted less than Lurkn needs.
+    Incomplete
+    Done(Identity)
+}
+
+@derive(std.Eq, std.Show)
+pub struct Identity { pub id: lurkn.core.UserId, pub login: lurkn.core.Login }
+
+/// Step 2, once per `interval_s` until it is no longer `Pending`.
+pub fn poll_login(p: DevicePrompt) -> LoginStep needs { http.Client, std.sys.Clock, Session } fails { NetError } {
+    if now_ms() >= p.expires_at_ms { return .Expired }
+    let form = form_of([
+        ("client_id", Session.client_id()), ("device_code", p.device_code.clone())
+        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+    ])
+    let tokens = try { request_tokens(form)? } catch {
+        NetError.Refused { status, message } => return refused_step(status, message)?
+        e => fail e
+    }
+    if !tokens.has_scopes(REQUIRED_SCOPES) { return .Incomplete }
+    let who = identify(tokens.access_token)?
+    Session.adopt(tokens)?
+    .Done(who)
+}
+
+/// Twitch answers in prose ("invalid device code"), not in RFC 8628's codes.
+priv fn refused_step(status: u16, message: str) -> LoginStep fails { NetError } {
+    let m = std.text.ascii_lower_str(message)
+    if m.contains("authorization_pending") || m.contains("authorization pending") { return .Pending }
+    if m.contains("slow_down") || m.contains("slow down") { return .SlowDown }
+    // A consumed code is reported as an invalid one.
+    if m.contains("expired") || m.contains("invalid device code") { return .Expired }
+    if m.contains("denied") || m.contains("declined") || m.contains("abort") { return .Denied }
+    fail .Refused { status, message: message.clone() }
+}
+
+@derive(std.Json)
+priv struct ValidateResponse { login: str, user_id: str }
+
+priv fn identify(token: str) -> Identity needs { http.Client } fails { NetError } {
+    // This endpoint alone wants `OAuth`, not `Bearer`.
+    let req = http.ClientRequest.get("$ID_BASE/validate").with_header("Authorization", "OAuth $token")
+        ?? fail NetError.Unreadable("token")
+    let r = send(req)?
+    if r.status == 401 { fail .LoggedOut }
+    if !r.is_ok() { fail .Refused { status: r.status, message: error_message(r.body) } }
+    let v = std.json.decode_bytes<ValidateResponse>(r.body) ?? fail NetError.Unreadable("identity")
+    let login = lurkn.core.Login.parse(v.login) ?? fail NetError.Unreadable("identity")
+    Identity { id: lurkn.core.UserId { text: v.user_id }, login }
+}
+
+/// The saved session, if there is one and Twitch still accepts it.
+pub fn restore_login() -> Option<Identity> needs { http.Client, Session } fails { NetError } {
+    if !Session.restore()? { return .None }
+    let token = Session.access_token()?
+    let who = try { identify(token)? } catch {
+        NetError.LoggedOut => identify(Session.renew(token)?)?
+        e => fail e
+    }
+    .Some(who)
+}

@@ -1,0 +1,31 @@
+namespace lurkn.net
+
+priv fn sub(channel: str, kind: str) -> Subscription {
+    Subscription { channel: channel.clone(), kind: kind.clone(), id: "$channel/$kind" }
+}
+
+test "a new channel gets every subscription, its messages first" {
+    let plan = plan_subscriptions([], [uid("1")])
+    assert plan.create.len() == 7 && plan.create[0].1 == lurkn.wire.CHAT_MESSAGE && plan.delete.is_empty()
+}
+
+test "switching keeps what is still wanted" {
+    let have: Vec<Subscription> = []
+    for kind in CHANNEL_KINDS { have.push(sub("1", kind)); have.push(sub("2", kind)) }
+    let plan = plan_subscriptions(have, [uid("2"), uid("3")])
+    assert plan.create.len() == 7 && plan.delete.len() == 7
+    for (channel, _) in plan.create { assert channel == "3" }
+    for id in plan.delete { assert id.starts_with("1/") }
+    assert plan_subscriptions(have, [uid("1"), uid("2")]) == SubscriptionPlan { create: [], delete: [] }
+}
+
+test "a message counts once, and the memory is bounded" {
+    let d = Dedupe.new()
+    assert d.accept("a") && !d.accept("a")
+    for i in 0..DEDUPE_CAPACITY { assert d.accept("m$i") }
+    assert d.accept("a") && d.order.len() == DEDUPE_CAPACITY
+}
+
+test "waits grow to thirty seconds and stay there" {
+    assert [backoff_ceiling_ms(n) for n in [0u32, 1, 4, 5, 6, 4_000_000_000]] == [1000u64, 2000, 16_000, 30_000, 30_000, 30_000]
+}

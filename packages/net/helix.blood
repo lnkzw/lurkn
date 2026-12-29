@@ -1,0 +1,478 @@
+/// Helix, Twitch's API. One function per thing Lurkn asks of it.
+namespace lurkn.net
+
+pub const HELIX: str = "https://api.twitch.tv/helix"
+
+/// Helix takes at most this many ids, and gives at most this many rows, per request.
+const PAGE: u64 = 100
+/// 100 pages of 100: a guard against a cursor that never ends.
+const MAX_PAGES: u64 = 100
+
+/// Appends one parameter; the first one brings the `?`.
+priv fn add_query(mut url: str, key: str, value: str) {
+    url.push(if url.contains("?") { "&" } else { "?" })
+    std.url.push_query(mut url, key, value)
+}
+
+priv fn url_of(path: str, query: [(str, str)]) -> str {
+    let out = "$HELIX/$path"
+    for (k, v) in query { add_query(mut out, k, v) }
+    out
+}
+
+/// One request with the session's token. A 401 is answered by one refresh and one retry.
+priv fn call(method: http.Method, url: str, body: Option<str>) -> http.ClientResponse
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let token = Session.access_token()?
+    let r = send(helix_request(method, url, body, token)?)?
+    if r.status == 401 {
+        token = Session.renew(token)?
+        r = send(helix_request(method, url, body, token)?)?
+    }
+    if r.is_ok() { return r }
+    if r.status == 401 { fail .LoggedOut }
+    if r.status == 429 { fail .RateLimited(seconds_until_reset(r)) }
+    fail .Refused { status: r.status, message: error_message(r.body) }
+}
+
+priv fn helix_request(method: http.Method, url: str, body: Option<str>, token: str) -> http.ClientRequest
+needs { Session } fails { NetError } {
+    let req = http.ClientRequest.new(method, url).with_bearer(token) ?? fail NetError.Unreadable("token")
+    let named = req.with_header("Client-Id", Session.client_id()) ?? fail NetError.Unreadable("client id")
+    if body is .Some(json) { named.with_json_body(json) } else { named }
+}
+
+priv fn seconds_until_reset(r: http.ClientResponse) -> u64 needs { std.sys.Clock } {
+    let raw = r.header("Ratelimit-Reset") ?? return 30
+    let reset = std.num.parse_i64(raw) ?? return 30
+    std.num.clamp(reset - now_ms() / 1000, 1, 300).to_u64()
+}
+
+@derive(std.Json)
+priv struct Pagination { cursor: Option<str> = .None }
+@derive(std.Json)
+priv struct Page<T> { data: Vec<T> = [], pagination: Pagination = Pagination {} }
+
+priv fn get<T: std.Json>(url: str) -> Page<T> needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let r = call(.Get, url, .None)?
+    std.json.decode_bytes<Page<T>>(r.body) ?? fail NetError.Unreadable("answer")
+}
+
+priv fn get_all<T: std.Json>(url: str) -> Vec<T> needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let out: Vec<T> = []
+    let next = url.clone()
+    for _ in 0..MAX_PAGES {
+        let page = get<T>(next)?
+        let Page { data, pagination } = move page
+        if data.is_empty() { break }
+        out.append_move(move data)
+        let cursor = pagination.cursor ?? break
+        if cursor.is_empty() { break }
+        next = url.clone()
+        add_query(mut next, "after", cursor)
+    }
+    out
+}
+
+// ---- Channels ----
+
+@derive(std.Json)
+priv struct UserDto {
+    id: str, login: str, display_name: str, profile_image_url: str = "", description: str = "", created_at: str = ""
+}
+@derive(std.Json)
+priv struct FollowDto { broadcaster_id: str, broadcaster_login: str, broadcaster_name: str, followed_at: str = "" }
+@derive(std.Json)
+priv struct StreamDto {
+    user_id: str, user_login: str, user_name: str, game_id: str = "", game_name: str = "", title: str = ""
+    viewer_count: u32 = 0, started_at: str
+}
+@derive(std.Json)
+priv struct ChannelDto {
+    broadcaster_id: str, broadcaster_language: str = "", game_id: str = "", game_name: str = "", title: str = ""
+}
+@derive(std.Json)
+priv struct SearchDto {
+    id: str, broadcaster_login: str, display_name: str, is_live: bool = false, game_name: str = "", title: str = ""
+}
+
+priv fn some_text(s: str) -> Option<str> { if s.is_empty() { .None } else { .Some(s.clone()) } }
+
+priv fn category_of(id: str, name: str) -> Option<lurkn.core.Category> {
+    if id.is_empty() { .None } else { .Some(lurkn.core.Category { id: id.clone(), name: name.clone() }) }
+}
+
+priv fn user_of(d: UserDto) -> Option<lurkn.core.User> {
+    let login = lurkn.core.Login.parse(d.login) ?? return .None
+    .Some(lurkn.core.User {
+        id: lurkn.core.UserId { text: d.id.clone() }, login, display_name: d.display_name.clone()
+        avatar_url: lurkn.core.image_url(d.profile_image_url)
+    })
+}
+
+priv fn stream_of(d: StreamDto) -> Option<lurkn.core.Stream> {
+    .Some(lurkn.core.Stream {
+        channel_id: lurkn.core.UserId { text: d.user_id.clone() }, title: d.title.clone()
+        category: category_of(d.game_id, d.game_name), viewer_count: d.viewer_count
+        started_at_ms: lurkn.core.parse_time_ms(d.started_at) ?? return .None
+    })
+}
+
+/// What a user card shows about someone.
+@derive(std.Eq, std.Show)
+pub struct Profile { pub user: lurkn.core.User, pub description: str, pub created_at_ms: Option<i64> }
+
+pub fn profile(id: lurkn.core.UserId) -> Option<Profile> needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let page = get<UserDto>(url_of("users", [("id", id.text.clone())]))?
+    if page.data.is_empty() { return .None }
+    let d = page.data[0]
+    .Some(Profile {
+        user: user_of(d) ?? return .None, description: d.description.clone()
+        created_at_ms: lurkn.core.parse_time_ms(d.created_at)
+    })
+}
+
+/// `None` means Twitch has no such login, which is different from a failed request.
+pub fn user_by_login(login: lurkn.core.Login) -> Option<lurkn.core.User>
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let page = get<UserDto>(url_of("users", [("login", login.as_str().to_owned())]))?
+    if page.data.is_empty() { .None } else { user_of(page.data[0]) }
+}
+
+/// The live part of the follow list. Helix returns only live channels here, so this one call
+/// is the whole live check.
+pub fn live_follows(me: lurkn.core.UserId) -> Vec<lurkn.core.Stream>
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let rows = get_all<StreamDto>(url_of("streams/followed", [("user_id", me.text.clone()), ("first", "$PAGE")]))?
+    streams_of(rows)
+}
+
+priv fn streams_of(rows: Vec<StreamDto>) -> Vec<lurkn.core.Stream> {
+    let out: Vec<lurkn.core.Stream> = []
+    for d in rows { if stream_of(d) is .Some(s) { out.push(s) } }
+    out
+}
+
+/// The complete follow list with titles, categories and pictures.
+pub fn follows(me: lurkn.core.UserId) -> Vec<lurkn.core.FollowedChannel>
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let rows = get_all<FollowDto>(url_of("channels/followed", [("user_id", me.text.clone()), ("first", "$PAGE")]))?
+    let list: Vec<lurkn.core.FollowedChannel> = []
+    for d in rows {
+        let login = lurkn.core.Login.parse(d.broadcaster_login) ?? continue
+        let user = lurkn.core.User {
+            id: lurkn.core.UserId { text: d.broadcaster_id.clone() }, login, display_name: d.broadcaster_name.clone()
+        }
+        list.push(lurkn.core.FollowedChannel {
+            channel: lurkn.core.TwitchChannel { user, followed_at_ms: lurkn.core.parse_time_ms(d.followed_at) }
+        })
+    }
+    describe_channels(mut list)
+    apply_live(mut list, live_follows(me)?)
+    list
+}
+
+/// Pictures and offline titles are nice to have: failing to get them must not cost the list.
+priv fn describe_channels(mut list: Vec<lurkn.core.FollowedChannel>) needs { http.Client, Session, std.sys.Clock } {
+    let from: u64 = 0
+    while from < list.len() {
+        let to = std.num.min(from + PAGE, list.len())
+        let users = url_of("users", [])
+        let infos = url_of("channels", [])
+        for i in from..to {
+            add_query(mut users, "id", list[i].channel.user.id.text)
+            add_query(mut infos, "broadcaster_id", list[i].channel.user.id.text)
+        }
+        let user_rows = (try get<UserDto>(users)).ok()
+        let info_rows = (try get<ChannelDto>(infos)).ok()
+        for i in from..to {
+            if user_rows is .Some(page) {
+                for d in page.data {
+                    if d.id == list[i].channel.user.id.text {
+                        list[i].channel.user.avatar_url = lurkn.core.image_url(d.profile_image_url)
+                        list[i].channel.user.display_name = d.display_name.clone()
+                    }
+                }
+            }
+            if info_rows is .Some(page) {
+                for d in page.data {
+                    if d.broadcaster_id == list[i].channel.user.id.text {
+                        list[i].channel.title = some_text(d.title)
+                        list[i].channel.category = category_of(d.game_id, d.game_name)
+                        list[i].channel.language = some_text(d.broadcaster_language)
+                    }
+                }
+            }
+        }
+        from = to
+    }
+}
+
+/// Swaps in a new set of live streams and sorts. A stream's title is newer than the channel's.
+pub fn apply_live(mut list: Vec<lurkn.core.FollowedChannel>, live: Vec<lurkn.core.Stream>) {
+    let by_id: Map<str, u64> = Map.new()
+    for i in 0..live.len() { by_id.insert(live[i].channel_id.text.clone(), i) }
+    for i in 0..list.len() {
+        if by_id.lookup(list[i].channel.user.id.text) is .Some(at) {
+            list[i].channel.title = .Some(live[at].title.clone())
+            list[i].channel.category = live[at].category.clone()
+            list[i].stream = .Some(live[at].clone())
+        } else {
+            list[i].stream = .None
+        }
+    }
+    lurkn.core.sort_follows(mut list)
+}
+
+/// A channel the reader does not follow, with the same data as one they do.
+pub fn channel_state(user: lurkn.core.User) -> lurkn.core.FollowedChannel
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let list: Vec<lurkn.core.FollowedChannel> = [lurkn.core.FollowedChannel { channel: lurkn.core.TwitchChannel { user: user.clone() } }]
+    describe_channels(mut list)
+    let page = get<StreamDto>(url_of("streams", [("user_id", user.id.text.clone())]))?
+    apply_live(mut list, streams_of(page.data))
+    list[0].clone()
+}
+
+/// Channels whose name matches. Twitch's order is kept: live first, then by relevance.
+pub fn search(query: str) -> Vec<lurkn.core.ChannelHit> needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let page = get<SearchDto>(url_of("search/channels", [("query", query.clone()), ("first", "12")]))?
+    let out: Vec<lurkn.core.ChannelHit> = []
+    for d in page.data {
+        let login = lurkn.core.Login.parse(d.broadcaster_login) ?? continue
+        out.push(lurkn.core.ChannelHit {
+            id: lurkn.core.UserId { text: d.id.clone() }, login, display_name: d.display_name.clone()
+            live: d.is_live, category: some_text(d.game_name), title: some_text(d.title)
+        })
+    }
+    out
+}
+
+/// Live channels in the categories and languages the reader's follows have most in common.
+pub fn suggestions(follows: Vec<lurkn.core.FollowedChannel>, limit: u64) -> Vec<lurkn.core.ChannelHit>
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let games = lurkn.core.top_categories(follows)
+    if games.is_empty() { return [] }
+    // Asked for more than needed: the reader's own follows come back too, and are dropped.
+    let url = url_of("streams", [("first", "60")])
+    for g in games { add_query(mut url, "game_id", g) }
+    for l in lurkn.core.top_languages(follows) { add_query(mut url, "language", l) }
+    let known: Map<str, bool> = Map.new()
+    for f in follows { known.insert(f.channel.user.id.text.clone(), true) }
+    let page = get<StreamDto>(url)?
+    let out: Vec<lurkn.core.ChannelHit> = []
+    for d in page.data {
+        if out.len() == limit { break }
+        if known.contains(d.user_id) { continue }
+        let login = lurkn.core.Login.parse(d.user_login) ?? continue
+        out.push(lurkn.core.ChannelHit {
+            id: lurkn.core.UserId { text: d.user_id.clone() }, login, display_name: d.user_name.clone(), live: true
+            category: some_text(d.game_name), title: some_text(d.title), viewers: .Some(d.viewer_count)
+        })
+    }
+    out
+}
+
+// ---- Badges ----
+
+@derive(std.Json)
+priv struct BadgeVersion { id: str, image_url_2x: str = "", title: str = "" }
+@derive(std.Json)
+priv struct BadgeSet { set_id: str, versions: Vec<BadgeVersion> = [] }
+
+@derive(std.Eq, std.Show)
+pub struct BadgeImage { pub set_id: str, pub version: str, pub url: str, pub title: str }
+
+/// Twitch's own badges, or with `channel` that channel's.
+pub fn badges(channel: Option<lurkn.core.UserId>) -> Vec<BadgeImage>
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let url = if channel is .Some(id) { url_of("chat/badges", [("broadcaster_id", id.text.clone())]) } else { url_of("chat/badges/global", []) }
+    let out: Vec<BadgeImage> = []
+    for set in get<BadgeSet>(url)?.data {
+        for v in set.versions {
+            let image = lurkn.core.image_url(v.image_url_2x) ?? continue
+            out.push(BadgeImage { set_id: set.set_id.clone(), version: v.id.clone(), url: image, title: v.title.clone() })
+        }
+    }
+    out
+}
+
+// ---- Chat ----
+
+@derive(std.Json)
+priv struct RoomDto {
+    emote_mode: bool = false, subscriber_mode: bool = false, unique_chat_mode: bool = false
+    follower_mode: bool = false, follower_mode_duration: Option<u32> = .None
+    slow_mode: bool = false, slow_mode_wait_time: Option<u32> = .None
+}
+
+/// EventSub reports only changes, so the state on joining has to be asked for.
+pub fn room_state(channel: lurkn.core.UserId) -> lurkn.core.RoomState
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let page = get<RoomDto>(url_of("chat/settings", [("broadcaster_id", channel.text.clone())]))?
+    if page.data.is_empty() { return lurkn.core.RoomState {} }
+    let d = page.data[0]
+    lurkn.core.RoomState {
+        emote_only: d.emote_mode, subscriber_only: d.subscriber_mode, unique_only: d.unique_chat_mode
+        slow_seconds: if d.slow_mode { .Some(d.slow_mode_wait_time ?? 30) } else { .None }
+        follower_minutes: if d.follower_mode { .Some(d.follower_mode_duration ?? 0) } else { .None }
+    }
+}
+
+@derive(std.Json)
+priv struct SendBody { broadcaster_id: str, sender_id: str, message: str
+    @std.Json(omit_empty)
+    reply_parent_message_id: Option<str> = .None
+}
+@derive(std.Json)
+priv struct DropReason { message: str = "" }
+@derive(std.Json)
+priv struct SendResult { is_sent: bool = true, drop_reason: Option<DropReason> = .None }
+
+/// Twitch answers 200 even for a message it dropped; the verdict is in the body.
+pub fn send_message(channel: lurkn.core.UserId, me: lurkn.core.UserId, text: str, reply_to: Option<lurkn.core.MessageId>)
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let parent: Option<str> = if reply_to is .Some(id) { .Some(id.text.clone()) } else { .None }
+    let body = SendBody { broadcaster_id: channel.text.clone(), sender_id: me.text.clone(), message: text.clone(), reply_parent_message_id: parent }
+    let r = call(.Post, url_of("chat/messages", []), .Some(std.json.encode(body)))?
+    let page = std.json.decode_bytes<Page<SendResult>>(r.body) ?? return
+    if !page.data.is_empty() && !page.data[0].is_sent {
+        let why = if page.data[0].drop_reason is .Some(d) { d.message.clone() } else { "the message was not delivered" }
+        fail .Refused { status: 200, message: why }
+    }
+}
+
+@derive(std.Json)
+priv struct MessageBody { message: str }
+
+pub fn send_whisper(me: lurkn.core.UserId, to: lurkn.core.UserId, text: str)
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let url = url_of("whispers", [("from_user_id", me.text.clone()), ("to_user_id", to.text.clone())])
+    let _ = call(.Post, url, .Some(std.json.encode(MessageBody { message: text.clone() })))?
+}
+
+// ---- Moderation ----
+
+@derive(std.Json)
+priv struct ModeratedDto { broadcaster_id: str }
+
+/// Ids of the channels the reader moderates.
+pub fn moderated_channels(me: lurkn.core.UserId) -> Vec<str> needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let rows = get_all<ModeratedDto>(url_of("moderation/channels", [("user_id", me.text.clone()), ("first", "$PAGE")]))?
+    [d.broadcaster_id.clone() for d in rows]
+}
+
+@derive(std.Json)
+priv struct BanData {
+    user_id: str
+    @std.Json(omit_empty)
+    duration: Option<u32> = .None
+    @std.Json(omit_empty)
+    reason: Option<str> = .None
+}
+@derive(std.Json)
+priv struct BanBody { data: BanData }
+
+priv fn mod_url(path: str, channel: lurkn.core.UserId, me: lurkn.core.UserId) -> str {
+    url_of(path, [("broadcaster_id", channel.text.clone()), ("moderator_id", me.text.clone())])
+}
+
+/// A timeout with `seconds`, a ban without.
+pub fn ban(channel: lurkn.core.UserId, me: lurkn.core.UserId, user: lurkn.core.UserId, seconds: Option<u32>, reason: str)
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let body = BanBody { data: BanData { user_id: user.text.clone(), duration: seconds, reason: some_text(reason.trim()) } }
+    let _ = call(.Post, mod_url("moderation/bans", channel, me), .Some(std.json.encode(body)))?
+}
+
+pub fn unban(channel: lurkn.core.UserId, me: lurkn.core.UserId, user: lurkn.core.UserId)
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let url = mod_url("moderation/bans", channel, me)
+    add_query(mut url, "user_id", user.text)
+    let _ = call(.Delete, url, .None)?
+}
+
+/// Deletes one message, or with `None` clears the chat.
+pub fn delete_message(channel: lurkn.core.UserId, me: lurkn.core.UserId, message: Option<lurkn.core.MessageId>)
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let url = mod_url("moderation/chat", channel, me)
+    if message is .Some(id) { add_query(mut url, "message_id", id.text) }
+    let _ = call(.Delete, url, .None)?
+}
+
+/// One change to the room. Twitch leaves modes it is not told about as they are.
+@derive(std.Eq, std.Show, Copy)
+pub enum RoomChange {
+    EmoteOnly { on: bool }
+    SubscriberOnly { on: bool }
+    UniqueOnly { on: bool }
+    FollowerOnly { minutes: Option<u32> }
+    Slow { seconds: Option<u32> }
+}
+
+pub fn change_room(channel: lurkn.core.UserId, me: lurkn.core.UserId, change: RoomChange)
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let body = match change {
+        .EmoteOnly(on) => "{\"emote_mode\":$on}"
+        .SubscriberOnly(on) => "{\"subscriber_mode\":$on}"
+        .UniqueOnly(on) => "{\"unique_chat_mode\":$on}"
+        .FollowerOnly(.Some(m)) => "{\"follower_mode\":true,\"follower_mode_duration\":$m}"
+        .FollowerOnly(.None) => "{\"follower_mode\":false}"
+        .Slow(.Some(s)) => "{\"slow_mode\":true,\"slow_mode_wait_time\":$s}"
+        .Slow(.None) => "{\"slow_mode\":false}"
+    }
+    let _ = call(.Patch, mod_url("chat/settings", channel, me), .Some(body))?
+}
+
+pub fn announce(channel: lurkn.core.UserId, me: lurkn.core.UserId, text: str)
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let _ = call(.Post, mod_url("chat/announcements", channel, me), .Some(std.json.encode(MessageBody { message: text.clone() })))?
+}
+
+// ---- EventSub subscriptions ----
+
+@derive(std.Json)
+priv struct CreatedDto { id: str }
+
+/// Subscribes the socket `session` to `kind`; returns the subscription's id.
+pub fn subscribe(kind: str, channel: lurkn.core.UserId, me: lurkn.core.UserId, session: str) -> str
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let r = call(.Post, url_of("eventsub/subscriptions", []), .Some(subscription_body(kind, channel, me, session)))?
+    let page = std.json.decode_bytes<Page<CreatedDto>>(r.body) ?? fail NetError.Unreadable("subscription")
+    if page.data.is_empty() { fail .Unreadable("subscription") }
+    page.data[0].id.clone()
+}
+
+pub fn unsubscribe(id: str) needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let _ = call(.Delete, url_of("eventsub/subscriptions", [("id", id.clone())]), .None)?
+}
+
+@derive(std.Json)
+priv struct Condition {
+    @std.Json(omit_empty)
+    broadcaster_user_id: Option<str> = .None
+    @std.Json(omit_empty)
+    user_id: Option<str> = .None
+    @std.Json(omit_empty)
+    from_broadcaster_user_id: Option<str> = .None
+}
+@derive(std.Json)
+priv struct Transport { method: str = "websocket", session_id: str }
+@derive(std.Json)
+priv struct SubscriptionBody {
+    @std.Json(rename: "type")
+    kind: str
+    version: str = "1"
+    condition: Condition
+    transport: Transport
+}
+
+priv fn subscription_body(kind: str, channel: lurkn.core.UserId, me: lurkn.core.UserId, session: str) -> str {
+    let condition = if kind == lurkn.wire.WHISPER {
+        Condition { user_id: .Some(me.text.clone()) }
+    } else if kind == lurkn.wire.CHANNEL_RAID {
+        Condition { from_broadcaster_user_id: .Some(channel.text.clone()) }
+    } else {
+        Condition { broadcaster_user_id: .Some(channel.text.clone()), user_id: .Some(me.text.clone()) }
+    }
+    std.json.encode(SubscriptionBody { kind: kind.clone(), condition, transport: Transport { session_id: session.clone() } })
+}

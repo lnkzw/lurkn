@@ -1,0 +1,77 @@
+namespace lurkn.net
+
+priv fn saved() -> Option<TokenSet> {
+    .Some(TokenSet { access_token: "tok", refresh_token: "r", obtained_at_ms: 0, expires_in_s: 14_400 })
+}
+priv fn body_text(r: http.ClientRequest) -> str {
+    match r.body { .Json(data) | .Text(data) => data.clone(), _ => "" }
+}
+priv fn uid(text: str) -> lurkn.core.UserId { lurkn.core.UserId { text: text.clone() } }
+
+test "the follow list joins follows, streams, pictures and offline titles" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(saved()), Session.Live("cid") } {
+        assert Session.restore()?
+        http.ClientStubCtrl.on_get("/helix/channels/followed", 200, r#"{"data":[{"broadcaster_id":"1","broadcaster_login":"amy","broadcaster_name":"Amy","followed_at":"2024-01-01T00:00:00Z"},{"broadcaster_id":"2","broadcaster_login":"bob","broadcaster_name":"Bob"}],"pagination":{}}"#)
+        http.ClientStubCtrl.on_get("/helix/streams/followed", 200, r#"{"data":[{"user_id":"2","user_login":"bob","user_name":"Bob","game_id":"9","game_name":"Chess","title":"live now","viewer_count":7,"started_at":"2025-01-01T00:00:00Z"}],"pagination":{}}"#)
+        http.ClientStubCtrl.on_get("/helix/users", 200, r#"{"data":[{"id":"1","login":"amy","display_name":"AMY","profile_image_url":"https://static-cdn.jtvnw.net/a.png"}]}"#)
+        http.ClientStubCtrl.on_get("/helix/channels", 200, r#"{"data":[{"broadcaster_id":"1","title":"was here","game_id":"","broadcaster_language":"de"}]}"#)
+        let list = follows(uid("42"))?
+        assert list.len() == 2 && list[0].channel.user.login.as_str() == "bob" && list[0].is_live()
+        assert list[0].channel.category is .Some(c) && c.name == "Chess"
+        assert list[1].channel.title == .Some("was here") && list[1].channel.user.avatar_url is .Some(_) && list[1].channel.language == .Some("de")
+        let sent = http.ClientStubCtrl.requests()
+        assert sent[0].url == "https://api.twitch.tv/helix/channels/followed?user_id=42&first=100"
+    }
+}
+
+test "without pictures and titles the follow list still arrives" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(saved()), Session.Live("cid") } {
+        assert Session.restore()?
+        http.ClientStubCtrl.on_get("/helix/channels/followed", 200, r#"{"data":[{"broadcaster_id":"1","broadcaster_login":"amy","broadcaster_name":"Amy"}]}"#)
+        http.ClientStubCtrl.on_get("/helix/streams/followed", 200, r#"{"data":[]}"#)
+        assert follows(uid("42"))?.len() == 1
+    }
+}
+
+test "a dropped message is a failure although Twitch says 200" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(saved()), Session.Live("cid") } {
+        assert Session.restore()?
+        http.ClientStubCtrl.on_post("/helix/chat/messages", 200, r#"{"data":[{"message_id":"","is_sent":false,"drop_reason":{"code":"followers_only","message":"This room is in followers-only mode."}}]}"#)
+        let r = try send_message(uid("1"), uid("42"), "hi \"there\"", .None)
+        assert r is .Err(e) && e.describe() == "Twitch said: This room is in followers-only mode."
+        let body = body_text(http.ClientStubCtrl.requests()[0])
+        assert body == r#"{"broadcaster_id":"1","sender_id":"42","message":"hi \"there\""}"#
+    }
+}
+
+test "a rate limit says how long, and is worth retrying" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(saved()), Session.Live("cid") } {
+        assert Session.restore()?
+        http.ClientStubCtrl.on_get("/helix/search/channels", 429, "{}")
+        let r = try search("abc")
+        assert r is .Err(e) && e == .RateLimited(30) && e.is_transient()
+    }
+}
+
+test "each subscription names its channel the way Twitch wants it" {
+    let chat = subscription_body(lurkn.wire.CHAT_MESSAGE, uid("1"), uid("42"), "S")
+    assert chat == r#"{"type":"channel.chat.message","version":"1","condition":{"broadcaster_user_id":"1","user_id":"42"},"transport":{"method":"websocket","session_id":"S"}}"#
+    assert subscription_body(lurkn.wire.CHANNEL_RAID, uid("1"), uid("42"), "S").contains(r#""condition":{"from_broadcaster_user_id":"1"}"#)
+    assert subscription_body(lurkn.wire.WHISPER, uid("1"), uid("42"), "S").contains(r#""condition":{"user_id":"42"}"#)
+}
+
+test "moderation requests" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(saved()), Session.Live("cid") } {
+        assert Session.restore()?
+        http.ClientStubCtrl.on_post("/helix/moderation/bans", 200, "{}")
+        http.ClientStubCtrl.on_delete("/helix/moderation/chat", 204, "")
+        http.ClientStubCtrl.on_patch("/helix/chat/settings", 200, "{}")
+        ban(uid("1"), uid("42"), uid("7"), .Some(600), " ")?
+        delete_message(uid("1"), uid("42"), .Some(lurkn.core.MessageId { text: "m" }))?
+        change_room(uid("1"), uid("42"), .Slow(.Some(10)))?
+        let sent = http.ClientStubCtrl.requests()
+        assert body_text(sent[0]) == r#"{"data":{"user_id":"7","duration":600}}"#
+        assert sent[1].url.ends_with("broadcaster_id=1&moderator_id=42&message_id=m")
+        assert body_text(sent[2]) == r#"{"slow_mode":true,"slow_mode_wait_time":10}"#
+    }
+}

@@ -1,0 +1,12 @@
+/// The only package that talks to the internet. It turns requests into the types `lurkn.wire`
+/// and `lurkn.core` define, and it is the only place an access token is ever read.
+Package {
+    name: "lurkn.net"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "lurkn.core", caps: [] }
+        Dep { name: "lurkn.wire", caps: [] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

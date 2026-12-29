@@ -1,0 +1,69 @@
+/// Tokens and where they are kept.
+namespace lurkn.net
+
+/// Deliberately without `Show`: a token must not be printable by accident.
+@derive(std.Json, std.Eq)
+pub struct TokenSet {
+    pub access_token: str
+    pub refresh_token: str
+    pub obtained_at_ms: i64
+    pub expires_in_s: i64
+    pub scopes: Vec<str> = []
+}
+
+/// Twitch ends a public client's refresh token 30 days after it was minted, whatever we do.
+pub const REFRESH_WINDOW_MS: i64 = 2_592_000_000
+
+/// Due at 80 % of the lifetime, so that an action never lands on an expired token.
+pub fn TokenSet.needs_refresh(t: TokenSet, now_ms: i64) -> bool {
+    now_ms >= t.obtained_at_ms + t.expires_in_s * 800
+}
+
+pub fn TokenSet.is_beyond_refresh(t: TokenSet, now_ms: i64) -> bool {
+    now_ms >= t.obtained_at_ms + REFRESH_WINDOW_MS
+}
+
+pub fn TokenSet.has_scopes(t: TokenSet, wanted: [str]) -> bool {
+    for w in wanted {
+        let found = false
+        for s in t.scopes { if std.text.ascii_lower_str(s) == w { found = true } }
+        if !found { return false }
+    }
+    true
+}
+
+@derive(std.Eq, std.Show)
+pub struct StoreError { pub why: str }
+
+/// Implemented by `lurkn.host` over the keyring; in memory for tests.
+pub shareable service TokenStore {
+    fn load() -> Option<TokenSet> fails { StoreError }
+    fn save(tokens: TokenSet) fails { StoreError }
+    fn clear() fails { StoreError }
+}
+
+priv fn slot_of(initial: Option<TokenSet>) -> std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> {
+    std.sync.Shared.new_mutex<Option<TokenSet>>(initial.clone())
+}
+
+priv fn empty_slot() -> std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> { slot_of(.None) }
+
+pub layer TokenStore.Memory(move initial: Option<TokenSet>): TokenStore {
+    let state: std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> = slot_of(initial)
+
+    fn load() -> Option<TokenSet> { std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> Option<TokenSet> { s.clone() }) }
+    fn save(tokens: TokenSet) { std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| { s = .Some(tokens.clone()) }) }
+    fn clear() { std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| { s = .None }) }
+}
+
+/// Follow list, live status, and reading and sending chat. Asked for at every login.
+pub const REQUIRED_SCOPES: [str; 3] = ["user:read:follows", "user:read:chat", "user:write:chat"]
+
+/// Granted only when the reader turns whispers on.
+pub const WHISPER_SCOPES: [str; 1] = ["user:manage:whispers"]
+
+/// Granted as one bundle: half of it would put buttons on screen that fail when pressed.
+pub const MODERATION_SCOPES: [str; 5] = [
+    "user:read:moderated_channels", "moderator:manage:banned_users", "moderator:manage:chat_messages"
+    "moderator:manage:chat_settings", "moderator:manage:announcements"
+]
