@@ -15,9 +15,6 @@ Lurkn in Twitch's settings under *Connections*.
 
 ## What is held, and where
 
-- **Your API key for YouTube**, if you gave one, in the same place as the session, under a name of its
-  own (`youtube.key` without a keyring). It is sent to Google only, in a header. It stays when you log out of
-  Twitch; the settings remove it.
 - **The Twitch session** (access and refresh token) in the keyring, through `secret-tool`,
   handed over on standard input. Without a keyring it goes into
   `$XDG_DATA_HOME/lurkn-blood/session.json`, mode 0600, and the settings say so. Logging out
@@ -35,9 +32,7 @@ asked for only by the second login button.
 
 ## Who it talks to
 
-Twitch; 7TV, BetterTTV and FrankerFaceZ for emotes; Google, only once you gave an API key:
-then it learns the name of a live channel you open, to find its stream on YouTube, and which YouTube
-chats you read; and `recent-messages.robotty.de` only with
+Twitch; 7TV, BetterTTV and FrankerFaceZ for emotes; and `recent-messages.robotty.de` only with
 chat history switched on, which tells that service which channels you open.
 
 ## What it serves on this computer

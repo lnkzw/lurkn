@@ -53,22 +53,7 @@
     reads the PNG out of the font, and the window draws it like an emote, so nothing is fetched. A
     text field draws its own text: it gets a copy of the window's font, made at every start, in
     which each emoji is a wide gap, and the pictures lie over the gaps.
-19. **YouTube is asked every ten seconds, with the reader's own key.** YouTube closes a stream of
-    messages after about ten seconds and counts it like one question (measured 2026-12-29), so a
-    stream would cost the same. At 5 units a question the 10,000 a key has for a day last for more
-    than five hours, for one reader: a key of Lurkn's could not serve everybody. The key stays in
-    `app` and the keyring; `state` only knows whether there is one. People from YouTube get logins
-    that begin with `yt_`, so that no rule or command about a name on Twitch meets them.
-    There will be no server of Lurkn's that reads for everybody: Lurkn stays a program that needs
-    nobody's upkeep. Google's policies want one project per app, which a key per reader may not fit;
-    so this is an experiment that is off until somebody enters a key.
-20. **A streamer's YouTube channel is remembered, their streams are found.** The latest 49 videos and
-    the last stream read are looked through, for 3 units; YouTube's search would do it in one call
-    but only 100 times a day. A link in the
-    description on Twitch, or a channel of the same name that links back or is titled so too, leads to an offer, never to a chat
-    that joins in unasked. What the reader drops no
-    longer joins in, but is offered after the next start; a no to the offer is for good.
-21. **What YouTube sends in one lot is shown one by one.** Spread evenly over the time until the next
-    lot, with the time it is shown at: chat jumping every ten seconds is hard to read. The price is up
-    to another ten seconds behind. What is older, on joining or coming back, goes where its time puts
-    it, and is history to the pages. There, YouTube's people are told by their id, not by a login.
+19. **No YouTube chat.** Built, used for an evening and taken out again (`git log --grep YouTube`).
+    Google counts the limit for the whole app and wants one project per app, so every reader would
+    need a key of their own, which lasts five hours a day; messages came 10 to 30 seconds late.
+    Lurkn's own server would solve it, but Lurkn stays a program that needs nobody's upkeep.

@@ -20,7 +20,7 @@ picture of the stream for a channel of the list · menu on a right click on a me
 the pointer and copying it · every part of a rule in the settings: colour, regular expression, case,
 notification, replacement, filter names, highlighted chatters and badges · every option of the
 overlay, with test message and preview · word of your own stream and following it · kinds of activity
-· the original's keyboard shortcuts and a list of them · a log without credentials. Beyond the original: the live chat of a YouTube stream in that of a channel, a browser profile of Lurkn's own for streams, and the whole window in German,
+· the original's keyboard shortcuts and a list of them · a log without credentials. Beyond the original: a browser profile of Lurkn's own for streams, and the whole window in German,
 French, Spanish, Italian and Russian · drafts, reading place and chat of the last channels kept ·
 activity of all of them · a way back after a raid · a list that turns into pictures in a narrow
 window · settings with a search · chat in the synced window with a look of its own, links and a

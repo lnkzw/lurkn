@@ -45,7 +45,7 @@ test "settings survive a round trip; a broken file is set aside, not overwritten
         s.chat.font_size = 17
         save_settings("/d", s)?
         assert load_settings("/d").chat.font_size == 17
-        std.sys.Fs.write("/d/settings.json", std.bytes.of_str(r#"{"sidebar":{"position":"top"},"chat":{"fontSize":17}}"#))?
+        std.sys.Fs.write("/d/settings.json", std.bytes.of_str(r#"{"sidebar":{"position":"top"},"chat":{"fontSize":17},"youtube":[{"twitch":"1","youtube":"UC1","on":true}]}"#))?
         assert load_settings("/d").sidebar.position is .Right && load_settings("/d").chat.font_size == 17
         std.sys.Fs.write("/d/settings.json", std.bytes.of_str("{oops"))?
         assert load_settings("/d") == lurkn.core.Settings {}
@@ -64,17 +64,6 @@ test "without a keyring the session goes to a file, and leaves with a logout" {
             lurkn.core.TokenStore.clear()?
             assert lurkn.core.TokenStore.load()? is .None
         }
-    }
-}
-
-test "a key for YouTube is kept and removed like the session" {
-    provide { std.sys.MemFs, std.sys.Process.Test } {
-        std.sys.Fs.make_dir_all("/d")?
-        assert load_youtube_key("/d") is .None
-        save_youtube_key("/d", "K")?
-        assert load_youtube_key("/d") == .Some("K") && secret_place("/d") == .Keyring
-        clear_youtube_key("/d")?
-        assert load_youtube_key("/d") is .None
     }
 }
 

@@ -37,8 +37,6 @@ pub struct App {
     zone_s: i64 = 0
     /// The session is in a file, for want of a keyring. The settings say so.
     in_file: bool = false
-    /// The key for YouTube, for the tasks that ask there.
-    youtube_key: str = ""
     /// Where the pointer opened a menu.
     at_x: f32 = 0.0
     at_y: f32 = 0.0
@@ -378,17 +376,6 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
                 press(mut v, "stay", "Stay here", .Quiet, l, .Stay)
             }
         }
-        if m.youtube_offer() is .Some(o) {
-            v.row("offer", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
-                let font = ui.Font { size_pt: 13.0, face: ui.FACE_MEDIUM, explicit_face: true }
-                // The margins, and the buttons with theirs.
-                let sides = 2.0 * PAD + v.measure_text(l.t("Read along"), font) + v.measure_text(l.t("No"), font) + 64.0
-                say_short(mut v, "what", l.t("Also on YouTube: ${o.stream.name}"), l.p.text, 12.5, 0, chat_width(mut v, m) - sides)
-                v.spacer("between", .Fill, .Fixed { pt: 1.0 })
-                button(mut v, "take", "Read along", l, .TakeYouTube { wanted: true })
-                press(mut v, "leave", "No", .Quiet, l, .TakeYouTube { wanted: false })
-            }
-        }
         let changed = m.agent_paths()
         if !changed.is_empty() {
             v.row("agents", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
@@ -469,10 +456,8 @@ fn title_bar(mut v: ui.View<Ui>, app: App, l: Look) {
     rule_across(mut v, "under-title", l)
 }
 
-const CLOSE_W: f32 = 16.0
-
 /// One word of the status line.
-struct Note { text: str, ink: lurkn.core.Rgb, close: Option<lurkn.state.Msg> = .None }
+struct Note { text: str, ink: lurkn.core.Rgb }
 
 fn notes(m: lurkn.state.Model, l: Look) -> Vec<Note> {
     if !m.settings.chat.show_status_bar { return [] }
@@ -484,7 +469,6 @@ fn notes(m: lurkn.state.Model, l: Look) -> Vec<Note> {
         .Waiting { attempt } => out.push(Note { text: l.t("Reconnecting… ($attempt)"), ink: l.p.warn })
         .Stopped { why } => out.push(Note { text: l.t(why), ink: l.p.warn })
     }
-    if m.youtube() is .Some(t) { out.push(Note { text: "YouTube: ${t.name}", ink: l.p.text_dim, close: .Some(.DropYouTube) }) }
     for name in m.room.labels() { out.push(Note { text: l.t(name), ink: l.p.text_dim }) }
     let filters = m.filter_names()
     // A filtered chat that goes quiet looks like a broken one.
@@ -503,23 +487,8 @@ fn status_line(mut v: ui.View<Ui>, key: str, list: Vec<Note>, hints: Vec<(str, s
             let text = if i > 0 { " · ${list[i].text}" } else { list[i].text.clone() }
             let w = v.measure_text(text, font) + 1.0
             if left < 20.0 { break }
-            v.row_ix(i, ui.Box { w: .Hug, align: .Center }) { mut v =>
-                say_short(mut v, "text", text, list[i].ink, 11.5, 0, std.num.min(w, left))
-                if list[i].close is .Some(msg) {
-                    let base = ink(l.p.surface)
-                    let st = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.18)), radius: 3.0 })
-                    v.col("close", ui.Box { w: .Fixed { pt: CLOSE_W }, h: .Fixed { pt: CLOSE_W }, align: .Center, justify: .Center, style: st }) { mut v =>
-                        v.on_click(act(msg))
-                        v.describe(0u8, l.t("Remove YouTube chat"))
-                        v.canvas_static("cross", ui.Size { w: 8.0, h: 8.0 }) { mut c =>
-                            let pen = ui.canvas.StrokeStyle { width: 1.3, ink: ink(l.p.text) }
-                            c.line(pt(1.0, 1.0), pt(7.0, 7.0), pen)
-                            c.line(pt(7.0, 1.0), pt(1.0, 7.0), pen)
-                        }
-                    }
-                }
-            }
-            left -= w + (if list[i].close is .Some { CLOSE_W } else { 0.0 })
+            v.row_ix(i, ui.Box { w: .Hug }) { mut v => say_short(mut v, "text", text, list[i].ink, 11.5, 0, std.num.min(w, left)) }
+            left -= w
         }
         v.spacer("between", .Fill, .Fixed { pt: 1.0 })
         let cap = v.style(ui.Style { radius: 3.0, border_w: 1.0, border: .Some(ink(lurkn.core.visible(l.p.border, l.p.surface))), pad: ui.Insets.xy(4.0, 0.0) })
@@ -681,8 +650,6 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
         words_into(mut v, mut out, "${e.text} ", Atom { ink: l.p.text, face: ui.FACE_SEMIBOLD }, l)
     }
     if !(m.kind is .System) && (!m.tokens.is_empty() || m.event is .None) {
-        // Google asks that each piece from YouTube is marked as such.
-        if m.platform is .YouTube { out.push(Atom { url: YOUTUBE_SIGN, ink: l.p.text, w: l.size * 1.3 + 6.0, h: l.size + 2.0, gap: 6.0, aside: true }) }
         if s.show_badges {
             for b in m.author.badges {
                 let small = b.url_1x.clone() ?? continue
@@ -818,10 +785,8 @@ fn reactions(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, l: Look) {
     let id = m.id.text.clone()
     v.row("reactions", ui.Box { justify: .End, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
         v.row("bar", ui.Box { w: .Hug, h: .Fixed { pt: SIGN_SIDE }, style: st }) { mut v =>
-            if m.platform is .Twitch {
-                sign_button(mut v, "reply", .Reply, "Reply", false, l, .Reply { id: id.clone() })
-                sign_button(mut v, "mention", .At, "Mention", false, l, .Insert { word: "@${m.author.display_name}" })
-            }
+            sign_button(mut v, "reply", .Reply, "Reply", false, l, .Reply { id: id.clone() })
+            sign_button(mut v, "mention", .At, "Mention", false, l, .Insert { word: "@${m.author.display_name}" })
             opener(mut v, "more", .Dots, "Menu", l, .Menu { id: id.clone() })
         }
     }
@@ -838,24 +803,8 @@ fn follow(mut v: ui.View<Ui>, msg: lurkn.state.Msg) {
     } })
 }
 
-/// Stands for a picture's address where the sign of YouTube is drawn.
-const YOUTUBE_SIGN: str = "sign:youtube"
-
 fn atom(mut v: ui.View<Ui>, app: App, i: u64, a: Atom, l: Look) {
     let key = "a$i"
-    if a.url == YOUTUBE_SIGN {
-        let w = a.w - a.gap
-        v.row(key, ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, align: .Center }) { mut v =>
-            v.describe_label("YouTube")
-            let red = v.style(ui.Style { bg: .Some(ink(lurkn.core.Rgb { r: 255, g: 0, b: 0 })), radius: w * 0.2 })
-            v.col("sign", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: w * 0.7 }, style: red }) { mut v =>
-                v.canvas_static("play", ui.Size { w, h: w * 0.7 }) { mut c =>
-                    c.tri_solid(pt(w * 0.4, w * 0.2), pt(w * 0.67, w * 0.35), pt(w * 0.4, w * 0.5), ink(lurkn.core.Rgb { r: 255, g: 255, b: 255 }), 0)
-                }
-            }
-        }
-        return
-    }
     if !a.url.is_empty() {
         v.stack(key, ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, align: .Center }) { mut v =>
             picture(mut v, "under", app, a.url, a.w - a.gap, a.h - 2.0, l, 0.0)
@@ -960,7 +909,6 @@ pub fn app_entries(m: lurkn.state.Model) -> Vec<Entry> {
         let login = c.channel.user.login.clone()
         if !m.settings.window.show_header { out.push(Entry { label: "Watch the stream", hint: "Ctrl O", msg: .Watch { login: login.as_str().to_owned() } }) }
         out.push(Entry { label: "Open channel on Twitch", msg: .OpenUrl { url: lurkn.core.twitch_channel_url(login) } })
-        out.push(if m.has_youtube() { Entry { label: "Remove YouTube chat", msg: .DropYouTube } } else { Entry { label: "Add YouTube chat…", msg: .AddYouTube } })
     }
     for i in 0..m.settings.filters.len() {
         let f = m.settings.filters[i].clone()
@@ -1012,13 +960,6 @@ pub fn message_entries(m: lurkn.state.Model, id: str, marked: str) -> Vec<Entry>
             out.push(Entry { label: "Copy link", msg: .Copy { text: url.clone() } })
             break
         }
-    }
-    if message.platform is .YouTube {
-        // Lurkn only reads there, and Twitch does not know these people.
-        out.push(Entry { label: "Copy message", msg: .Copy { text: message.raw_text.clone() } })
-        if who.youtube_url() is .Some(url) { out.push(Entry { label: "Open channel on YouTube", group: true, msg: .OpenUrl { url } }) }
-        out.push(Entry { label: "Ignore $name", msg: .Ignore { login } })
-        return out
     }
     let peer = lurkn.core.User { id: who.id.clone(), login: who.login.clone(), display_name: name.clone() }
     out.push(Entry { label: "Reply to $name", msg: .Reply { id: id.clone() } })

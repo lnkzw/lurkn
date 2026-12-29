@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const SPANISH: [(str, str); 438] = [
+const SPANISH: [(str, str); 412] = [
     ("Dismiss", "Entendido")
     ("Lurkn is reading", "Lurkn lee")
     (", not this stream.", ", no este stream.")
@@ -413,31 +413,5 @@ const SPANISH: [(str, str); 438] = [
     ("Preview", "Vista previa")
     ("This is how your chat looks.", "Así se ve tu chat.")
     ("and this is a message that names you.", "y este es un mensaje que te menciona.")
-    ("The YouTube chat of {} runs here too", "El chat de YouTube de {} también aparece aquí")
-    ("The YouTube chat has ended.", "El chat de YouTube ha terminado.")
-    ("Reading YouTube needs an API key of your own. Settings, Streams, YouTube chat.", "Para leer YouTube necesitas tu propia clave de API. Ajustes, Directos, Chat de YouTube.")
-    ("That does not look like an API key", "Eso no parece una clave de API")
-    ("Could not save the YouTube key", "No se pudo guardar la clave de YouTube")
-    ("YouTube does not accept the API key. Check it in the settings, and that YouTube Data API v3 is enabled.", "YouTube no acepta la clave de API. Revísala en los ajustes y comprueba que YouTube Data API v3 esté activada.")
-    ("The YouTube API key has reached its limit for today.", "La clave de YouTube ha alcanzado su límite de hoy.")
-    ("There is no such YouTube video.", "Ese vídeo de YouTube no existe.")
-    ("Could not reach YouTube. Check your connection.", "No se pudo contactar con YouTube. Revisa tu conexión.")
-    ("YouTube refused ({}).", "YouTube lo rechazó ({}).")
-    ("Open channel on YouTube", "Abrir el canal en YouTube")
-    ("Remove YouTube chat", "Quitar el chat de YouTube")
-    ("Add YouTube chat…", "Añadir chat de YouTube…")
-    ("YOUTUBE CHAT", "CHAT DE YOUTUBE")
-    ("Remove the key", "Quitar la clave")
-    ("Reads the live chat of a YouTube stream beside the one of a channel. It needs a free API key of your own for YouTube Data API v3, which lasts for about five hours a day.", "Muestra el chat de un directo de YouTube junto al de un canal. Necesitas tu propia clave gratuita de YouTube Data API v3, que alcanza para unas cinco horas al día.")
-    ("API key", "Clave de API")
-    ("Create a key at Google", "Crear una clave en Google")
-    ("There is no such YouTube channel.", "Ese canal de YouTube no existe.")
-    ("Type the YouTube channel after /yt, such as @name, or paste a link, and press Enter", "Escribe el canal de YouTube después de /yt, por ejemplo @nombre, o pega un enlace y pulsa Intro")
-    ("{} is not live on YouTube. The chat joins in when they are.", "{} no está en directo en YouTube. El chat se unirá cuando empiece.")
-    ("Also on YouTube: {}", "También en YouTube: {}")
-    ("Read along", "Leer también")
-    ("No", "No")
-    ("Your API key is saved. Type /yt and the YouTube channel in a chat, such as /yt @name. Lurkn remembers it, and reads both whenever they are live.", "Tu clave de API está guardada. Escribe /yt y el canal de YouTube en un chat, por ejemplo /yt @nombre. Lurkn lo recuerda y lee ambos cuando está en directo.")
-    ("When you open a channel that is live, Lurkn asks YouTube whether it streams there too. Google learns its name that way.", "Cuando abres un canal en directo, Lurkn pregunta a YouTube si también emite allí. Así Google conoce el nombre del canal.")
     ("Recently opened", "Abiertos recientemente")
 ]

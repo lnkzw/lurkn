@@ -154,13 +154,12 @@ priv fn take(mut b: Board, news: PageNews) -> Step {
         }
         .ClearUser(login) => {
             for i in 0..b.recent.len() {
-                if writer(b.recent[i]).eq_ignore_ascii_case(login) { b.recent[i].state = .Deleted }
+                if b.recent[i].author.login.as_str().eq_ignore_ascii_case(login) { b.recent[i].state = .Deleted }
             }
-            frames.push(frame("user", std.json.encode(if login.contains(":") { login.clone() } else { std.text.lower(login) })))
+            frames.push(frame("user", std.json.encode(std.text.lower(login))))
         }
         .Clear => {
-            // Twitch's moderators have no say about YouTube.
-            b.recent = [r.clone() for r in b.recent if r.platform is .YouTube]
+            b.recent.clear()
             frames.push(frame("clear", "null"))
         }
         .Stop => b.stopping = true
