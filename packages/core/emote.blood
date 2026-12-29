@@ -1,0 +1,65 @@
+/// Emotes, and the one rule every picture obeys: it comes from a known host or not at all.
+namespace lurkn.core
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum ProviderId { Twitch, SevenTv, Bttv, Ffz }
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum EmoteScope { Global, Channel }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Emote {
+    pub id: str
+    pub name: str
+    pub provider: ProviderId
+    pub scope: EmoteScope
+    pub url_1x: str
+    pub url_2x: Option<str> = .None
+    pub url_3x: Option<str> = .None
+    pub animated: bool = false
+    /// Width and height as the provider reports them. Wide emotes are common, and the row
+    /// has to reserve their width before the picture arrives or the log jumps.
+    pub width: u32 = 28
+    pub height: u32 = 28
+    /// Drawn on top of the emote before it (7TV and BTTV overlays).
+    pub zero_width: bool = false
+}
+
+/// The hosts emotes, badges and avatars are loaded from. Everything else is dropped.
+pub fn is_image_host(host: str) -> bool {
+    match host {
+        "static-cdn.jtvnw.net" | "cdn.7tv.app" | "cdn.betterttv.net" | "cdn.frankerfacez.com" => true
+        _ => false
+    }
+}
+
+/// `raw` when it is an https URL on an allowed image host, in canonical form.
+pub fn image_url(raw: str) -> Option<str> {
+    let u = std.url.parse(raw) ?? return .None
+    if u.scheme != "https" || u.userinfo != "" || !(u.port is .None) || !is_image_host(u.host) { return .None }
+    .Some(u.text.clone())
+}
+
+/// A native Twitch emote. The id comes off the wire, so one that is not a plain
+/// identifier is refused rather than spliced into a URL.
+pub fn twitch_emote(id: str, name: str, animated: bool) -> Option<Emote> {
+    if id.is_empty() || !is_plain_id(id) { return .None }
+    let format = if animated { "animated" } else { "static" }
+    let base = "https://static-cdn.jtvnw.net/emoticons/v2/$id/$format/dark"
+    .Some(Emote {
+        id: id.clone(), name: name.clone(), provider: .Twitch, scope: .Global, animated
+        url_1x: "$base/1.0", url_2x: .Some("$base/2.0"), url_3x: .Some("$base/3.0")
+    })
+}
+
+pub fn is_plain_id(id: str) -> bool {
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+        if !ok { return false }
+    }
+    true
+}

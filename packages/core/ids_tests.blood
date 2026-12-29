@@ -1,0 +1,22 @@
+namespace lurkn.core
+
+priv fn login_error(raw: str) -> Option<LoginError> {
+    try { let _ = Login.parse(raw)?; .None } catch { e => .Some(e) }
+}
+
+test "a login is lowercased and loses a leading hash" {
+    assert Login.parse("#SomeUser_1")?.as_str() == "someuser_1"
+}
+
+test "a login outside Twitch's charset or length is refused" {
+    assert login_error("ab") == .Some(.TooShort)
+    assert login_error("abcdefghijklmnopqrstuvwxyz") == .Some(.TooLong)
+    assert login_error("evil/../path") == .Some(.BadCharacter)
+    assert login_error("a?x=1") == .Some(.BadCharacter)
+    assert login_error("naïve") == .Some(.BadCharacter)
+}
+
+test "normalizing keeps only what a login can hold" {
+    assert normalize_login("  @Some User!") == "someuser"
+    assert normalize_login("äöü") == ""
+}

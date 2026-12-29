@@ -1,0 +1,105 @@
+namespace lurkn.core
+
+priv fn with_phrase(p: HighlightPhrase) -> ChatRules {
+    let s = Settings {}
+    s.highlights.phrases = [p.clone()]
+    ChatRules.compile(s)
+}
+
+priv fn with_ignore(p: IgnorePhrase) -> ChatRules {
+    let s = Settings {}
+    s.ignores.phrases = [p.clone()]
+    ChatRules.compile(s)
+}
+
+priv fn marks(rules: ChatRules, text: str) -> bool fails { LoginError } {
+    rules.highlight(test_message("someone", text)?) is .Some(_)
+}
+
+test "a plain phrase matches whole words in any case" {
+    let rules = with_phrase(HighlightPhrase { pattern: "poe" })
+    assert marks(rules, "anyone up for POE?")?
+    assert marks(rules, "poe")?
+    assert !marks(rules, "poem night")?
+}
+
+test "a plain phrase is not a regex" {
+    let rules = with_phrase(HighlightPhrase { pattern: "c++" })
+    assert marks(rules, "learning c++ today")?
+    assert !marks(rules, "learning c today")?
+}
+
+test "case sensitivity and regexes are the reader's choice" {
+    let exact = with_phrase(HighlightPhrase { pattern: "PoE", case_sensitive: true })
+    assert marks(exact, "PoE league")?
+    assert !marks(exact, "poe league")?
+    let re = with_phrase(HighlightPhrase { pattern: r"^!\w+", regex: true })
+    assert marks(re, "!drops")?
+    assert !marks(re, "say !drops")?
+}
+
+test "a broken pattern is skipped and reported" {
+    let s = Settings {}
+    s.highlights.phrases = [HighlightPhrase { pattern: "(unclosed", regex: true }, HighlightPhrase { pattern: "poe" }]
+    assert marks(ChatRules.compile(s), "poe")?
+    assert check_pattern("(unclosed", true) is .Some(_)
+    assert check_pattern("(unclosed", false) is .None
+    assert check_pattern(r"^!\w+", true) is .None
+}
+
+test "chatters and badges carry their colour, excluded users never highlight" {
+    let green = Rgb { r: 0, g: 200, b: 0 }
+    let s = Settings {}
+    s.highlights.users = [HighlightUser { login: "Forsen", color: .Some(green), notify: true }]
+    s.highlights.badges = [HighlightBadge { badge: "moderator" }]
+    s.highlights.phrases = [HighlightPhrase { pattern: "poe" }]
+    s.highlights.excluded_users = ["nightbot"]
+    let rules = ChatRules.compile(s)
+    assert rules.highlight(test_message("forsen", "hi")?) == .Some(Mark { color: .Some(green), notify: true })
+    let modded = test_message("someone", "hi")?
+    modded.author.badges.push(Badge { set_id: "moderator", version: "1" })
+    assert rules.highlight(modded) is .Some(_)
+    assert rules.highlight(test_message("NightBot", "poe")?) is .None
+}
+
+test "ignored chatters and hide phrases drop the message" {
+    let s = Settings {}
+    s.ignores.users = ["spammer"]
+    let m = test_message("Spammer", "hi")?
+    assert !ChatRules.compile(s).screen(mut m)
+    let hide = with_ignore(IgnorePhrase { pattern: "spoiler" })
+    let big = test_message("abc", "big SPOILERS ahead")?
+    assert !hide.screen(mut big)
+}
+
+test "a plain replacement treats the dollar as a dollar" {
+    let rules = with_ignore(IgnorePhrase { pattern: "$$badword", action: .Replace, replacement: "$$1***" })
+    let m = test_message("abc", "you $$BADWORD you")?
+    assert rules.screen(mut m)
+    assert m.raw_text == "you $$1*** you"
+    assert m.tokens == [ChatToken.Text("you $$1*** you")]
+}
+
+test "a regex replacement can use groups, in every match" {
+    let rules = with_ignore(IgnorePhrase { pattern: r"(\w+)@example\.com", regex: true, action: .Replace, replacement: "$${1}@…" })
+    let m = test_message("abc", "mail bob@example.com or eve@example.com now")?
+    assert rules.screen(mut m)
+    assert m.raw_text == "mail bob@… or eve@… now"
+}
+
+test "a replacement leaves mentions alone" {
+    let rules = with_ignore(IgnorePhrase { pattern: "forsen", action: .Replace, replacement: "x" })
+    let m = test_message("abc", "@forsen forsen")?
+    let mention = ChatToken.Mention { id: UserId { text: "9" }, login: Login.parse("forsen")?, display: "forsen" }
+    m.tokens = [mention.clone(), .Text(" forsen")]
+    assert rules.screen(mut m)
+    assert m.tokens == [mention, .Text(" x")]
+}
+
+test "a pattern written to backtrack stays linear" {
+    let rules = with_phrase(HighlightPhrase { pattern: "(a+)+$$", regex: true })
+    let hostile = ""
+    for _ in 0..5000 { hostile.push("a") }
+    hostile.push("!")
+    assert !marks(rules, hostile)?
+}

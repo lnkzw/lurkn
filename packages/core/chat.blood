@@ -1,0 +1,156 @@
+/// The normalized chat message. Nothing above the transport sees an EventSub envelope.
+namespace lurkn.core
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+/// Reads `#rrggbb`; anything else is `None`.
+pub fn Rgb.parse(hex: str) -> Option<Rgb> {
+    if hex.len() != 7 || hex.byte(0) != '#' { return .None }
+    let r = hex_pair(hex, 1) ?? return .None
+    let g = hex_pair(hex, 3) ?? return .None
+    let b = hex_pair(hex, 5) ?? return .None
+    .Some(Rgb { r, g, b })
+}
+
+pub fn Rgb.to_css(c: Rgb) -> str {
+    let out = "#"
+    for v in [c.r, c.g, c.b] {
+        out.push_byte(hex_digit(v >> 4))
+        out.push_byte(hex_digit(v & 15))
+    }
+    out
+}
+
+priv fn hex_digit(v: u8) -> u8 { if v < 10 { '0' + v } else { 'a' + (v - 10) } }
+
+priv fn hex_value(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
+    if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
+    .None
+}
+
+priv fn hex_pair(s: str, at: u64) -> Option<u8> {
+    let hi = hex_value(s.byte(at)) ?? return .None
+    let lo = hex_value(s.byte(at + 1)) ?? return .None
+    .Some(hi * 16 + lo)
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Badge {
+    pub set_id: str
+    pub version: str
+    pub title: str = ""
+    pub info: str = ""
+    pub url_1x: Option<str> = .None
+    pub url_2x: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "kind", rename_all: "camelCase", rename_all_fields: "camelCase")
+pub enum ChatToken {
+    Text { text: str }
+    Emote { emote: Emote }
+    Link { url: str, display: str }
+    Mention { id: UserId, login: Login, display: str }
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ChatAuthor {
+    pub id: UserId
+    pub login: Login
+    pub display_name: str
+    pub color: Option<Rgb> = .None
+    pub badges: Vec<Badge> = []
+}
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum MessageKind { Chat, Action, Highlight, System }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum ChannelEventKind {
+    Sub, Resub, SubGift, CommunityGift, Upgrade, Raid, Cheer, Announcement, Charity, BitsBadge, Other
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ChannelEvent {
+    pub kind: ChannelEventKind
+    pub text: str
+    pub count: Option<u32> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "state", rename_all: "camelCase", rename_all_fields: "camelCase")
+pub enum MessageState { Sending, Sent, Deleted, Failed { reason: str } }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ChatMessage {
+    pub id: MessageId
+    pub channel_id: UserId
+    pub author: ChatAuthor
+    pub tokens: Vec<ChatToken>
+    /// For copying, searching and rules. Untrusted text, like every name and title.
+    pub raw_text: str
+    /// Milliseconds since the Unix epoch, UTC.
+    pub sent_at_ms: i64
+    pub kind: MessageKind = .Chat
+    pub state: MessageState = .Sent
+    pub reply_to: Option<MessageId> = .None
+    pub event: Option<ChannelEvent> = .None
+    pub highlighted: bool = false
+    pub highlight_color: Option<Rgb> = .None
+}
+
+/// Milliseconds since the epoch for an RFC 3339 stamp, `None` when it is not one.
+pub fn parse_time_ms(text: str) -> Option<i64> {
+    let t = std.time.parse_rfc3339(text) ?? return .None
+    .Some(t.ns / 1_000_000)
+}
+
+/// Whether `text` names the reader: their login or display name, as a whole word, in any case.
+pub fn mentions(text: str, login: str, display_name: str) -> bool {
+    let hay = std.text.lower(text)
+    contains_word(hay, std.text.lower(login)) || contains_word(hay, std.text.lower(display_name))
+}
+
+priv fn contains_word(hay: str, needle: str) -> bool {
+    if needle.is_empty() { return false }
+    let from: u64 = 0
+    while from <= hay.len() {
+        let at = hay.find_from(needle, from) ?? return false
+        let end = at + needle.len()
+        if !word_ends_at(hay, at) && !word_starts_at(hay, end) { return true }
+        from = end
+    }
+    false
+}
+
+/// A word byte is an ASCII letter or digit, or any byte of a non-ASCII character:
+/// "naïve" has to count as one word, and no login contains such a byte.
+priv fn is_word_byte(b: u8) -> bool {
+    b >= 128 || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+priv fn word_ends_at(s: str, at: u64) -> bool { at > 0 && is_word_byte(s.byte(at - 1)) }
+priv fn word_starts_at(s: str, at: u64) -> bool { at < s.len() && is_word_byte(s.byte(at)) }
+
+const PALETTE: [Rgb; 15] = [
+    Rgb { r: 255, g: 0, b: 0 }, Rgb { r: 0, g: 0, b: 255 }, Rgb { r: 0, g: 128, b: 0 },
+    Rgb { r: 178, g: 34, b: 34 }, Rgb { r: 255, g: 127, b: 80 }, Rgb { r: 154, g: 205, b: 50 },
+    Rgb { r: 255, g: 69, b: 0 }, Rgb { r: 46, g: 139, b: 87 }, Rgb { r: 218, g: 165, b: 32 },
+    Rgb { r: 210, g: 105, b: 30 }, Rgb { r: 95, g: 158, b: 160 }, Rgb { r: 30, g: 144, b: 255 },
+    Rgb { r: 255, g: 105, b: 180 }, Rgb { r: 138, g: 43, b: 226 }, Rgb { r: 0, g: 255, b: 127 },
+]
+
+/// The colour of someone who never picked one: stable per login, from Twitch's old palette.
+pub fn fallback_color(login: Login) -> Rgb {
+    let sum: u64 = 0
+    for i in 0..login.as_str().len() { sum += login.as_str().byte(i).to_u64() }
+    PALETTE[sum % 15]
+}

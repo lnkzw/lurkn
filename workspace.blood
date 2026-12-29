@@ -1,0 +1,6 @@
+/// Lurkn in Blood. One member per concern; `caps` in each manifest is what keeps
+/// domain code away from the network and the file system (docs/architecture.md §1).
+Workspace {
+    members: ["packages/*"]
+    toolchain: "0.0.26"
+}

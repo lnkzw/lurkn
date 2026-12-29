@@ -1,0 +1,138 @@
+/// Highlights and ignores, compiled once per settings change.
+///
+/// The pattern is the reader's but the text is whatever a stranger sends, so matching must be
+/// linear: `regex.Matcher` never backtracks. A broken pattern is skipped, never fatal.
+namespace lurkn.core
+
+@derive(Copy, Eq, Show)
+pub struct Mark { pub color: Option<Rgb> = .None, pub notify: bool = false }
+
+priv struct PhraseRule { matcher: regex.Matcher, mark: Mark }
+/// `with` is `None` when a match drops the whole message.
+priv struct IgnoreRule { matcher: regex.Matcher, with: Option<str>, expand: bool }
+
+pub struct ChatRules {
+    priv phrases: Vec<PhraseRule> = []
+    priv users: Vec<(str, Mark)> = []
+    priv badges: Vec<(str, Mark)> = []
+    priv excluded: Vec<str> = []
+    priv ignored_users: Vec<str> = []
+    priv ignores: Vec<IgnoreRule> = []
+}
+
+/// Whole words by Unicode letters and digits, so a phrase next to an emoji still counts.
+const EDGE_BEFORE: str = r"(?:^|[^\p{L}\p{N}])"
+const EDGE_AFTER: str = r"(?:$|[^\p{L}\p{N}])"
+
+/// `text` with every regex metacharacter made literal.
+pub fn regex_escape(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let plain = b >= 128 || b == '_' || b == ' ' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        if !plain { out.push_byte('\\') }
+        out.push_byte(b)
+    }
+    out.to_str() ?? ""
+}
+
+priv fn compile(pattern: str, is_regex: bool, case_sensitive: bool, whole_word: bool) -> regex.Matcher fails { regex.Refused } {
+    let body = if is_regex {
+        pattern.clone()
+    } else if whole_word {
+        let word = regex_escape(pattern.trim())
+        std.text.concat(std.text.concat(EDGE_BEFORE, word), EDGE_AFTER)
+    } else {
+        regex_escape(pattern)
+    }
+    let source = if case_sensitive { body } else { std.text.concat("(?i)", body) }
+    regex.Matcher.compile(source, regex.CompileOptions { budget: .Runtime })?
+}
+
+/// What is wrong with a pattern, or `None` when it works.
+pub fn check_pattern(pattern: str, is_regex: bool) -> Option<str> {
+    if !is_regex || pattern.is_empty() { return .None }
+    try { let _ = compile(pattern, true, true, false)?; .None } catch { regex.Refused { why, .. } => .Some(why) }
+}
+
+pub fn ChatRules.compile(s: Settings) -> ChatRules {
+    let rules = ChatRules {}
+    for p in s.highlights.phrases {
+        if p.pattern.trim().is_empty() { continue }
+        let matcher = compile(p.pattern, p.regex, p.case_sensitive, true) ?? continue
+        rules.phrases.push(PhraseRule { matcher, mark: Mark { color: p.color, notify: p.notify } })
+    }
+    for u in s.highlights.users {
+        let login = normalize_login(u.login)
+        if !login.is_empty() { rules.users.push((login, Mark { color: u.color, notify: u.notify })) }
+    }
+    for b in s.highlights.badges {
+        let id = std.text.ascii_lower_str(b.badge.trim())
+        if !id.is_empty() { rules.badges.push((id, Mark { color: b.color, notify: b.notify })) }
+    }
+    rules.excluded = [normalize_login(l) for l in s.highlights.excluded_users]
+    rules.ignored_users = [normalize_login(l) for l in s.ignores.users]
+    for p in s.ignores.phrases {
+        if p.pattern.is_empty() { continue }
+        let matcher = compile(p.pattern, p.regex, p.case_sensitive, false) ?? continue
+        let with: Option<str> = match p.action { .Hide => .None, .Replace => .Some(p.replacement.clone()) }
+        rules.ignores.push(IgnoreRule { matcher, with, expand: p.regex })
+    }
+    rules
+}
+
+/// Applies the ignores. `false` means the message is dropped; a replacement edits it in place,
+/// before emotes are resolved, so a replaced word that names an emote renders as one.
+pub fn ChatRules.screen(rules: ChatRules, mut m: ChatMessage) -> bool {
+    if rules.ignored_users.contains(m.author.login.as_str().to_owned()) { return false }
+    for rule in rules.ignores {
+        if !regex.is_match(rule.matcher, m.raw_text) { continue }
+        let .Some(with) = rule.with else { return false }
+        m.raw_text = replace_all(rule.matcher, m.raw_text, with, rule.expand)
+        m.tokens = [replaced(t, rule.matcher, with, rule.expand) for t in m.tokens]
+    }
+    true
+}
+
+priv fn replaced(t: ChatToken, matcher: regex.Matcher, with: str, expand: bool) -> ChatToken {
+    match t {
+        .Text(text) => .Text(replace_all(matcher, text, with, expand))
+        _ => t.clone()
+    }
+}
+
+priv fn replace_all(matcher: regex.Matcher, text: str, with: str, expand: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    let hay: Vec<u8> = std.bytes.of_str(text)
+    let at: u64 = 0
+    for caps in matcher.captures_all(text) {
+        let .Some(span) = caps.get(0) else { continue }
+        out.push_bytes(hay[at..span.lo])
+        if expand { regex.expand_template_into(with, hay, caps, mut out) } else { out.push_str(with) }
+        at = span.hi
+    }
+    out.push_bytes(hay[at..hay.len()])
+    out.to_str() ?? text.clone()
+}
+
+/// The mark of the first highlight that applies: phrases, then chatters, then badges.
+pub fn ChatRules.highlight(rules: ChatRules, m: ChatMessage) -> Option<Mark> {
+    let login = m.author.login.as_str().to_owned()
+    if rules.excluded.contains(login) { return .None }
+    for rule in rules.phrases {
+        if regex.is_match(rule.matcher, m.raw_text) { return .Some(rule.mark) }
+    }
+    for (name, mark) in rules.users {
+        if name == login { return .Some(mark) }
+    }
+    for (id, mark) in rules.badges {
+        for b in m.author.badges {
+            if std.text.ascii_lower_str(b.set_id) == id { return .Some(mark) }
+        }
+    }
+    .None
+}
+
+pub fn ChatRules.is_excluded(rules: ChatRules, login: str) -> bool {
+    rules.excluded.contains(std.text.ascii_lower_str(login))
+}

@@ -1,0 +1,4 @@
+.blood/
+/build/
+*.db
+session.json

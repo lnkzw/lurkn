@@ -1,0 +1,245 @@
+/// What the reader can change. Every field has a default, so a file from an older or newer
+/// version still loads, and `Settings.sanitized` is the only way in from outside.
+namespace lurkn.core
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum ThemePreference { Dark, Light }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum EmoteSize { Small, Medium, Large }
+
+pub fn EmoteSize.scale(s: EmoteSize) -> f32 {
+    match s { .Small => 1.35, .Medium => 1.75, .Large => 2.25 }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum LaunchMode { Normal, App, Kiosk }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum StreamPage { Channel, Player }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum SyncChatLayout { Sidebar, Overlay }
+
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "kind", rename_all: "camelCase", rename_all_fields: "camelCase")
+pub enum BrowserChoice { System, Installed { id: str }, Command { line: str } }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct BrowserSettings {
+    pub choice: BrowserChoice = .System
+    pub mode: LaunchMode = .Normal
+    pub new_window: bool = false
+    pub page: StreamPage = .Channel
+    pub sync_window: bool = false
+    pub sync_chat_layout: SyncChatLayout = .Sidebar
+    pub follow_chat: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ChatSettings {
+    pub font_size: u8 = 13
+    pub show_timestamps: bool = true
+    pub show_badges: bool = true
+    pub emote_size: EmoteSize = .Medium
+    pub alternate_backgrounds: bool = false
+    pub show_channel_events: bool = true
+    pub highlight_mentions: bool = true
+    pub history_on_join: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SidebarSettings { pub collapsed: bool = false, pub show_offline: bool = true }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct NotificationSettings {
+    pub live: bool = true
+    pub whispers: bool = true
+    pub highlights: bool = false
+}
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum OverlayLayout { Bubbles, Plain }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum OverlaySource { Own, Open }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct OverlaySettings {
+    pub enabled: bool = false
+    /// Below Linux's ephemeral range: OBS keeps the address in a saved scene.
+    pub port: u16 = 7373
+    pub source: OverlaySource = .Own
+    pub layout: OverlayLayout = .Bubbles
+    pub font_size: u8 = 20
+    pub text_color: Rgb = Rgb { r: 239, g: 239, b: 241 }
+    pub bubble_color: Rgb = Rgb { r: 24, g: 24, b: 27 }
+    pub bubble_opacity: u8 = 85
+    pub corner_radius: u8 = 12
+    pub outline: bool = true
+    pub show_badges: bool = true
+    pub emote_size: EmoteSize = .Medium
+    pub max_messages: u8 = 12
+    pub fade_after_seconds: u16 = 0
+    pub hide_commands: bool = true
+    pub hidden_users: Vec<str> = [
+        "nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "soundalerts",
+    ]
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct HighlightPhrase {
+    pub pattern: str
+    pub regex: bool = false
+    pub case_sensitive: bool = false
+    pub color: Option<Rgb> = .None
+    pub notify: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct HighlightUser { pub login: str, pub color: Option<Rgb> = .None, pub notify: bool = false }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct HighlightBadge { pub badge: str, pub color: Option<Rgb> = .None, pub notify: bool = false }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct HighlightSettings {
+    pub phrases: Vec<HighlightPhrase> = []
+    pub users: Vec<HighlightUser> = []
+    pub badges: Vec<HighlightBadge> = []
+    pub excluded_users: Vec<str> = []
+}
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum IgnoreAction { Hide, Replace }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct IgnorePhrase {
+    pub pattern: str
+    pub regex: bool = false
+    pub case_sensitive: bool = false
+    pub action: IgnoreAction = .Hide
+    pub replacement: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct IgnoreSettings { pub phrases: Vec<IgnorePhrase> = [], pub users: Vec<str> = [] }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ChatFilter { pub name: str, pub expression: str, pub enabled: bool = true }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CustomCommand { pub trigger: str, pub template: str }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Settings {
+    pub theme: ThemePreference = .Dark
+    pub chat: ChatSettings = ChatSettings {}
+    pub sidebar: SidebarSettings = SidebarSettings {}
+    pub notifications: NotificationSettings = NotificationSettings {}
+    pub browser: BrowserSettings = BrowserSettings {}
+    pub overlay: OverlaySettings = OverlaySettings {}
+    pub highlights: HighlightSettings = HighlightSettings {}
+    pub ignores: IgnoreSettings = IgnoreSettings {}
+    pub filters: Vec<ChatFilter> = []
+    pub commands: Vec<CustomCommand> = []
+}
+
+pub const MIN_FONT_SIZE: u8 = 10
+pub const MAX_FONT_SIZE: u8 = 24
+pub const MAX_RULES: u64 = 200
+pub const MAX_PATTERN: u64 = 1000
+pub const MAX_COMMAND_LINE: u64 = 512
+
+/// Every value inside its limits, whatever a hand-edited file said.
+pub fn Settings.sanitized(move s: Settings) -> Settings {
+    s.chat.font_size = std.num.clamp(s.chat.font_size, MIN_FONT_SIZE, MAX_FONT_SIZE)
+
+    let choice: BrowserChoice = match s.browser.choice {
+        .System => .System
+        .Installed(id) => if id.trim().is_empty() { .System } else { .Installed(id.clone()) }
+        .Command(line) => {
+            let line = bounded(line.trim(), MAX_COMMAND_LINE)
+            if line.is_empty() { .System } else { .Command(line) }
+        }
+    }
+    s.browser.choice = choice
+
+    s.overlay.port = std.num.max(s.overlay.port, 1024)
+    s.overlay.font_size = std.num.clamp(s.overlay.font_size, 12, 64)
+    s.overlay.bubble_opacity = std.num.min(s.overlay.bubble_opacity, 100)
+    s.overlay.corner_radius = std.num.min(s.overlay.corner_radius, 32)
+    s.overlay.max_messages = std.num.clamp(s.overlay.max_messages, 1, 50)
+    s.overlay.fade_after_seconds = std.num.min(s.overlay.fade_after_seconds, 600)
+    s.overlay.hidden_users = login_list(s.overlay.hidden_users)
+
+    s.highlights.phrases.truncate(MAX_RULES)
+    for p in mut s.highlights.phrases { p.pattern = bounded(p.pattern, MAX_PATTERN) }
+    s.highlights.users.truncate(MAX_RULES)
+    for u in mut s.highlights.users { u.login = normalize_login(u.login) }
+    s.highlights.badges.truncate(MAX_RULES)
+    for b in mut s.highlights.badges { b.badge = std.text.ascii_lower_str(bounded(b.badge.trim(), 64)) }
+    s.highlights.excluded_users = login_list(s.highlights.excluded_users)
+
+    s.ignores.phrases.truncate(MAX_RULES)
+    for p in mut s.ignores.phrases {
+        p.pattern = bounded(p.pattern, MAX_PATTERN)
+        p.replacement = bounded(p.replacement, MAX_PATTERN)
+    }
+    s.ignores.users = login_list(s.ignores.users)
+
+    s.filters.truncate(MAX_RULES)
+    for f in mut s.filters {
+        f.name = bounded(f.name.trim(), 64)
+        f.expression = bounded(f.expression, MAX_PATTERN)
+    }
+    s.commands.truncate(MAX_RULES)
+    for c in mut s.commands {
+        c.trigger = bounded(first_word(c.trigger), 32)
+        c.template = bounded(c.template, MAX_PATTERN)
+    }
+    move s
+}
+
+priv fn login_list(list: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in list {
+        let login = normalize_login(raw)
+        if !login.is_empty() && !out.contains(login) && out.len() < MAX_RULES { out.push(login) }
+    }
+    out
+}
+
+/// At most `limit` bytes, never cutting a character in two.
+pub fn bounded(text: str, limit: u64) -> str {
+    if text.len() <= limit { return text.clone() }
+    text[0..text.floor_char_boundary(limit)].clone()
+}
+
+priv fn first_word(text: str) -> str {
+    let t = text.trim()
+    let at = t.find(" ") ?? t.len()
+    t[0..at].clone()
+}

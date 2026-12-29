@@ -1,0 +1,49 @@
+/// Identifiers. Each has its own type so a `UserId` can never stand in for a `Login`.
+namespace lurkn.core
+
+/// Twitch's numeric user id, kept as text the way the API sends it.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(transparent)
+pub struct UserId { pub text: str }
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(transparent)
+pub struct MessageId { pub text: str }
+
+/// A validated Twitch login: lowercase, `[a-z0-9_]{3,25}`. Only `Login.parse` builds one,
+/// which is what lets URL construction treat it as safe.
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(transparent)
+pub struct Login { priv text: str }
+
+@derive(Copy, Eq, Show)
+pub enum LoginError { TooShort, TooLong, BadCharacter }
+
+pub fn Login.parse(raw: str) -> Login fails { LoginError } {
+    let lowered = std.text.ascii_lower_str(raw)
+    let text = if lowered.starts_with("#") { lowered[1..lowered.len()].clone() } else { lowered }
+    if text.len() < 3 { fail .TooShort }
+    if text.len() > 25 { fail .TooLong }
+    for i in 0..text.len() {
+        if !is_login_byte(text.byte(i)) { fail .BadCharacter }
+    }
+    Login { text }
+}
+
+pub fn Login.as_str(l: Login) -> view str { l.text }
+
+priv fn is_login_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+/// What a person typed into a login field, cut down to what a login can hold.
+/// Unlike `Login.parse` it never refuses: a half-typed name is still worth keeping.
+pub fn normalize_login(raw: str) -> str {
+    let out = ""
+    let lowered = std.text.ascii_lower_str(raw)
+    for i in 0..lowered.len() {
+        let b = lowered.byte(i)
+        if is_login_byte(b) && out.len() < 25 { out.push_byte(b) }
+    }
+    out
+}

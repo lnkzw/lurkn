@@ -1,0 +1,442 @@
+/// The filter language: `flags.sub_message || author.name == "forsen"`.
+///
+/// A filter is a view over the log, never a change to it: switching one off brings back what
+/// it hid. Nodes live in one arena (`Filter.nodes`) and refer to each other by index.
+namespace lurkn.core
+
+@derive(Copy, Eq, Show)
+pub enum FilterOp {
+    Or, And, Eq, Ne, Lt, Le, Gt, Ge, Contains, StartsWith, EndsWith, Match, Add, Sub, Mul, Div, Rem
+}
+
+/// What a filter can ask about a message.
+@derive(Copy, Eq, Show)
+pub enum FilterVar {
+    AuthorBadges, AuthorColor, AuthorName, AuthorLogin, AuthorNoColor, AuthorSubbed, AuthorSubLength
+    ChannelName, ChannelLive
+    FlagsAction, FlagsHighlighted, FlagsPoints, FlagsSub, FlagsSystem, FlagsCheer, FlagsReply, FlagsDeleted, FlagsWhisper
+    MessageContent, MessageLength
+}
+
+/// Strings compare without case. `Regex` is an index into the filter's matchers.
+@derive(Eq, Show)
+pub enum FilterValue { Bool(bool), Num(f64), Text(str), Regex(u64), List(Vec<FilterValue>) }
+
+priv enum Node {
+    Literal { value: FilterValue }
+    Var { name: FilterVar }
+    Not { operand: u64 }
+    Neg { operand: u64 }
+    List { items: Vec<u64> }
+    Binary { op: FilterOp, left: u64, right: u64 }
+}
+
+pub struct Filter {
+    priv nodes: Vec<Node>
+    priv matchers: Vec<regex.Matcher>
+    priv root: u64
+}
+
+/// `at` is a byte offset into the source, for the settings screen to point at.
+@derive(Eq, Show)
+pub struct FilterError { pub message: str, pub at: u64 }
+
+@derive(Eq, Show)
+priv enum Token { Num { value: f64 }, Text { text: str }, Pattern { index: u64 }, Ident { name: str }, Op { op: FilterOp }, Not, Open, Close, ListOpen, ListClose, Comma, End }
+
+priv struct Placed { token: Token, at: u64 }
+
+/// Brackets nest at most this deep, so a hostile settings file cannot exhaust the stack.
+const MAX_DEPTH: u64 = 64
+
+priv fn var_named(name: str) -> Option<FilterVar> {
+    match name {
+        "author.badges" => .Some(.AuthorBadges)
+        "author.color" => .Some(.AuthorColor)
+        "author.name" => .Some(.AuthorName)
+        "author.login" => .Some(.AuthorLogin)
+        "author.no_color" => .Some(.AuthorNoColor)
+        "author.subbed" => .Some(.AuthorSubbed)
+        "author.sub_length" => .Some(.AuthorSubLength)
+        "channel.name" => .Some(.ChannelName)
+        "channel.live" => .Some(.ChannelLive)
+        "flags.action" => .Some(.FlagsAction)
+        "flags.highlighted" => .Some(.FlagsHighlighted)
+        "flags.points_redeemed" => .Some(.FlagsPoints)
+        "flags.sub_message" => .Some(.FlagsSub)
+        "flags.system_message" => .Some(.FlagsSystem)
+        "flags.cheer_message" => .Some(.FlagsCheer)
+        "flags.reply" => .Some(.FlagsReply)
+        "flags.deleted" => .Some(.FlagsDeleted)
+        "flags.whisper" => .Some(.FlagsWhisper)
+        "message.content" => .Some(.MessageContent)
+        "message.length" => .Some(.MessageLength)
+        _ => .None
+    }
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn is_ident(b: u8) -> bool {
+    b == '_' || b == '.' || is_digit(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+/// Reads the string whose opening quote is at `quote`; returns its text and where it ended.
+priv fn read_string(source: str, quote: u64) -> (str, u64) fails { FilterError } {
+    let text = std.bytes.Bytes.new()
+    let i = quote + 1
+    while i < source.len() {
+        let b = source.byte(i)
+        if b == '\\' && i + 1 < source.len() {
+            text.push_byte(source.byte(i + 1))
+            i += 2
+        } else if b == '"' {
+            return (text.to_str() ?? "", i + 1)
+        } else {
+            text.push_byte(b)
+            i += 1
+        }
+    }
+    fail FilterError { message: "This string is never closed with a \"", at: quote }
+}
+
+priv fn tokenize(source: str, mut matchers: Vec<regex.Matcher>) -> Vec<Placed> fails { FilterError } {
+    let out: Vec<Placed> = []
+    let i: u64 = 0
+    while i < source.len() {
+        let b = source.byte(i)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' { i += 1; continue }
+        let rest: view str = source[source.floor_char_boundary(i)..source.len()]
+        if rest.starts_with("r\"") || rest.starts_with("ri\"") {
+            let fold = rest.starts_with("ri\"")
+            let (text, end) = read_string(source, if fold { i + 2 } else { i + 1 })?
+            let pattern = if fold { std.text.concat("(?i)", text) } else { text }
+            let compiled = try regex.Matcher.compile(pattern, regex.CompileOptions { budget: .Runtime })
+            let .Ok(matcher) = compiled else { fail FilterError { message: "This regex is not valid", at: i } }
+            matchers.push(matcher)
+            out.push(Placed { token: .Pattern(matchers.len() - 1), at: i })
+            i = end
+            continue
+        }
+        if b == '"' {
+            let (text, end) = read_string(source, i)?
+            out.push(Placed { token: .Text(text), at: i })
+            i = end
+            continue
+        }
+        if is_digit(b) {
+            let end = i
+            while end < source.len() && is_digit(source.byte(end)) { end += 1 }
+            if end + 1 < source.len() && source.byte(end) == '.' && is_digit(source.byte(end + 1)) {
+                end += 1
+                while end < source.len() && is_digit(source.byte(end)) { end += 1 }
+            }
+            out.push(Placed { token: .Num(std.num.parse_f64(source[i..end]) ?? 0.0), at: i })
+            i = end
+            continue
+        }
+        if is_ident(b) && b != '.' {
+            let end = i
+            while end < source.len() && is_ident(source.byte(end)) { end += 1 }
+            let name = std.text.ascii_lower_str(source[i..end].clone())
+            let token: Token = match name {
+                "contains" => .Op(.Contains)
+                "startswith" => .Op(.StartsWith)
+                "endswith" => .Op(.EndsWith)
+                "match" => .Op(.Match)
+                _ => .Ident(name.clone())
+            }
+            out.push(Placed { token, at: i })
+            i = end
+            continue
+        }
+        let (token, width) = symbol(rest) ?? fail FilterError { message: "This character is not part of the filter language", at: i }
+        out.push(Placed { token, at: i })
+        i += width
+    }
+    out.push(Placed { token: .End, at: source.len() })
+    out
+}
+
+priv fn symbol(rest: str) -> Option<(Token, u64)> {
+    if rest.starts_with("&&") { return .Some((.Op(.And), 2)) }
+    if rest.starts_with("||") { return .Some((.Op(.Or), 2)) }
+    if rest.starts_with("==") { return .Some((.Op(.Eq), 2)) }
+    if rest.starts_with("!=") { return .Some((.Op(.Ne), 2)) }
+    if rest.starts_with("<=") { return .Some((.Op(.Le), 2)) }
+    if rest.starts_with(">=") { return .Some((.Op(.Ge), 2)) }
+    let token: Token = match rest.byte(0) {
+        '<' => .Op(.Lt)
+        '>' => .Op(.Gt)
+        '+' => .Op(.Add)
+        '-' => .Op(.Sub)
+        '*' => .Op(.Mul)
+        '/' => .Op(.Div)
+        '%' => .Op(.Rem)
+        '!' => .Not
+        '(' => .Open
+        ')' => .Close
+        '{' => .ListOpen
+        '}' => .ListClose
+        ',' => .Comma
+        _ => return .None
+    }
+    .Some((token, 1))
+}
+
+priv struct Parser { tokens: Vec<Placed>, at: u64 = 0, nodes: Vec<Node> = [], depth: u64 = 0 }
+
+priv fn Parser.add(mut p: Parser, move n: Node) -> u64 { p.nodes.push(n); p.nodes.len() - 1 }
+priv fn Parser.here(p: Parser) -> u64 { p.tokens[p.at].at }
+/// The last token is always `End`, and nothing steps past it.
+priv fn Parser.step(mut p: Parser) { if p.at + 1 < p.tokens.len() { p.at += 1 } }
+priv fn Parser.op(p: Parser) -> Option<FilterOp> {
+    if p.tokens[p.at].token is .Op(op) { .Some(op) } else { .None }
+}
+
+/// How tightly an operator binds; comparisons sit between `&&` and `+`.
+priv fn level(op: FilterOp) -> u64 {
+    match op {
+        .Or => 0
+        .And => 1
+        .Eq | .Ne | .Lt | .Le | .Gt | .Ge | .Contains | .StartsWith | .EndsWith | .Match => 2
+        .Add | .Sub => 3
+        .Mul | .Div | .Rem => 4
+    }
+}
+
+priv fn Parser.binary(mut p: Parser, at_level: u64) -> u64 fails { FilterError } {
+    if at_level > 4 { return p.unary()? }
+    let left = p.binary(at_level + 1)?
+    while p.op() is .Some(op) {
+        if level(op) != at_level { break }
+        p.step()
+        let right = p.binary(at_level + 1)?
+        left = p.add(.Binary { op, left, right })
+        if at_level == 2 && (p.op() is .Some(next) && level(next) == 2) {
+            fail FilterError { message: "Comparisons do not chain; add brackets", at: p.here() }
+        }
+    }
+    left
+}
+
+priv fn Parser.unary(mut p: Parser) -> u64 fails { FilterError } {
+    if p.depth >= MAX_DEPTH { fail FilterError { message: "This filter nests too deeply", at: p.here() } }
+    p.depth += 1
+    let node = if p.tokens[p.at].token is .Not {
+        p.step()
+        let operand = p.unary()?
+        p.add(.Not(operand))
+    } else if p.op() == .Some(.Sub) {
+        p.step()
+        let operand = p.unary()?
+        p.add(.Neg(operand))
+    } else {
+        p.primary()?
+    }
+    p.depth -= 1
+    node
+}
+
+priv fn Parser.primary(mut p: Parser) -> u64 fails { FilterError } {
+    let at = p.here()
+    let token = p.tokens[p.at].token.clone()
+    p.step()
+    match token {
+        .Num(value) => p.add(.Literal(.Num(value)))
+        .Text(text) => p.add(.Literal(.Text(text.clone())))
+        .Pattern(index) => p.add(.Literal(.Regex(index)))
+        .Ident(name) => {
+            if name == "true" { return p.add(.Literal(.Bool(true))) }
+            if name == "false" { return p.add(.Literal(.Bool(false))) }
+            let v = var_named(name) ?? fail FilterError { message: "Lurkn knows no \"$name\"", at }
+            p.add(.Var(v))
+        }
+        .Open => {
+            let inner = p.binary(0)?
+            if !(p.tokens[p.at].token is .Close) { fail FilterError { message: "Expected ) here", at: p.here() } }
+            p.step()
+            inner
+        }
+        .ListOpen => {
+            let items: Vec<u64> = []
+            if !(p.tokens[p.at].token is .ListClose) {
+                items.push(p.binary(0)?)
+                while p.tokens[p.at].token is .Comma {
+                    p.step()
+                    items.push(p.binary(0)?)
+                }
+            }
+            if !(p.tokens[p.at].token is .ListClose) { fail FilterError { message: "Expected , or } here", at: p.here() } }
+            p.step()
+            p.add(.List(items))
+        }
+        .End => fail FilterError { message: "The filter stops before it is finished", at }
+        _ => fail FilterError { message: "Did not expect this here", at }
+    }
+}
+
+pub fn Filter.parse(source: str) -> Filter fails { FilterError } {
+    if source.trim().is_empty() { fail FilterError { message: "Empty filter", at: 0 } }
+    let matchers: Vec<regex.Matcher> = []
+    let p = Parser { tokens: tokenize(source, mut matchers)? }
+    let root = p.binary(0)?
+    if !(p.tokens[p.at].token is .End) { fail FilterError { message: "Expected && or || here", at: p.here() } }
+    Filter { nodes: p.nodes, matchers, root }
+}
+
+/// What a filter knows besides the message.
+pub struct FilterContext { pub channel_login: str, pub channel_live: bool }
+
+/// Whether the message passes.
+pub fn Filter.passes(f: Filter, m: ChatMessage, ctx: FilterContext) -> bool {
+    truthy(f.eval(f.root, m, ctx))
+}
+
+priv fn truthy(v: FilterValue) -> bool {
+    match v {
+        .Bool(b) => b
+        .Num(n) => n != 0.0
+        .Text(s) => !s.is_empty()
+        .Regex(_) => true
+        .List(items) => items.len() > 0
+    }
+}
+
+priv fn number(v: FilterValue) -> Option<f64> {
+    match v {
+        .Num(n) => .Some(n)
+        .Text(s) => .Some(std.num.parse_f64(s.trim()) ?? return .None)
+        _ => .None
+    }
+}
+
+priv fn same(a: FilterValue, b: FilterValue) -> bool {
+    match (a, b) {
+        (.Text(x), .Text(y)) => std.text.lower(x) == std.text.lower(y)
+        (.Num(_), .Text(_)) | (.Text(_), .Num(_)) => {
+            let .Some(x) = number(a) else { return false }
+            let .Some(y) = number(b) else { return false }
+            x == y
+        }
+        (.List(xs), .List(ys)) => {
+            if xs.len() != ys.len() { return false }
+            for i in 0..xs.len() { if !same(xs[i], ys[i]) { return false } }
+            true
+        }
+        _ => a == b
+    }
+}
+
+priv fn Filter.eval(f: Filter, at: u64, m: ChatMessage, ctx: FilterContext) -> FilterValue {
+    match f.nodes[at] {
+        .Literal(value) => value.clone()
+        .Var(name) => read_var(name, m, ctx)
+        .Not(operand) => .Bool(!truthy(f.eval(operand, m, ctx)))
+        .Neg(operand) => .Num(-(number(f.eval(operand, m, ctx)) ?? 0.0))
+        .List(items) => .List([f.eval(i, m, ctx) for i in items])
+        .Binary { op, left, right } => {
+            let l = f.eval(left, m, ctx)
+            if op == .And && !truthy(l) { return .Bool(false) }
+            if op == .Or && truthy(l) { return .Bool(true) }
+            f.apply(op, l, f.eval(right, m, ctx))
+        }
+    }
+}
+
+priv fn Filter.apply(f: Filter, op: FilterOp, l: FilterValue, r: FilterValue) -> FilterValue {
+    match op {
+        .And | .Or => .Bool(truthy(r))
+        .Eq => .Bool(same(l, r))
+        .Ne => .Bool(!same(l, r))
+        .Lt | .Le | .Gt | .Ge => {
+            let .Some(x) = number(l) else { return .Bool(false) }
+            let .Some(y) = number(r) else { return .Bool(false) }
+            .Bool(match op { .Lt => x < y, .Le => x <= y, .Gt => x > y, _ => x >= y })
+        }
+        .Contains => .Bool(match (l, r) {
+            (.List(items), _) => items.any({ i => same(i, r) })
+            (.Text(x), .Text(y)) => std.text.lower(x).contains(std.text.lower(y))
+            _ => false
+        })
+        .StartsWith => .Bool(match (l, r) {
+            (.List(items), _) => items.len() > 0 && same(items[0], r)
+            (.Text(x), .Text(y)) => std.text.lower(x).starts_with(std.text.lower(y))
+            _ => false
+        })
+        .EndsWith => .Bool(match (l, r) {
+            (.List(items), _) => items.len() > 0 && same(items[items.len() - 1], r)
+            (.Text(x), .Text(y)) => std.text.lower(x).ends_with(std.text.lower(y))
+            _ => false
+        })
+        .Match => .Bool(match (l, r) {
+            (.Text(x), .Regex(i)) => regex.is_match(f.matchers[i], x)
+            _ => false
+        })
+        .Add => match (l, r) {
+            (.Num(x), .Num(y)) => .Num(x + y)
+            (.List(xs), .List(ys)) => {
+                let all = xs.clone()
+                for y in ys { all.push(y.clone()) }
+                .List(all)
+            }
+            _ => .Text(std.text.concat(value_text(l), value_text(r)))
+        }
+        .Sub | .Mul | .Div | .Rem => {
+            let .Some(x) = number(l) else { return .Num(0.0) }
+            let .Some(y) = number(r) else { return .Num(0.0) }
+            .Num(match op {
+                .Sub => x - y
+                .Mul => x * y
+                .Div => if y == 0.0 { 0.0 } else { x / y }
+                _ => if y == 0.0 { 0.0 } else { x % y }
+            })
+        }
+    }
+}
+
+priv fn value_text(v: FilterValue) -> str {
+    match v {
+        .Bool(b) => "$b"
+        .Num(n) => "$n"
+        .Text(s) => s.clone()
+        .Regex(_) => ""
+        .List(items) => std.text.join([value_text(i) for i in items], ",")
+    }
+}
+
+priv fn read_var(v: FilterVar, m: ChatMessage, ctx: FilterContext) -> FilterValue {
+    match v {
+        .AuthorBadges => .List([FilterValue.Text(b.set_id.clone()) for b in m.author.badges])
+        .AuthorColor => .Text(if m.author.color is .Some(c) { c.to_css() } else { "" })
+        .AuthorName => .Text(m.author.display_name.clone())
+        .AuthorLogin => .Text(m.author.login.as_str().to_owned())
+        .AuthorNoColor => .Bool(m.author.color is .None)
+        .AuthorSubbed => .Bool(sub_info(m) is .Some(_))
+        .AuthorSubLength => .Num((std.num.parse_u64(sub_info(m) ?? "0") ?? 0).to_f64())
+        .ChannelName => .Text(ctx.channel_login.clone())
+        .ChannelLive => .Bool(ctx.channel_live)
+        .FlagsAction => .Bool(m.kind == .Action)
+        .FlagsHighlighted => .Bool(m.highlighted)
+        .FlagsPoints => .Bool(m.kind == .Highlight)
+        .FlagsSub => .Bool(m.event is .Some(e) && (e.kind is .Sub | .Resub | .SubGift | .CommunityGift | .Upgrade))
+        .FlagsSystem => .Bool(m.kind == .System || (m.event is .Some(e) && e.kind != .Cheer))
+        .FlagsCheer => .Bool(m.event is .Some(e) && e.kind == .Cheer)
+        .FlagsReply => .Bool(m.reply_to is .Some(_))
+        .FlagsDeleted => .Bool(m.state is .Deleted)
+        .FlagsWhisper => .Bool(false)
+        .MessageContent => .Text(m.raw_text.clone())
+        .MessageLength => {
+            let n: u64 = 0
+            for _ in m.raw_text.chars() { n += 1 }
+            .Num(n.to_f64())
+        }
+    }
+}
+
+/// The subscriber badge's `info` is the month count.
+priv fn sub_info(m: ChatMessage) -> Option<str> {
+    for b in m.author.badges {
+        if b.set_id == "subscriber" || b.set_id == "founder" { return .Some(b.info.clone()) }
+    }
+    .None
+}

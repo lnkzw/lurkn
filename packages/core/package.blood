@@ -1,0 +1,7 @@
+/// Pure domain: types, rules, settings, chat filters. No host access at all.
+Package {
+    name: "lurkn.core"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "regex", source: .Blood }]
+}

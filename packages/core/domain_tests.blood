@@ -1,0 +1,77 @@
+namespace lurkn.core
+
+test "colours read and write as #rrggbb" {
+    assert Rgb.parse("#1E90ff") == .Some(Rgb { r: 30, g: 144, b: 255 })
+    assert Rgb { r: 30, g: 144, b: 255 }.to_css() == "#1e90ff"
+    for bad in ["1e90ff", "#1e90f", "#1e90fg", "", "#ééé"] { assert Rgb.parse(bad) is .None }
+}
+
+test "a mention is a whole word in any case" {
+    assert mentions("hey @SomeUser!", "someuser", "SomeUser")
+    assert mentions("someuser", "someuser", "")
+    assert !mentions("someusers", "someuser", "")
+    assert !mentions("anything", "", "")
+    assert mentions("xsomeuser someuser", "someuser", "")
+}
+
+test "pictures come from the known hosts over https or not at all" {
+    assert image_url("https://cdn.7tv.app/emote/1/1x.webp") is .Some(_)
+    for bad in [
+        "http://cdn.7tv.app/a", "https://evil.example/a", "https://cdn.7tv.app.evil.example/a"
+        "https://cdn.7tv.app@evil.example/a", "https://cdn.7tv.app:8443/a", "javascript:alert(1)", "data:image/png,x"
+    ] {
+        if image_url(bad) is .Some(_) { std.test.fail_msg(bad) }
+    }
+}
+
+test "an emote id that is not an identifier builds no URL" {
+    assert twitch_emote("emotesv2_abc", "Pog", true) is .Some(e) && e.url_1x.contains("/animated/")
+    assert twitch_emote("../../x", "Pog", false) is .None
+    assert twitch_emote("", "Pog", false) is .None
+}
+
+test "only plain web links become links" {
+    assert web_link("https://example.com/a?b=1") is .Some(_)
+    for bad in ["javascript:alert(1)", "file:///etc/passwd", "example.com", "https://twitch.tv@evil.example", "https://"] {
+        if web_link(bad) is .Some(_) { std.test.fail_msg(bad) }
+    }
+}
+
+test "live channels sort first by viewers, the rest by name" {
+    let list: Vec<FollowedChannel> = []
+    for (login, viewers) in [("zed", 0u32), ("bob", 5), ("amy", 0), ("kim", 90)] {
+        let id = UserId { text: login.clone() }
+        let user = User { id: id.clone(), login: Login.parse(login)?, display_name: login.clone() }
+        let stream: Option<Stream> = if viewers > 0 {
+            .Some(Stream { channel_id: id, title: "", viewer_count: viewers, started_at_ms: 0 })
+        } else { .None }
+        list.push(FollowedChannel { channel: TwitchChannel { user }, stream })
+    }
+    sort_follows(mut list)
+    assert [f.channel.user.login.as_str().to_owned() for f in list] == ["kim", "bob", "amy", "zed"]
+}
+
+test "a message survives JSON, tokens included" {
+    let m = test_message("abc", "hi")?
+    m.tokens.push(.Emote(twitch_emote("25", "Kappa", false) ?? fail std.NotFound {}))
+    m.state = .Failed("no")
+    assert std.json.decode<ChatMessage>(std.json.encode(m))? == m
+}
+
+test "settings from an older or newer file still load" {
+    let s = std.json.decode<Settings>(r#"{"chat":{"fontSize":99,"fromTheFuture":true},"unknown":[1]}"#)?.sanitized()
+    assert s.chat.font_size == MAX_FONT_SIZE && s.chat.show_badges
+    assert std.json.decode<Settings>("{}")? == Settings {}
+}
+
+test "settings are cut to their limits" {
+    let s = Settings {}
+    s.browser.choice = .Command("   ")
+    s.overlay.port = 80
+    s.overlay.hidden_users = ["@Bot", "bot", ""]
+    s.commands = [CustomCommand { trigger: "!so now", template: "x" }]
+    let clean = s.sanitized()
+    assert clean.browser.choice == .System && clean.overlay.port == 1024
+    assert clean.overlay.hidden_users == ["bot"] && clean.commands[0].trigger == "!so"
+    assert bounded("aé", 2) == "a"
+}

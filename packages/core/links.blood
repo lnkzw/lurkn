@@ -1,0 +1,19 @@
+/// The URLs Lurkn opens, and the ones it lets a chat message contain.
+namespace lurkn.core
+
+pub fn twitch_channel_url(login: Login) -> str { "https://www.twitch.tv/${login.as_str()}" }
+
+/// The bare player: video alone, no Twitch chat, no panels.
+pub fn twitch_player_url(login: Login) -> str {
+    "https://player.twitch.tv/?channel=${login.as_str()}&parent=twitch.tv"
+}
+
+/// A word of chat as a link: only `http` and `https`, only with a host, and never with a
+/// user name in it (`https://twitch.tv@evil.example`). Returns the canonical URL.
+pub fn web_link(word: str) -> Option<str> {
+    let lowered = std.text.ascii_lower_str(word)
+    if !lowered.starts_with("http://") && !lowered.starts_with("https://") { return .None }
+    let u = std.url.parse(word) ?? return .None
+    if u.host.is_empty() || !u.userinfo.is_empty() { return .None }
+    .Some(u.text.clone())
+}

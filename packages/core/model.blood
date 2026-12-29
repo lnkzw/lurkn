@@ -1,0 +1,102 @@
+/// Channels, streams and whispers.
+namespace lurkn.core
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct User {
+    pub id: UserId
+    pub login: Login
+    pub display_name: str
+    pub avatar_url: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Category { pub id: str, pub name: str }
+
+/// A broadcaster, whether or not they are live.
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TwitchChannel {
+    pub user: User
+    pub title: Option<str> = .None
+    pub category: Option<Category> = .None
+    pub language: Option<str> = .None
+    pub followed_at_ms: Option<i64> = .None
+}
+
+/// Exists only while a channel is live.
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Stream {
+    pub channel_id: UserId
+    pub title: str
+    pub category: Option<Category> = .None
+    pub viewer_count: u32
+    pub started_at_ms: i64
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct FollowedChannel { pub channel: TwitchChannel, pub stream: Option<Stream> = .None }
+
+pub fn FollowedChannel.is_live(f: FollowedChannel) -> bool { f.stream is .Some(_) }
+
+/// A search result or suggestion.
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ChannelHit {
+    pub id: UserId
+    pub login: Login
+    pub display_name: str
+    pub live: bool
+    pub category: Option<str> = .None
+    pub title: Option<str> = .None
+    pub viewers: Option<u32> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Whisper {
+    pub id: str
+    pub peer_id: UserId
+    pub peer_login: Login
+    pub peer_name: str
+    pub outgoing: bool
+    pub body: str
+    pub sent_at_ms: i64
+    pub read: bool
+}
+
+/// The room's modes, as the status bar and composer show them.
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RoomState {
+    pub emote_only: bool = false
+    pub subscriber_only: bool = false
+    pub unique_only: bool = false
+    pub slow_seconds: Option<u32> = .None
+    pub follower_minutes: Option<u32> = .None
+}
+
+/// Live channels first, most watched at the top; then the rest by name.
+pub fn sort_follows(mut list: Vec<FollowedChannel>) {
+    list.sort_by { (a: FollowedChannel, b: FollowedChannel) -> Ordering => follow_order(a, b) }
+}
+
+priv fn follow_order(a: FollowedChannel, b: FollowedChannel) -> Ordering {
+    match (viewers(a), viewers(b)) {
+        (.Some(x), .Some(y)) => if x == y { name_order(a, b) } else { y.cmp(x) }
+        (.Some(_), .None) => .Less
+        (.None, .Some(_)) => .Greater
+        (.None, .None) => name_order(a, b)
+    }
+}
+
+priv fn viewers(f: FollowedChannel) -> Option<u32> {
+    if f.stream is .Some(s) { .Some(s.viewer_count) } else { .None }
+}
+
+priv fn name_order(a: FollowedChannel, b: FollowedChannel) -> Ordering {
+    a.channel.user.login.as_str().cmp(b.channel.user.login.as_str())
+}

@@ -1,0 +1,10 @@
+/// Shared builders for this package's tests.
+namespace lurkn.core
+
+fn test_message(login: str, text: str) -> ChatMessage fails { LoginError } {
+    ChatMessage {
+        id: MessageId { text: "m1" }, channel_id: UserId { text: "1" }
+        author: ChatAuthor { id: UserId { text: "2" }, login: Login.parse(login)?, display_name: login.clone() }
+        tokens: [ChatToken.Text(text.clone())], raw_text: text.clone(), sent_at_ms: 0
+    }
+}
