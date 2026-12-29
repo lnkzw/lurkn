@@ -55,7 +55,7 @@ priv fn with_gaps_filled(german: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 258] = [
+const GERMAN: [(str, str); 262] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn läuft nicht mehr, dieses Fenster folgt ihm deshalb nicht länger. Der Stream läuft weiter.")
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
@@ -125,6 +125,10 @@ const GERMAN: [(str, str); 258] = [
     ("Pin message", "Nachricht anpinnen")
     ("Delete message", "Nachricht löschen")
     ("Timeout 10 min", "Timeout 10 Min.")
+    ("Timeout 10 seconds", "Timeout 10 Sekunden")
+    ("Timeout 10 minutes", "Timeout 10 Minuten")
+    ("Timeout 1 hour", "Timeout 1 Stunde")
+    ("Timeout 24 hours", "Timeout 24 Stunden")
     ("Ban", "Bannen")
     ("Unban", "Entbannen")
     ("Send a message", "Nachricht senden")

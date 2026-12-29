@@ -35,7 +35,7 @@ the pointer and copying it. Beyond the original: a browser profile of Lurkn's ow
 - Update check and packages for distributions
 - Following the system theme (`system` shows dark), theme files, header font
 - Hiding the title bar or scrollbars, keyboard settings
-- In a message's menu: own commands, unban, timeouts other than 10 minutes
+- In a message's menu: own commands
 - A log file and its view
 - Following and announcing your own stream
 - Overlay: test messages and preview

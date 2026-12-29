@@ -334,6 +334,11 @@ test "a right click on a message opens its menu" {
         let labels = [e.label.clone() for e in message_entries(app.m, "m1", "")]
         assert labels.contains("Reply to Carol") && labels.contains("Copy message") && !labels.contains("Copy selection")
         assert message_entries(app.m, "m1", "words")[0].label == "Copy selection"
+        // The question's "Cancel" takes the place of the last entry, so that has to be "Ban".
+        assert labels.contains("Timeout 24 hours") && labels.contains("Unban") && labels[labels.len() - 1] == "Ban"
+        app.m.act(.AskBan { login: "carol" })
+        let answers = message_entries(app.m, "m1", "")
+        assert answers[answers.len() - 1].label == "Cancel"
     }
 }
 
