@@ -230,14 +230,20 @@ priv enum Reading { Heard, Quiet, Lost, Revoked { why: str }, Move { url: str } 
 
 priv fn read_one(mut conn: http.WsConn, mut talk: Talk, say: std.sync.Sink<ChatNews>, wait_ns: u64) -> Reading
 needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
-    let event = http.WsConn.next_event(mut conn, std.sys.Clock.now() + wait_ns) ?? return .Lost
-    let .Some(got) = event else { return .Quiet }
+    let event = http.WsConn.next_event(mut conn, std.sys.Clock.now() + wait_ns) catch { e => return after_failure(e) }
+    // `None` means closed; a wait that ran out arrives as a failure.
+    let .Some(got) = event else { return .Lost }
     talk.heard_ns = std.sys.Clock.now()
     match got {
         .Message(.Text(frame)) => hear(mut talk, frame, say)
         .Closed(_) => .Lost
         _ => .Heard
     }
+}
+
+/// Nothing to read within the wait is the normal state of a quiet chat; the socket stays usable.
+priv fn after_failure(e: http.WsConnError) -> Reading {
+    if e is .Transport(.Timeout) { .Quiet } else { .Lost }
 }
 
 /// One frame. What cannot be read is skipped: it is no reason to drop the socket.

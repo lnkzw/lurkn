@@ -29,3 +29,9 @@ test "a message counts once, and the memory is bounded" {
 test "waits grow to thirty seconds and stay there" {
     assert [backoff_ceiling_ms(n) for n in [0u32, 1, 4, 5, 6, 4_000_000_000]] == [1000u64, 2000, 16_000, 30_000, 30_000, 30_000]
 }
+
+test "a quiet chat is not a lost one" {
+    assert after_failure(.Transport(.Timeout)) is .Quiet
+    assert after_failure(.Transport(.Cancelled)) is .Lost
+    assert after_failure(.Protocol(.InvalidState)) is .Lost
+}
