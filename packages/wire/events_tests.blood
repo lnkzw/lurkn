@@ -1,0 +1,90 @@
+namespace lurkn.wire
+
+const NOW: i64 = 1758456000000
+
+priv fn message(json: str) -> lurkn.core.ChatMessage fails { std.NotFound } {
+    match parse_event(CHAT_MESSAGE, json, NOW) { .Some(.Message(m)) => m.clone(), _ => fail std.NotFound {} }
+}
+
+priv const LIVE: str = r#"{"broadcaster_user_id":"1971641","broadcaster_user_login":"streamer","broadcaster_user_name":"streamer",
+ "chatter_user_id":"4145994","chatter_user_login":"viewer32","chatter_user_name":"viewer32","message_id":"cc106a89",
+ "message":{"text":"Hi @Amy Kappa see https://example.com/x now","fragments":[
+  {"type":"text","text":"Hi ","cheermote":null,"emote":null,"mention":null},
+  {"type":"mention","text":"@Amy","emote":null,"mention":{"user_id":"7","user_login":"amy","user_name":"Amy"}},
+  {"type":"text","text":" "},
+  {"type":"emote","text":"Kappa","emote":{"id":"25","emote_set_id":"0","owner_id":"0","format":["static","animated"]},"mention":null},
+  {"type":"text","text":" see https://example.com/x now"}]},
+ "color":"\u002300FF7F","badges":[{"set_id":"subscriber","id":"12","info":"16"}],"message_type":"text","cheer":null,"reply":null,
+ "channel_points_custom_reward_id":null}"#
+
+test "a chat message keeps Twitch's own fragments" {
+    let m = message(LIVE)?
+    assert m.author.login.as_str() == "viewer32" && m.sent_at_ms == NOW && m.kind == .Chat
+    assert m.author.badges == [lurkn.core.Badge { set_id: "subscriber", version: "12", info: "16" }]
+    assert m.tokens.len() == 7
+    assert m.tokens[1] is .Mention { display, .. } && display == "Amy"
+    assert m.tokens[3] is .Emote(e) && e.animated && e.name == "Kappa"
+    assert m.tokens[5] is .Link { url, .. } && url == "https://example.com/x"
+    assert m.tokens[6] == .Text(" now")
+}
+
+test "cheers, replies, highlights and actions" {
+    let base = r#""broadcaster_user_id":"1","chatter_user_id":"2","chatter_user_login":"abc","chatter_user_name":"abc","message_id":"m""#
+    let cheer = message("{$base,\"message\":{\"text\":\"hi\"},\"cheer\":{\"bits\":100},\"reply\":{\"parent_message_id\":\"p\"}}")?
+    assert cheer.event is .Some(e) && e.kind == .Cheer && e.count == .Some(100u32)
+    assert cheer.reply_to is .Some(p) && p.text == "p"
+    assert message("{$base,\"message\":{\"text\":\"hi\"},\"message_type\":\"channel_points_highlighted\"}")?.kind == .Highlight
+    let me = message("{$base,\"message\":{\"text\":\"\\u0001ACTION waves\\u0001\"}}")?
+    assert me.kind == .Action && me.raw_text == "waves" && me.tokens == [lurkn.core.ChatToken.Text("waves")]
+}
+
+test "a resub carries its sentence and its months; an anonymous gift has no login" {
+    let r = parse_event(CHAT_NOTIFICATION, r#"{"broadcaster_user_id":"1","chatter_user_id":"2","chatter_user_login":"abc","chatter_user_name":"Abc","message_id":"n1","system_message":"Abc subscribed for 14 months!","notice_type":"resub","message":{"text":"love it","fragments":[]},"resub":{"cumulative_months":14}}"#, NOW)
+    assert r is .Some(.Message(m)) && m.raw_text == "love it" && m.event is .Some(e) && e.kind == .Resub && e.count == .Some(14u32)
+    let g = parse_event(CHAT_NOTIFICATION, r#"{"broadcaster_user_id":"1","chatter_user_id":null,"chatter_user_login":null,"chatter_user_name":null,"chatter_is_anonymous":true,"message_id":"n2","system_message":"An anonymous user gifted 5 subs!","notice_type":"community_sub_gift","community_sub_gift":{"total":5}}"#, NOW)
+    assert g is .Some(.Message(m)) && m.author.display_name == "Anonymous" && m.event is .Some(e) && e.count == .Some(5u32)
+}
+
+test "moderation, room state, raids and whispers" {
+    assert parse_event(CHAT_CLEAR, r#"{"broadcaster_user_id":"1"}"#, NOW) == .Some(.Cleared(user_id("1")))
+    assert parse_event(CHAT_CLEAR_USER, r#"{"broadcaster_user_id":"1","target_user_id":"2"}"#, NOW)
+        == .Some(.UserCleared { channel: user_id("1"), user: user_id("2") })
+    assert parse_event(CHAT_DELETE, r#"{"broadcaster_user_id":"1","message_id":"m"}"#, NOW)
+        == .Some(.Deleted { channel: user_id("1"), message: lurkn.core.MessageId { text: "m" } })
+    let room = parse_event(CHAT_SETTINGS, r#"{"broadcaster_user_id":"1","slow_mode":true,"slow_mode_wait_time_seconds":10,"follower_mode":true,"follower_mode_duration_minutes":null,"emote_mode":true}"#, NOW)
+    assert room is .Some(.Room { state, .. }) && state.slow_seconds == .Some(10u32) && state.follower_minutes == .Some(0u32) && state.emote_only
+    let raid = parse_event(CHANNEL_RAID, r#"{"from_broadcaster_user_id":"1","from_broadcaster_user_login":"a_b","from_broadcaster_user_name":"A","to_broadcaster_user_id":"2","to_broadcaster_user_login":"c_d","to_broadcaster_user_name":"C","viewers":9}"#, NOW)
+    assert raid is .Some(.Raided(r)) && r.viewers == 9 && r.to.login.as_str() == "c_d"
+    let w = parse_event(WHISPER, r#"{"from_user_id":"1","from_user_login":"abc","from_user_name":"Abc","to_user_id":"2","whisper_id":"w","whisper":{"text":"psst"}}"#, NOW)
+    assert w is .Some(.Whispered(x)) && x.body == "psst" && !x.outgoing
+}
+
+test "what cannot be read is skipped, never fatal" {
+    for kind in [CHAT_MESSAGE, CHAT_NOTIFICATION, CHAT_CLEAR, CHAT_SETTINGS, CHANNEL_RAID, WHISPER, "channel.new.thing"] {
+        for body in ["", "{}", "[]", "null", "{\"broadcaster_user_id\":5}"] {
+            if parse_event(kind, body, NOW) is .Some(_) { std.test.fail_msg("$kind $body") }
+        }
+    }
+}
+
+test "envelopes" {
+    let hello = parse_envelope(r#"{"metadata":{"message_id":"1","message_type":"session_welcome","message_timestamp":"x"},"payload":{"session":{"id":"S","status":"connected","keepalive_timeout_seconds":30,"reconnect_url":null}}}"#)?
+    assert hello == .Welcome { session_id: "S", keepalive_secs: 30 }
+    let n = parse_envelope(r#"{"metadata":{"message_id":"2","message_type":"notification"},"payload":{"subscription":{"type":"channel.chat.clear"},"event":{"broadcaster_user_id":"1"}}}"#)?
+    assert n is .Notification { kind, event, .. } && parse_event(kind, event, NOW) is .Some(.Cleared(_))
+    let r = parse_envelope(r#"{"metadata":{"message_id":"3","message_type":"revocation"},"payload":{"subscription":{"type":"channel.chat.message","status":"authorization_revoked"}}}"#)?
+    assert r is .Revocation { status, .. } && status == "authorization_revoked"
+    assert parse_envelope(r#"{"metadata":{"message_id":"4","message_type":"session_keepalive"},"payload":{}}"#)? == .Keepalive
+    assert parse_envelope(r#"{"metadata":{"message_id":"5","message_type":"brand_new"}}"#)? is .Unknown(_)
+    for bad in ["", "{}", r#"{"metadata":{"message_id":"1","message_type":"session_welcome"},"payload":{}}"#] {
+        let r = try parse_envelope(bad)
+        assert r is .Err(_)
+    }
+}
+
+test "a reconnect is followed only to Twitch, only over TLS" {
+    assert is_twitch_socket("wss://eventsub.wss.twitch.tv/ws?id=1") && is_twitch_socket("wss://cell-a.eventsub.wss.twitch.tv")
+    for bad in ["ws://eventsub.wss.twitch.tv", "wss://evil.example", "wss://eviltwitch.tv", "wss://twitch.tv@evil.example", ""] {
+        if is_twitch_socket(bad) { std.test.fail_msg(bad) }
+    }
+}

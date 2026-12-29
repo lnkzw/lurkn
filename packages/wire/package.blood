@@ -1,0 +1,8 @@
+/// Everything Lurkn reads off a socket, turned into domain types. `caps: []` is the point:
+/// the code that touches hostile bytes cannot reach a file, a socket or a process.
+Package {
+    name: "lurkn.wire"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "lurkn.core", caps: [] }]
+}

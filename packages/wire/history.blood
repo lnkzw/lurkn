@@ -1,0 +1,146 @@
+/// Messages sent before Lurkn joined, from recent-messages.robotty.de: raw IRCv3 lines.
+/// Third-party and opt-in. Live chat never comes through here.
+namespace lurkn.wire
+
+@derive(std.Json)
+priv struct RecentMessages { messages: Vec<str> = [] }
+
+/// Oldest first. Only PRIVMSG survives: an hour-old timeout is nothing to act on.
+pub fn parse_history(body: str, channel: lurkn.core.UserId) -> Vec<lurkn.core.ChatMessage> fails { Unreadable } {
+    let r = std.json.decode<RecentMessages>(body) ?? fail Unreadable {}
+    let out: Vec<lurkn.core.ChatMessage> = []
+    for line in r.messages {
+        if parse_irc_line(line, channel) is .Some(m) { out.push(m) }
+    }
+    out
+}
+
+priv struct Tag { key: str, value: str }
+
+priv fn tag(tags: Vec<Tag>, key: str) -> Option<str> {
+    for t in tags { if t.key == key && !t.value.is_empty() { return .Some(t.value.clone()) } }
+    .None
+}
+
+/// `text` split at the first `sep`, both halves owned.
+priv fn cut(text: str, sep: str) -> Option<(str, str)> {
+    let i = text.find(sep) ?? return .None
+    .Some((text[0..i].clone(), text[i + sep.len()..text.len()].clone()))
+}
+
+pub fn parse_irc_line(line: str, channel: lurkn.core.UserId) -> Option<lurkn.core.ChatMessage> {
+    let tags: Vec<Tag> = []
+    let rest = line.clone()
+    if line.starts_with("@") {
+        let (raw, after) = cut(line, " ") ?? return .None
+        for pair in raw[1..raw.len()].clone().split(";") {
+            if cut(pair, "=") is .Some((key, value)) { tags.push(Tag { key, value: unescape(value) }) }
+        }
+        rest = after
+    }
+    // `:nick!user@host PRIVMSG #channel :text`
+    if !rest.starts_with(":") { return .None }
+    let (prefix, command) = cut(rest, " ") ?? return .None
+    if !command.starts_with("PRIVMSG ") { return .None }
+    let (_, raw_text) = cut(command, " :") ?? return .None
+    let (nick, _) = cut(prefix, "!") ?? return .None
+    let login = lurkn.core.Login.parse(nick[1..nick.len()].clone()) ?? return .None
+
+    let action = action_text(raw_text)
+    let kind: lurkn.core.MessageKind = if action is .Some(_) { .Action } else { .Chat }
+    let text = action ?? raw_text
+    let sent_at_ms = std.num.parse_i64(tag(tags, "tmi-sent-ts") ?? "0") ?? 0
+    .Some(lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: tag(tags, "id") ?? "history:${login.as_str()}:$sent_at_ms" }
+        channel_id: channel.clone()
+        author: lurkn.core.ChatAuthor {
+            id: user_id(tag(tags, "user-id") ?? ""), color: color_of(tag(tags, "color") ?? "", login)
+            display_name: tag(tags, "display-name") ?? login.as_str().clone()
+            badges: irc_badges(tags), login: login.clone()
+        }
+        tokens: irc_tokens(text, tag(tags, "emotes") ?? "")
+        raw_text: text, sent_at_ms, kind
+        reply_to: if tag(tags, "reply-parent-msg-id") is .Some(id) { .Some(lurkn.core.MessageId { text: id }) } else { .None }
+    })
+}
+
+/// IRCv3 escapes the characters that would otherwise end the tag.
+priv fn unescape(value: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < value.len() {
+        if value.byte(i) != '\\' { i += 1; continue }
+        out.push(value[from..i])
+        i += 1
+        if i == value.len() { return out }
+        from = i + 1
+        match value.byte(i) {
+            's' => out.push(" ")
+            ':' => out.push(";")
+            'r' => out.push("\r")
+            'n' => out.push("\n")
+            // Any other character stands for itself, and may be longer than a byte.
+            _ => { from = i }
+        }
+        i += 1
+    }
+    out.push(value[from..value.len()])
+    out
+}
+
+priv fn irc_badges(tags: Vec<Tag>) -> Vec<lurkn.core.Badge> {
+    let info = tag(tags, "badge-info") ?? ""
+    let out: Vec<lurkn.core.Badge> = []
+    for entry in (tag(tags, "badges") ?? "").split(",") {
+        let .Some((set_id, version)) = cut(entry, "/") else { continue }
+        // badge-info holds the real month count; the version rounds it down to a tier.
+        let months = ""
+        for pair in info.split(",") {
+            if cut(pair, "/") is .Some((name, n)) && name == set_id { months = n }
+        }
+        out.push(lurkn.core.Badge { set_id, version, info: months })
+    }
+    out
+}
+
+priv struct EmoteSpan { from: u64, to: u64, id: str }
+
+/// `25:0-4,12-16/1902:6-10`, in order of position. Offsets count characters, not bytes.
+priv fn emote_spans(raw: str) -> Vec<EmoteSpan> {
+    let out: Vec<EmoteSpan> = []
+    for group in raw.split("/") {
+        let .Some((id, ranges)) = cut(group, ":") else { continue }
+        for range in ranges.split(",") {
+            let .Some((a, b)) = cut(range, "-") else { continue }
+            let from = std.num.parse_u64(a) ?? continue
+            let to = std.num.parse_u64(b) ?? continue
+            if from <= to { out.push(EmoteSpan { from, to, id: id.clone() }) }
+        }
+    }
+    out.sort_by { (a: EmoteSpan, b: EmoteSpan) -> Ordering => a.from.cmp(b.from) }
+    out
+}
+
+/// Where each character of `text` begins, with the length as the last entry.
+priv fn char_starts(text: str) -> Vec<u64> {
+    let out = [i for i in 0..text.len() if text.byte(i) & 0xc0 != 0x80]
+    out.push(text.len())
+    out
+}
+
+priv fn irc_tokens(text: str, emotes: str) -> Vec<lurkn.core.ChatToken> {
+    let at = char_starts(text)
+    let count = at.len() - 1
+    let out: Vec<lurkn.core.ChatToken> = []
+    let cursor: u64 = 0
+    for s in emote_spans(emotes) {
+        if s.to >= count || s.from < cursor { continue }
+        if s.from > cursor { for t in move split_links(text[at[cursor]..at[s.from]]) { out.push(t) } }
+        let name = text[at[s.from]..at[s.to + 1]].clone()
+        out.push(if lurkn.core.twitch_emote(s.id, name, false) is .Some(e) { .Emote(e) } else { .Text(name) })
+        cursor = s.to + 1
+    }
+    if cursor < count { for t in move split_links(text[at[cursor]..text.len()]) { out.push(t) } }
+    out
+}

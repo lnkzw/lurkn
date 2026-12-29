@@ -1,0 +1,44 @@
+namespace lurkn.wire
+
+priv fn privmsg(tags: str, text: str) -> Option<lurkn.core.ChatMessage> {
+    parse_irc_line("@$tags :forsen!forsen@forsen.tmi.twitch.tv PRIVMSG #sieglinde :$text", user_id("171103531"))
+}
+
+test "a plain line becomes a message" {
+    let m = privmsg(r"id=M1;display-name=A\sB\:C;user-id=22484632;color=#FF0000;tmi-sent-ts=1758456000000", "hello chat")
+        ?? fail std.NotFound {}
+    assert m.raw_text == "hello chat" && m.author.display_name == "A B;C" && m.author.id.text == "22484632"
+    assert m.id.text == "M1" && m.channel_id.text == "171103531" && m.sent_at_ms == 1758456000000
+    assert m.author.color == .Some(lurkn.core.Rgb { r: 255, g: 0, b: 0 })
+}
+
+test "only chat messages survive" {
+    for line in ["@msg-id=sub :tmi.twitch.tv USERNOTICE #a :subbed", ":tmi.twitch.tv CLEARCHAT #a", "nonsense", "", "@", ":"] {
+        if parse_irc_line(line, user_id("1")) is .Some(_) { std.test.fail_msg(line) }
+    }
+}
+
+test "badges carry their month count" {
+    let m = privmsg("id=M3;badges=subscriber/12,moderator/1;badge-info=subscriber/26", "hi") ?? fail std.NotFound {}
+    assert m.author.badges == [
+        lurkn.core.Badge { set_id: "subscriber", version: "12", info: "26" }
+        lurkn.core.Badge { set_id: "moderator", version: "1", info: "" }
+    ]
+}
+
+test "emote offsets count characters, not bytes" {
+    let m = privmsg("id=M5;emotes=25:2-6,8-12", "🎉 Kappa Kappa now") ?? fail std.NotFound {}
+    assert m.tokens.len() == 5
+    assert m.tokens[0] == .Text("🎉 ") && m.tokens[2] == .Text(" ") && m.tokens[4] == .Text(" now")
+    assert m.tokens[1] is .Emote(e) && e.name == "Kappa"
+}
+
+test "offsets that lie outside the text are ignored" {
+    let m = privmsg("id=M5;emotes=25:2-99/26:5-1/27:x-y", "short") ?? fail std.NotFound {}
+    assert m.tokens == [lurkn.core.ChatToken.Text("short")]
+}
+
+test "an action loses its wrapper and a reply keeps its parent" {
+    let m = privmsg("id=M7;reply-parent-msg-id=M1", "\u{1}ACTION waves\u{1}") ?? fail std.NotFound {}
+    assert m.kind == .Action && m.raw_text == "waves" && m.reply_to is .Some(p) && p.text == "M1"
+}

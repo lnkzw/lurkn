@@ -1,0 +1,236 @@
+/// 7TV, BetterTTV and FrankerFaceZ payloads, and the resolver that puts their emotes into chat.
+namespace lurkn.wire
+
+@derive(std.Json)
+priv struct SevenFile { name: str, width: u32 = 0, height: u32 = 0 }
+@derive(std.Json)
+priv struct SevenHost { url: str, files: Vec<SevenFile> = [] }
+@derive(std.Json)
+priv struct SevenData { animated: bool = false, host: Option<SevenHost> = .None }
+@derive(std.Json)
+priv struct SevenEmote { id: str, name: str, flags: u32 = 0, data: Option<SevenData> = .None }
+@derive(std.Json)
+priv struct SevenSet { emotes: Vec<SevenEmote> = [] }
+@derive(std.Json)
+priv struct SevenUser { emote_set: Option<SevenSet> = .None }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct BttvEmote { id: str, code: str, animated: bool = false, width: u32 = 28, height: u32 = 28 }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct BttvChannel { channel_emotes: Vec<BttvEmote> = [], shared_emotes: Vec<BttvEmote> = [] }
+
+@derive(std.Json)
+@std.Json(transparent)
+priv struct BttvGlobal { list: Vec<BttvEmote> }
+
+/// The body could not be read at all, as opposed to holding no emotes.
+@derive(Copy, std.Eq, std.Show)
+pub struct Unreadable {}
+
+pub fn seventv_channel(body: str) -> Vec<lurkn.core.Emote> fails { Unreadable } {
+    let user = std.json.decode<SevenUser>(body) ?? fail Unreadable {}
+    if user.emote_set is .Some(set) { seven_emotes(set, .Channel) } else { [] }
+}
+
+pub fn seventv_global(body: str) -> Vec<lurkn.core.Emote> fails { Unreadable } {
+    seven_emotes(std.json.decode<SevenSet>(body) ?? fail Unreadable {}, .Global)
+}
+
+priv fn seven_emotes(set: SevenSet, scope: lurkn.core.EmoteScope) -> Vec<lurkn.core.Emote> {
+    let out: Vec<lurkn.core.Emote> = []
+    for e in set.emotes {
+        if seven_emote(e, scope) is .Some(emote) { out.push(emote) }
+    }
+    out
+}
+
+priv fn seven_emote(e: SevenEmote, scope: lurkn.core.EmoteScope) -> Option<lurkn.core.Emote> {
+    let .Some(data) = e.data else { return .None }
+    let .Some(host) = data.host else { return .None }
+    // The WebP decoder reads only the first frame, so what moves is fetched as GIF.
+    let ext = if data.animated { "gif" } else { "webp" }
+    let url_1x = seven_file(host, "1x.$ext") ?? seven_file(host, "1x.webp") ?? return .None
+    let width: u32 = 28
+    let height: u32 = 28
+    for f in host.files {
+        if f.name == "1x.webp" && f.width > 0 && f.height > 0 { width = f.width; height = f.height }
+    }
+    .Some(lurkn.core.Emote {
+        id: e.id.clone(), name: e.name.clone(), provider: .SevenTv, scope
+        url_1x, url_2x: seven_file(host, "2x.$ext"), url_3x: seven_file(host, "3x.$ext")
+        animated: data.animated, width, height, zero_width: e.flags & 1 != 0
+    })
+}
+
+priv fn seven_file(host: SevenHost, name: str) -> Option<str> {
+    for f in host.files {
+        if f.name == name {
+            let url = lurkn.core.image_url(absolute("${host.url}/$name")) ?? return .None
+            return if url.starts_with("https://cdn.7tv.app/") { .Some(url) } else { .None }
+        }
+    }
+    .None
+}
+
+priv fn absolute(url: str) -> str { if url.starts_with("//") { "https:$url" } else { url.clone() } }
+
+pub fn bttv_channel(body: str) -> Vec<lurkn.core.Emote> fails { Unreadable } {
+    let c = std.json.decode<BttvChannel>(body) ?? fail Unreadable {}
+    let out = bttv_emotes(c.channel_emotes, .Channel)
+    out.append_move(move bttv_emotes(c.shared_emotes, .Channel))
+    out
+}
+
+pub fn bttv_global(body: str) -> Vec<lurkn.core.Emote> fails { Unreadable } {
+    let g = std.json.decode<BttvGlobal>(body) ?? fail Unreadable {}
+    bttv_emotes(g.list, .Global)
+}
+
+priv fn bttv_emotes(list: Vec<BttvEmote>, scope: lurkn.core.EmoteScope) -> Vec<lurkn.core.Emote> {
+    let out: Vec<lurkn.core.Emote> = []
+    for e in list {
+        if e.id.is_empty() || !lurkn.core.is_plain_id(e.id) { continue }
+        let base = "https://cdn.betterttv.net/emote/${e.id}"
+        // BTTV has no flag for overlays; these are the ones its own extension stacks.
+        let overlay = match e.code {
+            "SoSnowy" | "IceCold" | "SantaHat" | "TopHat" | "ReinDeer" | "CandyCane" | "cvMask" | "cvHazmat" => true
+            _ => false
+        }
+        out.push(lurkn.core.Emote {
+            id: e.id.clone(), name: e.code.clone(), provider: .Bttv, scope
+            url_1x: "$base/1x", url_2x: .Some("$base/2x"), url_3x: .Some("$base/3x")
+            animated: e.animated, width: std.num.max(e.width, 1), height: std.num.max(e.height, 1), zero_width: overlay
+        })
+    }
+    out
+}
+
+/// FFZ keys its sets and URLs by number, so its payload is walked rather than derived.
+pub fn ffz_channel(body: str) -> Vec<lurkn.core.Emote> fails { Unreadable } {
+    ffz_emotes(std.json.Value.parse(body) ?? fail Unreadable {}, .Channel)?
+}
+
+pub fn ffz_global(body: str) -> Vec<lurkn.core.Emote> fails { Unreadable } {
+    ffz_emotes(std.json.Value.parse(body) ?? fail Unreadable {}, .Global)?
+}
+
+priv fn ffz_emotes(root: std.json.Value, scope: lurkn.core.EmoteScope) -> Vec<lurkn.core.Emote> fails { Unreadable } {
+    let .Some(sets) = root.get_view("sets") else { fail Unreadable {} }
+    let out: Vec<lurkn.core.Emote> = []
+    let .Object { keys, values } = sets else { fail Unreadable {} }
+    for i in 0..keys.len() {
+        let id = keys[i]
+        let set = values[i]
+        // The global answer also carries sets only some users may use.
+        if scope == .Global && !is_default_set(root, id) { continue }
+        let .Some(list) = set.get_view("emoticons") else { continue }
+        for j in 0..list.len() {
+            if list.at_view(j) is .Some(e) && ffz_emote(e, scope) is .Some(emote) { out.push(emote) }
+        }
+    }
+    out
+}
+
+priv fn is_default_set(root: std.json.Value, id: str) -> bool {
+    let .Some(list) = root.get_view("default_sets") else { return false }
+    for i in 0..list.len() {
+        if list.at_view(i) is .Some(v) && v.as_u64() is .Some(n) && "$n" == id { return true }
+    }
+    false
+}
+
+priv fn number_at(v: std.json.Value, key: str) -> Option<u64> {
+    let .Some(n) = v.get_view(key) else { return .None }
+    n.as_u64()
+}
+
+priv fn ffz_url(e: std.json.Value, scale: str) -> Option<str> {
+    let raw = text_at(e, "urls", scale) ?? return .None
+    let url = lurkn.core.image_url(absolute(raw)) ?? return .None
+    if url.starts_with("https://cdn.frankerfacez.com/") { .Some(url) } else { .None }
+}
+
+priv fn ffz_emote(e: std.json.Value, scope: lurkn.core.EmoteScope) -> Option<lurkn.core.Emote> {
+    let id = number_at(e, "id") ?? return .None
+    let .Some(name) = e.get_view("name") else { return .None }
+    let modifier = e.get_view("modifier") is .Some(m) && (m.as_bool() ?? false)
+    .Some(lurkn.core.Emote {
+        id: "$id", name: name.as_str() ?? return .None, provider: .Ffz, scope
+        url_1x: ffz_url(e, "1") ?? return .None, url_2x: ffz_url(e, "2"), url_3x: ffz_url(e, "4")
+        width: std.num.clamp(number_at(e, "width") ?? 28, 1, 1024).to_u32()
+        height: std.num.clamp(number_at(e, "height") ?? 28, 1, 1024).to_u32()
+        zero_width: modifier
+    })
+}
+
+/// Lower wins. Channel sets beat global ones, and 7TV > BTTV > FFZ within each
+/// (docs/emote-precedence.md). Twitch's own emotes are never matched by name.
+pub fn emote_rank(provider: lurkn.core.ProviderId, scope: lurkn.core.EmoteScope) -> Option<u64> {
+    let base: u64 = match provider { .SevenTv => 0, .Bttv => 1, .Ffz => 2, .Twitch => return .None }
+    .Some(match scope { .Channel => base, .Global => base + 3 })
+}
+
+/// A channel's emotes by name. The keys come from strangers: `SecureMap` is seeded, `Map` is not.
+pub struct EmoteRegistry { priv by_name: std.SecureMap<str, lurkn.core.Emote> }
+
+/// `key` seeds the map; the caller draws it once per run, since this package has no randomness.
+pub fn EmoteRegistry.empty(key: std.crypto.SipKey) -> EmoteRegistry {
+    EmoteRegistry { by_name: std.SecureMap.with_key(key) }
+}
+
+pub fn EmoteRegistry.build(sets: Vec<Vec<lurkn.core.Emote>>, key: std.crypto.SipKey) -> EmoteRegistry {
+    let r = EmoteRegistry.empty(key)
+    for set in sets {
+        for e in set {
+            let .Some(rank) = emote_rank(e.provider, e.scope) else { continue }
+            if r.by_name.get_view_str(e.name) is .Some(have) {
+                if (emote_rank(have.provider, have.scope) ?? 99) <= rank { continue }
+            }
+            r.by_name.insert(e.name.clone(), e.clone())
+        }
+    }
+    r
+}
+
+pub fn EmoteRegistry.len(r: EmoteRegistry) -> u64 { r.by_name.len() }
+pub fn EmoteRegistry.get(r: EmoteRegistry, name: str) -> Option<lurkn.core.Emote> { r.by_name.get_cloned_str(name) }
+
+/// Names that start with `query`, in any case; the shortest first.
+pub fn EmoteRegistry.complete(r: EmoteRegistry, query: str, limit: u64) -> Vec<str> {
+    let q = std.text.lower(query)
+    let out = [n.clone() for n in r.by_name.keys_view() if std.text.lower(n).starts_with(q)]
+    out.sort_by { (a: str, b: str) -> Ordering => if a.len() == b.len() { a.cmp(b) } else { a.len().cmp(b.len()) } }
+    out.truncate(limit)
+    out
+}
+
+/// Replaces the words of text tokens that name an emote.
+pub fn EmoteRegistry.apply(r: EmoteRegistry, tokens: Vec<lurkn.core.ChatToken>) -> Vec<lurkn.core.ChatToken> {
+    let out: Vec<lurkn.core.ChatToken> = []
+    for t in tokens {
+        match t {
+            .Text(text) => r.split_text(text, mut out)
+            _ => out.push(t.clone())
+        }
+    }
+    out
+}
+
+priv fn EmoteRegistry.split_text(r: EmoteRegistry, text: str, mut out: Vec<lurkn.core.ChatToken>) {
+    let start: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        while at < text.len() && is_space(text.byte(at)) { at += 1 }
+        let from = at
+        while at < text.len() && !is_space(text.byte(at)) { at += 1 }
+        if from == at { break }
+        if r.by_name.get_cloned_str(text[from..at]) is .Some(e) {
+            if from > start { out.push(.Text(text[start..from].clone())) }
+            out.push(.Emote(e))
+            start = at
+        }
+    }
+    if start < text.len() { out.push(.Text(text[start..text.len()].clone())) }
+}

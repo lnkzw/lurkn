@@ -1,0 +1,315 @@
+/// EventSub events as `ChatEvent`. An event that does not parse is `None`: one odd message
+/// must never cost the reader the rest of the chat.
+namespace lurkn.wire
+
+pub const CHAT_MESSAGE: str = "channel.chat.message"
+pub const CHAT_NOTIFICATION: str = "channel.chat.notification"
+pub const CHAT_CLEAR: str = "channel.chat.clear"
+pub const CHAT_CLEAR_USER: str = "channel.chat.clear_user_messages"
+pub const CHAT_DELETE: str = "channel.chat.message_delete"
+/// With an underscore: Twitch's name, not the `channel.chat.*` pattern.
+pub const CHAT_SETTINGS: str = "channel.chat_settings.update"
+pub const CHANNEL_RAID: str = "channel.raid"
+pub const WHISPER: str = "user.whisper.message"
+
+@derive(std.Eq, std.Show)
+pub struct Raid {
+    pub from_id: lurkn.core.UserId
+    pub from_name: str
+    pub to: lurkn.core.User
+    pub viewers: u32
+}
+
+@derive(std.Eq, std.Show)
+pub enum ChatEvent {
+    Message { message: lurkn.core.ChatMessage }
+    Cleared { channel: lurkn.core.UserId }
+    UserCleared { channel: lurkn.core.UserId, user: lurkn.core.UserId }
+    Deleted { channel: lurkn.core.UserId, message: lurkn.core.MessageId }
+    Room { channel: lurkn.core.UserId, state: lurkn.core.RoomState }
+    Whispered { whisper: lurkn.core.Whisper }
+    Raided { raid: Raid }
+}
+
+@derive(std.Json)
+priv struct BadgeRef { set_id: str, id: str, info: str = "" }
+@derive(std.Json)
+priv struct FragmentEmote { id: str, format: Vec<str> = [] }
+@derive(std.Json)
+priv struct FragmentMention { user_id: str = "", user_login: str, user_name: str }
+@derive(std.Json)
+priv struct Fragment {
+    @std.Json(rename: "type")
+    kind: str
+    text: str = ""
+    emote: Option<FragmentEmote> = .None
+    mention: Option<FragmentMention> = .None
+}
+@derive(std.Json)
+priv struct Body { text: str = "", fragments: Vec<Fragment> = [] }
+@derive(std.Json)
+priv struct Reply { parent_message_id: str }
+@derive(std.Json)
+priv struct Cheer { bits: u32 = 0 }
+
+@derive(std.Json)
+priv struct MessageEvent {
+    broadcaster_user_id: str
+    chatter_user_id: str
+    chatter_user_login: str
+    chatter_user_name: str
+    color: str = ""
+    badges: Vec<BadgeRef> = []
+    message_id: str
+    message: Body
+    message_type: str = ""
+    reply: Option<Reply> = .None
+    cheer: Option<Cheer> = .None
+}
+
+@derive(std.Json)
+priv struct Resub { cumulative_months: u32 = 0 }
+@derive(std.Json)
+priv struct GiftBomb { total: u32 = 0 }
+@derive(std.Json)
+priv struct IncomingRaid { viewer_count: u32 = 0 }
+@derive(std.Json)
+priv struct BitsTier { tier: u32 = 0 }
+
+@derive(std.Json)
+priv struct NotificationEvent {
+    broadcaster_user_id: str
+    chatter_user_id: Option<str> = .None
+    chatter_user_login: Option<str> = .None
+    chatter_user_name: Option<str> = .None
+    chatter_is_anonymous: bool = false
+    color: str = ""
+    badges: Vec<BadgeRef> = []
+    message_id: str
+    system_message: str = ""
+    notice_type: str
+    message: Option<Body> = .None
+    resub: Option<Resub> = .None
+    community_sub_gift: Option<GiftBomb> = .None
+    raid: Option<IncomingRaid> = .None
+    bits_badge_tier: Option<BitsTier> = .None
+}
+
+@derive(std.Json)
+priv struct TargetEvent { broadcaster_user_id: str, target_user_id: str = "", message_id: str = "" }
+
+@derive(std.Json)
+priv struct SettingsEvent {
+    broadcaster_user_id: str
+    emote_mode: bool = false
+    follower_mode: bool = false
+    follower_mode_duration_minutes: Option<u32> = .None
+    slow_mode: bool = false
+    slow_mode_wait_time_seconds: Option<u32> = .None
+    subscriber_mode: bool = false
+    unique_chat_mode: bool = false
+}
+
+@derive(std.Json)
+priv struct RaidEvent {
+    from_broadcaster_user_id: str
+    from_broadcaster_user_name: str
+    to_broadcaster_user_id: str
+    to_broadcaster_user_login: str
+    to_broadcaster_user_name: str
+    viewers: u32 = 0
+}
+
+@derive(std.Json)
+priv struct WhisperBody { text: str = "" }
+@derive(std.Json)
+priv struct WhisperEvent {
+    from_user_id: str, from_user_login: str, from_user_name: str, whisper_id: str, whisper: WhisperBody
+}
+
+/// One notification's event, or `None` for a kind or shape Lurkn does not read.
+pub fn parse_event(kind: str, event: str, now_ms: i64) -> Option<ChatEvent> {
+    match kind {
+        "channel.chat.message" => {
+            let e = std.json.decode<MessageEvent>(event) ?? return .None
+            .Some(.Message(message_of(e, now_ms) ?? return .None))
+        }
+        "channel.chat.notification" => {
+            let e = std.json.decode<NotificationEvent>(event) ?? return .None
+            .Some(.Message(notice_of(e, now_ms) ?? return .None))
+        }
+        "channel.chat.clear" => {
+            let e = std.json.decode<TargetEvent>(event) ?? return .None
+            .Some(.Cleared(user_id(e.broadcaster_user_id)))
+        }
+        "channel.chat.clear_user_messages" => {
+            let e = std.json.decode<TargetEvent>(event) ?? return .None
+            .Some(.UserCleared { channel: user_id(e.broadcaster_user_id), user: user_id(e.target_user_id) })
+        }
+        "channel.chat.message_delete" => {
+            let e = std.json.decode<TargetEvent>(event) ?? return .None
+            .Some(.Deleted { channel: user_id(e.broadcaster_user_id), message: lurkn.core.MessageId { text: e.message_id } })
+        }
+        "channel.chat_settings.update" => {
+            let e = std.json.decode<SettingsEvent>(event) ?? return .None
+            .Some(.Room { channel: user_id(e.broadcaster_user_id), state: room_of(e) })
+        }
+        "channel.raid" => {
+            let e = std.json.decode<RaidEvent>(event) ?? return .None
+            let login = lurkn.core.Login.parse(e.to_broadcaster_user_login) ?? return .None
+            .Some(.Raided(Raid {
+                from_id: user_id(e.from_broadcaster_user_id), from_name: e.from_broadcaster_user_name
+                to: lurkn.core.User { id: user_id(e.to_broadcaster_user_id), login, display_name: e.to_broadcaster_user_name }
+                viewers: e.viewers
+            }))
+        }
+        "user.whisper.message" => {
+            let e = std.json.decode<WhisperEvent>(event) ?? return .None
+            let peer_login = lurkn.core.Login.parse(e.from_user_login) ?? return .None
+            .Some(.Whispered(lurkn.core.Whisper {
+                id: e.whisper_id, peer_id: user_id(e.from_user_id), peer_login, peer_name: e.from_user_name
+                outgoing: false, body: e.whisper.text, sent_at_ms: now_ms, read: false
+            }))
+        }
+        _ => .None
+    }
+}
+
+priv fn user_id(text: str) -> lurkn.core.UserId { lurkn.core.UserId { text: text.clone() } }
+
+priv fn badges_of(refs: Vec<BadgeRef>) -> Vec<lurkn.core.Badge> {
+    [lurkn.core.Badge { set_id: b.set_id.clone(), version: b.id.clone(), info: b.info.clone() } for b in refs]
+}
+
+priv fn color_of(raw: str, login: lurkn.core.Login) -> Option<lurkn.core.Rgb> {
+    .Some(lurkn.core.Rgb.parse(raw) ?? lurkn.core.fallback_color(login))
+}
+
+priv fn message_of(e: MessageEvent, now_ms: i64) -> Option<lurkn.core.ChatMessage> {
+    let login = lurkn.core.Login.parse(e.chatter_user_login) ?? return .None
+    let action = action_text(e.message.text)
+    let kind: lurkn.core.MessageKind = match e.message_type {
+        "channel_points_highlighted" | "power_ups_gigantified_emote" | "power_ups_message_effect" => .Highlight
+        _ => if action is .Some(_) { .Action } else { .Chat }
+    }
+    let event: Option<lurkn.core.ChannelEvent> = if e.cheer is .Some(c) && c.bits > 0 {
+        .Some(lurkn.core.ChannelEvent { kind: .Cheer, text: "", count: .Some(c.bits) })
+    } else { .None }
+    .Some(lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: e.message_id.clone() }
+        channel_id: user_id(e.broadcaster_user_id)
+        author: lurkn.core.ChatAuthor {
+            id: user_id(e.chatter_user_id), color: color_of(e.color, login), login: login.clone()
+            display_name: e.chatter_user_name.clone(), badges: badges_of(e.badges)
+        }
+        tokens: if action is .Some(text) { split_links(text) } else { tokens_of(e.message) }
+        raw_text: action ?? e.message.text.clone()
+        sent_at_ms: now_ms
+        kind
+        reply_to: if e.reply is .Some(r) { .Some(lurkn.core.MessageId { text: r.parent_message_id.clone() }) } else { .None }
+        event
+    })
+}
+
+/// `/me` arrives wrapped as `\x01ACTION text\x01`; returns the text inside.
+pub fn action_text(raw: str) -> Option<str> {
+    if !raw.starts_with("\u{1}ACTION ") { return .None }
+    let end = if raw.ends_with("\u{1}") && raw.len() > 8 { raw.len() - 1 } else { raw.len() }
+    .Some(raw[8..end].clone())
+}
+
+/// Anonymous gifters come without a login; Twitch's own name for them is a valid one.
+const ANONYMOUS_LOGIN: str = "ananonymousgifter"
+
+priv fn notice_of(e: NotificationEvent, now_ms: i64) -> Option<lurkn.core.ChatMessage> {
+    if e.system_message.trim().is_empty() { return .None }
+    let login = lurkn.core.Login.parse(e.chatter_user_login ?? "")
+        ?? (lurkn.core.Login.parse(ANONYMOUS_LOGIN) ?? return .None)
+    let name = (e.chatter_user_name ?? "").clone()
+    let kind: lurkn.core.ChannelEventKind = match e.notice_type {
+        "sub" => .Sub
+        "resub" => .Resub
+        "sub_gift" => .SubGift
+        "community_sub_gift" => .CommunityGift
+        "gift_paid_upgrade" | "prime_paid_upgrade" | "pay_it_forward" => .Upgrade
+        "raid" => .Raid
+        "announcement" => .Announcement
+        "charity_donation" => .Charity
+        "bits_badge_tier" => .BitsBadge
+        _ => .Other
+    }
+    let count: Option<u32> = match kind {
+        .Resub => if e.resub is .Some(r) { .Some(r.cumulative_months) } else { .None }
+        .CommunityGift => if e.community_sub_gift is .Some(g) { .Some(g.total) } else { .None }
+        .Raid => if e.raid is .Some(r) { .Some(r.viewer_count) } else { .None }
+        .BitsBadge => if e.bits_badge_tier is .Some(b) { .Some(b.tier) } else { .None }
+        _ => .None
+    }
+    .Some(lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: e.message_id.clone() }
+        channel_id: user_id(e.broadcaster_user_id)
+        author: lurkn.core.ChatAuthor {
+            id: user_id(e.chatter_user_id ?? ""), color: color_of(e.color, login), login: login.clone()
+            display_name: if e.chatter_is_anonymous || name.is_empty() { "Anonymous" } else { name }
+            badges: badges_of(e.badges)
+        }
+        tokens: if e.message is .Some(m) { tokens_of(m) } else { [] }
+        raw_text: if e.message is .Some(m) { m.text.clone() } else { "" }
+        sent_at_ms: now_ms
+        kind: .Highlight
+        event: .Some(lurkn.core.ChannelEvent { kind, text: e.system_message.clone(), count })
+    })
+}
+
+priv fn room_of(e: SettingsEvent) -> lurkn.core.RoomState {
+    lurkn.core.RoomState {
+        emote_only: e.emote_mode, subscriber_only: e.subscriber_mode, unique_only: e.unique_chat_mode
+        slow_seconds: if e.slow_mode { .Some(e.slow_mode_wait_time_seconds ?? 30) } else { .None }
+        follower_minutes: if e.follower_mode { .Some(e.follower_mode_duration_minutes ?? 0) } else { .None }
+    }
+}
+
+/// Twitch sends messages already split, so its emotes and mentions are taken as given.
+priv fn tokens_of(body: Body) -> Vec<lurkn.core.ChatToken> {
+    if body.fragments.is_empty() { return split_links(body.text) }
+    let out: Vec<lurkn.core.ChatToken> = []
+    for f in body.fragments {
+        if f.kind == "emote" && f.emote is .Some(e) {
+            if lurkn.core.twitch_emote(e.id, f.text, e.format.contains("animated")) is .Some(emote) {
+                out.push(.Emote(emote))
+                continue
+            }
+        }
+        if f.kind == "mention" && f.mention is .Some(m) {
+            let login = try lurkn.core.Login.parse(m.user_login)
+            if login is .Ok(l) {
+                out.push(.Mention { id: user_id(m.user_id), login: l.clone(), display: m.user_name.clone() })
+                continue
+            }
+        }
+        for t in move split_links(f.text) { out.push(t) }
+    }
+    out
+}
+
+/// Plain text with its web links cut out. Whitespace stays with the text around it.
+pub fn split_links(text: str) -> Vec<lurkn.core.ChatToken> {
+    let out: Vec<lurkn.core.ChatToken> = []
+    let start: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        while at < text.len() && is_space(text.byte(at)) { at += 1 }
+        let from = at
+        while at < text.len() && !is_space(text.byte(at)) { at += 1 }
+        if from == at { break }
+        if lurkn.core.web_link(text[from..at]) is .Some(url) {
+            if from > start { out.push(.Text(text[start..from].clone())) }
+            out.push(.Link { url, display: text[from..at].clone() })
+            start = at
+        }
+    }
+    if start < text.len() { out.push(.Text(text[start..text.len()].clone())) }
+    out
+}
+
+priv fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }

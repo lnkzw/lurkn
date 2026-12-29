@@ -1,0 +1,59 @@
+namespace lurkn.wire
+
+priv const SEVEN: str = r#"{"emote_set":{"emotes":[
+ {"id":"01EZ","name":"FeelsRainMan","flags":0,"data":{"animated":true,"host":{"url":"//cdn.7tv.app/emote/01EZ","files":[
+  {"name":"1x.webp","width":32,"height":32},{"name":"1x.gif","width":32,"height":32},{"name":"2x.gif","width":64,"height":64}]}}},
+ {"id":"02","name":"SPEED","flags":1,"data":{"animated":false,"host":{"url":"//cdn.7tv.app/emote/02","files":[{"name":"1x.webp","width":32,"height":32}]}}},
+ {"id":"03","name":"Broken","flags":0,"data":{"animated":false}},
+ {"id":"04","name":"Evil","flags":0,"data":{"animated":false,"host":{"url":"//evil.example/emote/04","files":[{"name":"1x.webp"}]}}}]}}"#
+
+priv fn key() -> std.crypto.SipKey { std.crypto.SipKey.from_bytes([7u8; 16]) }
+
+priv fn named(name: str, provider: lurkn.core.ProviderId, scope: lurkn.core.EmoteScope) -> lurkn.core.Emote {
+    lurkn.core.Emote { id: "x", name: name.clone(), provider, scope, url_1x: "https://cdn.7tv.app/emote/x/1x.webp" }
+}
+
+test "7TV: moving emotes as GIF, the overlay flag, other hosts refused" {
+    let got = seventv_channel(SEVEN)?
+    assert [e.name.clone() for e in got] == ["FeelsRainMan", "SPEED"]
+    assert got[0].url_1x == "https://cdn.7tv.app/emote/01EZ/1x.gif" && got[0].animated && got[0].width == 32
+    assert got[1].url_1x.ends_with("1x.webp") && got[1].url_2x is .None && got[1].zero_width
+    assert seventv_channel(r#"{"emote_set":null}"#)?.is_empty()
+}
+
+test "BTTV: channel and shared emotes, and a bare list for global" {
+    let got = bttv_channel(r#"{"channelEmotes":[{"id":"a1","code":"One","animated":true}],"sharedEmotes":[{"id":"b2","code":"cvMask"}]}"#)?
+    assert got.len() == 2 && got[0].url_1x == "https://cdn.betterttv.net/emote/a1/1x" && got[1].zero_width
+    assert bttv_global(r#"[{"id":"c3","code":":tf:"},{"id":"../x","code":"Bad"}]"#)?.len() == 1
+}
+
+test "FFZ: only the default sets are global" {
+    let body = r#"{"default_sets":[3],"sets":{"3":{"emoticons":[{"id":9,"name":"ZrehplaR","width":33,"height":30,"modifier":false,"urls":{"1":"//cdn.frankerfacez.com/emote/9/1","4":"https://cdn.frankerfacez.com/emote/9/4"}}]},"4":{"emoticons":[{"id":10,"name":"Private","urls":{"1":"https://cdn.frankerfacez.com/emote/10/1"}}]}}}"#
+    let got = ffz_global(body)?
+    assert got.len() == 1 && got[0].width == 33 && got[0].url_1x == "https://cdn.frankerfacez.com/emote/9/1" && got[0].url_3x is .Some(_)
+    assert ffz_channel(body)?.len() == 2
+}
+
+test "an unreadable body is told apart from an empty one" {
+    for bad in ["", "<html>", "5"] {
+        assert (try seventv_channel(bad)) is .Err(_) && (try bttv_global(bad)) is .Err(_) && (try ffz_global(bad)) is .Err(_)
+    }
+}
+
+test "channel beats global, then 7TV beats BTTV beats FFZ" {
+    let r = EmoteRegistry.build([
+        [named("A", .SevenTv, .Global), named("B", .Ffz, .Channel)], [named("A", .Ffz, .Channel), named("B", .SevenTv, .Channel)]
+        [named("B", .Bttv, .Channel), named("T", .Twitch, .Global)]
+    ], key())
+    assert r.get("A") is .Some(e) && e.provider == .Ffz
+    assert r.get("B") is .Some(e) && e.provider == .SevenTv
+    assert r.len() == 2
+}
+
+test "emotes replace whole words and only in text" {
+    let r = EmoteRegistry.build([[named("Pog", .Bttv, .Global)]], key())
+    let out = r.apply([.Text("so Pog  Pogger Pog"), .Link { url: "https://a.b", display: "Pog" }])
+    assert out.len() == 5
+    assert out[0] == .Text("so ") && out[1] is .Emote(_) && out[2] == .Text("  Pogger ") && out[3] is .Emote(_) && out[4] is .Link { .. }
+    assert r.complete("po", 5) == ["Pog"] && r.complete("x", 5).is_empty()
+}

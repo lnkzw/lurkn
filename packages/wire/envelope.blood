@@ -1,0 +1,65 @@
+/// The EventSub WebSocket envelope.
+namespace lurkn.wire
+
+@derive(std.Json)
+priv struct RawEnvelope { metadata: RawMetadata, payload: std.json.Value = .Null }
+@derive(std.Json)
+priv struct RawMetadata { message_id: str, message_type: str, subscription_type: Option<str> = .None }
+
+@derive(std.Eq)
+pub enum Envelope {
+    Welcome { session_id: str, keepalive_secs: u64 }
+    Keepalive
+    /// `event` is the payload's event object, still encoded; `parse_event` reads it.
+    Notification { message_id: str, kind: str, event: str }
+    Reconnect { url: str }
+    Revocation { kind: str, status: str }
+    /// Twitch may add message types; one Lurkn does not know is not an error.
+    Unknown { message_type: str }
+}
+
+@derive(std.Eq, std.Show)
+pub struct BadEnvelope { pub why: str }
+
+priv fn text_at(v: std.json.Value, outer: str, key: str) -> Option<str> {
+    let .Some(o) = v.get_view(outer) else { return .None }
+    let .Some(s) = o.get_view(key) else { return .None }
+    s.as_str()
+}
+
+pub fn parse_envelope(frame: str) -> Envelope fails { BadEnvelope } {
+    let raw = std.json.decode<RawEnvelope>(frame) ?? fail BadEnvelope { why: "not an EventSub message" }
+    let p = raw.payload
+    match raw.metadata.message_type {
+        "session_welcome" => {
+            let id = text_at(p, "session", "id") ?? fail BadEnvelope { why: "welcome without a session id" }
+            let secs: u64 = 10
+            if p.get_view("session") is .Some(s) && s.get_view("keepalive_timeout_seconds") is .Some(k) {
+                secs = k.as_u64() ?? 10
+            }
+            .Welcome { session_id: id, keepalive_secs: std.num.clamp(secs, 1, 600) }
+        }
+        "session_keepalive" => .Keepalive
+        "notification" => {
+            let .Some(event) = p.get_view("event") else { fail BadEnvelope { why: "notification without an event" } }
+            let kind = raw.metadata.subscription_type ?? text_at(p, "subscription", "type")
+                ?? fail BadEnvelope { why: "notification without a type" }
+            .Notification { message_id: raw.metadata.message_id, kind, event: event.encode() }
+        }
+        "session_reconnect" => {
+            .Reconnect(text_at(p, "session", "reconnect_url") ?? fail BadEnvelope { why: "reconnect without a URL" })
+        }
+        "revocation" => .Revocation {
+            kind: text_at(p, "subscription", "type") ?? ""
+            status: text_at(p, "subscription", "status") ?? "unknown"
+        }
+        _ => .Unknown(raw.metadata.message_type)
+    }
+}
+
+/// A `reconnect_url` is followed only when it leads to Twitch over TLS: it arrives in a
+/// message, and the socket it opens is trusted with chat.
+pub fn is_twitch_socket(url: str) -> bool {
+    let u = std.url.parse(url) ?? return false
+    u.scheme == "wss" && u.userinfo.is_empty() && (u.host == "twitch.tv" || u.host.ends_with(".twitch.tv"))
+}
