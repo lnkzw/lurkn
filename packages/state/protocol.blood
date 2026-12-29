@@ -164,6 +164,8 @@ pub enum News {
     WhisperSent { whisper: lurkn.core.Whisper }
     Hits { query: str, list: Vec<lurkn.core.ChannelHit> }
     Profile { card: ProfileCard }
+    /// Somebody started Lurkn while its window is open.
+    StartedAgain
     /// Something the reader asked for did not work.
     Failed { why: str }
     PageFont { bigger: bool }

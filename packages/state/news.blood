@@ -49,6 +49,7 @@ pub fn Model.hear(mut m: Model, news: News) {
         }
         .WhisperSent { whisper } => { m.sending = false; keep_whisper(mut m, whisper) }
         .Hits { query, list } => if query == m.search.trim() { m.searching = false; m.hits = list.clone() }
+        .StartedAgain => m.jobs.push(.Notify { title: "Lurkn is already running", body: "Its window is open." })
         .Profile { card } => {
             if m.card is .Some(c) && c.id == card.user.id { m.profile = .Some(card.clone()) }
             if m.popout is .Some(p) && p.who.id == card.user.id { m.popout = .Some(Popout { who: p.who.clone(), profile: .Some(card.clone()) }) }

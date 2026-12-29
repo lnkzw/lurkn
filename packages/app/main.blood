@@ -15,6 +15,18 @@ pub fn main() -> u8 {
         let dir = lurkn.host.data_dir() catch {
             _ => { std.sys.Stdio.eprintln("lurkn: no folder to keep data in; set HOME or XDG_DATA_HOME"); return 1 }
         }
+        let start_hidden = std.sys.Env.var("LURKN_START_HIDDEN") == .Some("1")
+        let alone = std.sys.Fs.try_lock_path(lurkn.host.running_path(dir)) catch {
+            e => { std.sys.Stdio.eprintln("lurkn: cannot tell whether it runs already: $e"); return 4 }
+        }
+        let .Some(lock) = move alone else {
+            std.sys.Stdio.eprintln("lurkn: runs already")
+            if !start_hidden { let _ = try lurkn.host.ask_to_show(dir) }
+            return 0
+        }
+        defer lock.release()
+        // What a crash left behind asks for nothing.
+        let _ = lurkn.host.asked_to_show(dir)
         let own = std.sys.Env.var("LURKN_CLIENT_ID") ?? ""
         let client = if own.trim().is_empty() { lurkn.net.DEFAULT_CLIENT_ID.clone() } else { own.trim().clone() }
         provide { lurkn.host.Keyring(dir.clone()) } {
@@ -29,7 +41,7 @@ pub fn main() -> u8 {
                 let say_overlay = lines.overlay_says.sink()
                 let say_tray = lines.tray_says.sink()
                 let socket = lurkn.tray.socket_path(std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "") ?? ""
-                app.hidden = std.sys.Env.var("LURKN_START_HIDDEN") == .Some("1")
+                app.hidden = start_hidden
 
                 let code: u8 = scope {
                     let t1 = fork { worker(lines.work, round, to) }

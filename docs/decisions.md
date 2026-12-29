@@ -23,3 +23,6 @@
 10. **The original's settings are imported once**, on the first start beside it, and again only by
    a button. Its SQLite file is opened read only with `bsqlite`. The settings that were here
    before stay in `settings.before-import.json`.
+11. **One Lurkn at a time**, held by a lock on `running` in the data folder, which the system frees
+   even after a crash. A second start leaves a file `show` there and ends: a window in the tray
+   opens, for one that is open there is a notification, since Blood's `ui` cannot raise a window.

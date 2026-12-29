@@ -68,3 +68,14 @@ test "without a keyring the session goes to a file, and leaves with a logout" {
 test "notification text cannot carry markup" {
     assert escape_markup("<b>&") == "&lt;b&gt;&amp;"
 }
+
+test "a second start is heard once" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        assert !asked_to_show("/d")
+        ask_to_show("/d")?
+        ask_to_show("/d")?
+        assert asked_to_show("/d")
+        assert !asked_to_show("/d")
+    }
+}

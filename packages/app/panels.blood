@@ -204,7 +204,7 @@ fn chatter(
         let peer = lurkn.core.User { id: a.id.clone(), login: a.login.clone(), display_name: a.display_name.clone() }
         button(mut v, "whisper", "Whisper", l, .WhisperTo { peer })
         button(mut v, "page", "Twitch page", l, .OpenUrl { url: lurkn.core.twitch_channel_url(a.login) })
-        if !popped { button(mut v, "pop", "Own window", l, .PopOut) }
+        if !popped { signed_button(mut v, "pop", .Out, "Own window", l, .PopOut) }
     }
     if m.can_moderate() {
         v.row("mod", ui.Box { gap: 6.0 }) { mut v =>

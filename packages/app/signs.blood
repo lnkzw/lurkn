@@ -2,7 +2,7 @@
 namespace lurkn.app
 
 @derive(Copy, Eq)
-enum Sign { Smile, Bang, Tv, Dots }
+enum Sign { Smile, Bang, Tv, Dots, Out }
 
 /// A square button with a sign on it; `name` is what it is called. All of a kind are one size.
 fn sign_button(mut v: ui.View<Ui>, key: str, sign: Sign, name: str, on: bool, l: Look, msg: lurkn.state.Msg) {
@@ -19,6 +19,16 @@ fn sign_button(mut v: ui.View<Ui>, key: str, sign: Sign, name: str, on: bool, l:
         v.button_box("press", "", .Fill, .Fill, st, act(msg))
         v.describe_label(name)
         v.canvas_static("sign", ui.Size { w: SIGN_SIDE, h: SIGN_SIDE }) { mut c => paint(mut c, sign, ink(line)) }
+    }
+}
+
+/// A button with a sign before its words.
+fn signed_button(mut v: ui.View<Ui>, key: str, sign: Sign, label: str, l: Look, msg: lurkn.state.Msg) {
+    v.stack(key, ui.Box { w: .Hug, align: .Center }) { mut v =>
+        press(mut v, "press", label, .Plain, l, msg, SIGN_SIDE + 3.0)
+        v.col("beside", ui.Box { w: .Hug, pad: ui.Insets { left: 3.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.canvas_static("sign", ui.Size { w: SIGN_SIDE, h: SIGN_SIDE }) { mut c => paint(mut c, sign, ink(l.p.text)) }
+        }
     }
 }
 
@@ -47,6 +57,16 @@ priv fn paint(mut c: ui.canvas.Ctx, sign: Sign, color: ui.Color) {
             c.line(at(5.0, 1.6), at(8.0, 4.6), pen)
             c.line(at(11.0, 1.6), at(8.0, 4.6), pen)
             c.tri_solid(at(6.3, 6.8), at(10.8, 9.4), at(6.3, 12.0), color, 0)
+        }
+        .Out => {
+            // A window, and an arrow that leaves it at the corner.
+            c.line(at(7.0, 3.5), at(2.5, 3.5), pen)
+            c.line(at(2.5, 3.5), at(2.5, 13.5), pen)
+            c.line(at(2.5, 13.5), at(12.5, 13.5), pen)
+            c.line(at(12.5, 13.5), at(12.5, 9.0), pen)
+            c.line(at(7.0, 9.0), at(13.5, 2.5), pen)
+            c.line(at(9.5, 2.5), at(13.5, 2.5), pen)
+            c.line(at(13.5, 2.5), at(13.5, 6.5), pen)
         }
         .Dots => for x in [3.0f32, 8.0, 13.0] { c.arc(at(x, 8.0), 0.7, 0.0, turn, ui.canvas.StrokeStyle { width: 1.4, ink: color }) }
     }

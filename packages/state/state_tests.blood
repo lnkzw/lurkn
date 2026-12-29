@@ -585,3 +585,11 @@ test "a card's window closes with its channel and with the session" {
     m.act(.Logout)
     assert m.popout is .None && m.card is .None
 }
+
+test "a second start is answered with a notification" {
+    let m = ready()?
+    let _ = m.take_jobs()
+    m.hear(.StartedAgain)
+    let jobs = m.take_jobs()
+    assert jobs.len() == 1 && jobs[0] is .Notify
+}

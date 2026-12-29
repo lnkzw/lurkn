@@ -155,6 +155,14 @@ test "a card opens at the name, takes its own clicks and closes on one beside it
     assert app.m.card is .Some
     click(mut w, mut app, sheet.right() + 30.0, 300.0)
     assert app.m.card is .None
+    shown(mut w, app)
+    click(mut w, mut app, row.x + PAD + 8.0, row.y + row.h / 2.0)
+    shown(mut w, app)
+    let pop = ui.key("root").child("over-card").child("sheet").child("body").child("actions").child("pop")
+    let .Some(out) = w.rect_of(pop) else { std.test.fail_msg("no button for a window"); return }
+    // On the sign, which lies over the button.
+    click(mut w, mut app, out.x + 14.0, out.y + out.h / 2.0)
+    assert app.m.card is .None && app.m.popout is .Some
 }
 
 test "chat stays in use beside a panel, and the panel takes its own clicks" {

@@ -140,7 +140,7 @@ fn say_line(mut v: ui.View<Ui>, key: str, text: str, c: lurkn.core.Rgb, size: f3
 enum Weight { Main, Plain, Quiet, Danger }
 
 /// A button in Lurkn's colours; the toolkit's own come in its house colours only.
-fn press(mut v: ui.View<Ui>, key: str, label: str, weight: Weight, l: Look, msg: lurkn.state.Msg) {
+fn press(mut v: ui.View<Ui>, key: str, label: str, weight: Weight, l: Look, msg: lurkn.state.Msg, left: f32 = 9.0) {
     let white = lurkn.core.Rgb { r: 255, g: 255, b: 255 }
     let base = ink(l.p.surface)
     let (bg, fg, edge) = match weight {
@@ -151,7 +151,7 @@ fn press(mut v: ui.View<Ui>, key: str, label: str, weight: Weight, l: Look, msg:
     }
     let st = v.style(ui.Style {
         bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.12)), pressed_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.2))
-        color: .Some(ink(fg)), border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets.xy(9.0, 5.0)
+        color: .Some(ink(fg)), border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets { left, top: 5.0, right: 9.0, bottom: 5.0 }
         font: ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM, explicit_face: true }
     })
     v.button_styled(key, label, st, act(msg))

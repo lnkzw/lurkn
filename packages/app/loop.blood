@@ -66,6 +66,13 @@ fn window_loop(
         if r.quit_requested() { break }
         let changed = take_news(mut app, mut pages, lines, mut r)
         if tray_said(mut app, lines, mut r) { changed = true }
+        if lurkn.host.asked_to_show(dir) {
+            // A window that is open cannot be raised from here, so a notification points to it.
+            if app.hidden { app.hidden = false } else {
+                app.m.hear(.StartedAgain)
+            }
+            changed = true
+        }
         let jobs = app.m.take_jobs()
         for job in jobs { hand_out(mut app, job, lines, mut pages, wanted, round, mut r) }
         if app.stirred || changed || !jobs.is_empty() {
