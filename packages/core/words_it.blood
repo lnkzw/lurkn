@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const ITALIAN: [(str, str); 437] = [
+const ITALIAN: [(str, str); 438] = [
     ("Dismiss", "Ho capito")
     ("Lurkn is reading", "Lurkn legge")
     (", not this stream.", ", non questo stream.")
@@ -439,4 +439,5 @@ const ITALIAN: [(str, str); 437] = [
     ("Read along", "Leggi anche")
     ("No", "No")
     ("Your API key is saved. Type /yt and the YouTube channel in a chat, such as /yt @name. Lurkn remembers it, and reads both whenever they are live.", "La tua chiave API è salvata. Scrivi /yt e il canale YouTube in una chat, ad esempio /yt @nome. Lurkn lo ricorda e legge entrambe quando è in diretta.")
+    ("When you open a channel that is live, Lurkn asks YouTube whether it streams there too. Google learns its name that way.", "Quando apri un canale in diretta, Lurkn chiede a YouTube se trasmette anche lì. Google viene così a sapere il nome del canale.")
 ]

@@ -35,8 +35,9 @@ asked for only by the second login button.
 
 ## Who it talks to
 
-Twitch; 7TV, BetterTTV and FrankerFaceZ for emotes; Google, with your own API key, only while a
-YouTube chat is open; and `recent-messages.robotty.de` only with
+Twitch; 7TV, BetterTTV and FrankerFaceZ for emotes; Google, only once you gave an API key:
+then it learns the name of a live channel you open, to find its stream on YouTube, and which YouTube
+chats you read; and `recent-messages.robotty.de` only with
 chat history switched on, which tells that service which channels you open.
 
 ## What it serves on this computer

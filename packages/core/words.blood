@@ -80,7 +80,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 437] = [
+const GERMAN: [(str, str); 438] = [
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
     (", not this stream.", ", nicht diesen Stream.")
@@ -518,4 +518,5 @@ const GERMAN: [(str, str); 437] = [
     ("Read along", "Mitlesen")
     ("No", "Nein")
     ("Your API key is saved. Type /yt and the YouTube channel in a chat, such as /yt @name. Lurkn remembers it, and reads both whenever they are live.", "Dein API-Schlüssel ist gespeichert. Schreib /yt und den YouTube-Kanal in einen Chat, zum Beispiel /yt @name. Lurkn merkt ihn sich und zeigt beide Chats, sobald dort jemand live ist.")
+    ("When you open a channel that is live, Lurkn asks YouTube whether it streams there too. Google learns its name that way.", "Öffnest du einen Kanal, der live ist, fragt Lurkn bei YouTube nach, ob dort auch gestreamt wird. Google erfährt so den Namen des Kanals.")
 ]

@@ -81,7 +81,7 @@ write in chat or see whispers.
 
 No telemetry and no account with Lurkn. It talks to Twitch, to the three emote providers and, only
 with chat history switched on, to `recent-messages.robotty.de`, which then learns which channels you
-open. Reading a YouTube chat asks Google with your own API key. Settings and whispers are in `~/.local/share/lurkn-blood`, your session and that
+open. With an API key for YouTube, Google learns which live channels you open. Settings and whispers are in `~/.local/share/lurkn-blood`, your session and that
 key are in the keyring.
 
 ## Building

@@ -121,7 +121,7 @@ priv fn youtube(key: str, job: lurkn.state.Job, to: std.sync.Sink<Inbox>) needs 
             .Ok(page) => tell(to, .YouTubeRead { tie, page })
             .Err(e) => tell(to, .YouTubeFailed { tie, trouble: trouble_of(e) })
         }
-        .HintYouTube { channel } => if lurkn.net.youtube_hint(channel.id, key) is .Some(stream) { tell(to, .YouTubeHint { channel: channel.clone(), stream }) }
+        .HintYouTube { channel } => if lurkn.net.youtube_hint(channel, key) is .Some(stream) { tell(to, .YouTubeHint { channel: channel.clone(), stream }) }
         _ => ()
     }
 }

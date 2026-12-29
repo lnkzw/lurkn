@@ -64,5 +64,6 @@
     so this is an experiment that is off until somebody enters a key.
 20. **A streamer's YouTube channel is remembered, their streams are found.** The latest 49 videos and
     the last stream read are looked through, for 3 units; YouTube's search would do it in one call
-    but only 100 times a day. A hint in the description on Twitch leads to an offer, never to a chat
+    but only 100 times a day. A link in the
+    description on Twitch, or a channel of the same name that links back to Twitch, leads to an offer, never to a chat
     that joins in unasked. What the reader drops stays away.

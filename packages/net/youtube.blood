@@ -64,10 +64,17 @@ priv fn reason(status: u16, body: str) -> YouTubeError {
 /// The channel behind `source`, and its stream if it is live. `last` is a stream of it read before.
 /// Costs up to three units; YouTube's own search would find the same, but only 100 times a day.
 pub fn youtube_find(source: lurkn.core.YouTubeSource, last: str, key: str) -> lurkn.wire.YouTubeStream needs { http.Client } fails { YouTubeError } {
+    look(source, last, key)?.stream.clone()
+}
+
+/// A stream, and what its channel tells about itself.
+priv struct Look { stream: lurkn.wire.YouTubeStream, texts: Vec<str> }
+
+priv fn look(source: lurkn.core.YouTubeSource, last: str, key: str) -> Look needs { http.Client } fails { YouTubeError } {
     let who: (str, str) = match source {
         .Video { id } => {
-            let s = youtube_videos(id, key)? ?? fail YouTubeError.NoVideo
-            if !s.chat.is_empty() { return s }
+            let s = streams_in(youtube_videos(id, key)?)? ?? fail YouTubeError.NoVideo
+            if !s.chat.is_empty() { return Look { stream: s, texts: [] } }
             ("id", s.channel.clone())
         }
         .Channel { id } => ("id", id.clone())
@@ -77,29 +84,38 @@ pub fn youtube_find(source: lurkn.core.YouTubeSource, last: str, key: str) -> lu
     let body = ask("channels", [("part", "snippet,contentDetails"), who], key)?
     let found = lurkn.wire.parse_youtube_channel(body) ?? fail YouTubeError.Refused(200)
     let c = found ?? fail YouTubeError.NoChannel
-    let nothing = lurkn.wire.YouTubeStream { channel: c.id.clone(), name: c.name.clone() }
+    let out = Look { stream: lurkn.wire.YouTubeStream { channel: c.id.clone(), name: c.name.clone() }, texts: [c.about.clone()] }
     // A channel without a single video has no list either.
     let videos: Vec<str> = []
     if (try ask("playlistItems", [("part", "contentDetails"), ("playlistId", c.uploads.clone()), ("maxResults", "49")], key)) is .Ok(list) {
         videos = lurkn.wire.parse_youtube_list(list) ?? fail YouTubeError.Refused(200)
     }
     if !last.is_empty() && !videos.contains(last) { videos.push(last.clone()) }
-    if videos.is_empty() { return nothing }
-    let live = youtube_videos(std.text.join(videos, ","), key)? ?? return nothing
-    if live.chat.is_empty() || live.channel != c.id { nothing } else { live }
+    if videos.is_empty() { return out }
+    let told = youtube_videos(std.text.join(videos, ","), key)?
+    for text in lurkn.wire.youtube_descriptions(told, c.id) { out.texts.push(text.clone()) }
+    if streams_in(told)? is .Some(live) { if !live.chat.is_empty() && live.channel == c.id { out.stream = live.clone() } }
+    out
 }
 
-priv fn youtube_videos(ids: str, key: str) -> Option<lurkn.wire.YouTubeStream> needs { http.Client } fails { YouTubeError } {
-    lurkn.wire.parse_youtube_streams(ask("videos", [("part", "snippet,liveStreamingDetails"), ("id", ids.clone())], key)?) ?? fail YouTubeError.Refused(200)
+priv fn youtube_videos(ids: str, key: str) -> str needs { http.Client } fails { YouTubeError } {
+    ask("videos", [("part", "snippet,liveStreamingDetails"), ("id", ids.clone())], key)?
 }
 
-/// The stream of whoever names a YouTube channel in what they tell about themselves on Twitch.
-pub fn youtube_hint(channel: lurkn.core.UserId, key: str) -> Option<lurkn.wire.YouTubeStream> needs { http.Client, Session, std.sys.Clock } {
-    let known = profile(channel) ?? return .None
-    let p = known ?? return .None
-    let source = lurkn.core.youtube_in(p.description) ?? return .None
-    let s = youtube_find(source, "", key) ?? return .None
-    if s.chat.is_empty() { .None } else { .Some(s) }
+priv fn streams_in(body: str) -> Option<lurkn.wire.YouTubeStream> fails { YouTubeError } {
+    lurkn.wire.parse_youtube_streams(body) ?? fail YouTubeError.Refused(200)
+}
+
+/// The running stream of a streamer on Twitch. Their channel is the one they link there, or the one
+/// of the same name if it links back: names alone often belong to somebody else.
+pub fn youtube_hint(channel: lurkn.core.User, key: str) -> Option<lurkn.wire.YouTubeStream> needs { http.Client, Session, std.sys.Clock } {
+    if (profile(channel.id) ?? .None) is .Some(p) && lurkn.core.youtube_in(p.description) is .Some(source) {
+        if (try youtube_find(source, "", key)) is .Ok(s) && !s.chat.is_empty() { return .Some(s) }
+    }
+    let same = look(.Handle { name: channel.login.as_str().to_owned() }, "", key) ?? return .None
+    if same.stream.chat.is_empty() { return .None }
+    for text in same.texts { if lurkn.core.names_twitch(text, channel.login) { return .Some(same.stream.clone()) } }
+    .None
 }
 
 /// What was written since `token`; with an empty one, the latest messages.

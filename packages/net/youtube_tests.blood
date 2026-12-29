@@ -43,3 +43,16 @@ test "a channel that is not live, and one that is not there" {
         assert (try youtube_find(.Handle { name: "nobody" }, "", "K")) is .Err(e) && e == .NoChannel
     }
 }
+
+test "a channel of the same name is the streamer's only if it links back" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, lurkn.core.TokenStore.Memory(.None), Session.Live("cid") } {
+        let kai = lurkn.core.User { id: uid("5"), login: lurkn.core.Login.parse("kai")?, display_name: "Kai" }
+        for (about, theirs) in [("more on twitch.tv/kai", true), ("twitch.tv/kai_other", false)] {
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_get("/youtube/v3/channels", 200, r#"{"items":[{"id":"UC1","snippet":{"title":"Kai"},"contentDetails":{"relatedPlaylists":{"uploads":"UU1"}}}]}"#)
+            http.ClientStubCtrl.on_get("/youtube/v3/playlistItems", 200, r#"{"items":[{"contentDetails":{"videoId":"v"}}]}"#)
+            http.ClientStubCtrl.on_get("/youtube/v3/videos", 200, r#"{"items":[{"id":"v","snippet":{"channelId":"UC1","channelTitle":"Kai","description":"ABOUT"},"liveStreamingDetails":{"activeLiveChatId":"C1"}}]}"#.replace("ABOUT", about))
+            assert (youtube_hint(kai, "K") is .Some) == theirs
+        }
+    }
+}

@@ -23,6 +23,12 @@ test "what somebody tells about themselves leads to their channel, not to a vide
     assert youtube_in("") is .None
 }
 
+test "a link to a channel on Twitch, and one to somebody else" {
+    let kai = Login.parse("kai") ?? return
+    assert names_twitch("live: https://www.Twitch.tv/Kai !", kai) && names_twitch("twitch.tv/kai", kai) && names_twitch("twitch.tv/kai_2 twitch.tv/kai/about ü", kai)
+    assert !names_twitch("twitch.tv/kai_2", kai) && !names_twitch("kai on twitch.tv", kai) && !names_twitch("", kai)
+}
+
 test "people on YouTube are never mistaken for people on Twitch" {
     let kai = youtube_author("UC123", "@Kai-Müller")
     assert kai.login.as_str() == "yt_kaimller" && kai.display_name == "@Kai-Müller"

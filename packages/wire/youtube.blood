@@ -18,7 +18,7 @@ pub struct YouTubeStream { pub channel: str, pub name: str, pub video: str = "",
 
 /// A channel and where its videos are listed.
 @derive(std.Eq, std.Show)
-pub struct YouTubeChannel { pub id: str, pub name: str, pub uploads: str }
+pub struct YouTubeChannel { pub id: str, pub name: str, pub uploads: str, pub about: str = "" }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -98,7 +98,7 @@ priv struct Videos { items: Vec<Video> = [] }
 priv struct Video { id: str = "", snippet: VideoSnippet = VideoSnippet {}, live_streaming_details: Live = Live {} }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct VideoSnippet { channel_id: str = "", channel_title: str = "" }
+priv struct VideoSnippet { channel_id: str = "", channel_title: str = "", description: str = "", live_broadcast_content: str = "" }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct Live { active_live_chat_id: str = "", concurrent_viewers: str = "" }
@@ -112,7 +112,8 @@ pub fn parse_youtube_streams(body: str) -> Option<YouTubeStream> fails { Unreada
     let most: i64 = -1
     for i in v.items {
         let d = i.live_streaming_details
-        if d.active_live_chat_id.is_empty() { continue }
+        // A planned stream has a chat for those who wait, but nobody is live yet.
+        if d.active_live_chat_id.is_empty() || i.snippet.live_broadcast_content == "upcoming" { continue }
         // Told by nobody when the streamer hides it.
         let viewers = std.num.parse_i64(d.concurrent_viewers) ?? 0
         if viewers <= most { continue }
@@ -122,13 +123,19 @@ pub fn parse_youtube_streams(body: str) -> Option<YouTubeStream> fails { Unreada
     .Some(out)
 }
 
+/// What is written under the videos of `channel`.
+pub fn youtube_descriptions(body: str, channel: str) -> Vec<str> {
+    let v = std.json.decode<Videos>(body) ?? return []
+    [i.snippet.description.clone() for i in v.items if i.snippet.channel_id == channel]
+}
+
 @derive(std.Json)
 priv struct Channels { items: Vec<Channel> = [] }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct Channel { id: str = "", snippet: ChannelSnippet = ChannelSnippet {}, content_details: Lists = Lists {} }
 @derive(std.Json)
-priv struct ChannelSnippet { title: str = "" }
+priv struct ChannelSnippet { title: str = "", description: str = "" }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct Lists { related_playlists: Related = Related {} }
@@ -140,7 +147,7 @@ pub fn parse_youtube_channel(body: str) -> Option<YouTubeChannel> fails { Unread
     let c = std.json.decode<Channels>(body) ?? fail Unreadable {}
     if c.items.is_empty() { return .None }
     let i = c.items[0]
-    .Some(YouTubeChannel { id: i.id.clone(), name: i.snippet.title.clone(), uploads: i.content_details.related_playlists.uploads.clone() })
+    .Some(YouTubeChannel { id: i.id.clone(), name: i.snippet.title.clone(), uploads: i.content_details.related_playlists.uploads.clone(), about: i.snippet.description.clone() })
 }
 
 @derive(std.Json)

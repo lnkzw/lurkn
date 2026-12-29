@@ -35,6 +35,11 @@ test "of several streams the one most people watch" {
     assert parse_youtube_streams(r#"{"items":[]}"#)? is .None
 }
 
+test "a stream that is only planned is not live" {
+    let s = parse_youtube_streams(r#"{"items":[{"id":"v","snippet":{"channelId":"UC1","channelTitle":"Kai","liveBroadcastContent":"upcoming"},"liveStreamingDetails":{"activeLiveChatId":"C"}}]}"#)?
+    assert s == .Some(YouTubeStream { channel: "UC1", name: "Kai" })
+}
+
 test "a channel and its videos" {
     let c = parse_youtube_channel(r#"{"items":[{"id":"UC1","snippet":{"title":"Lofi"},"contentDetails":{"relatedPlaylists":{"likes":"","uploads":"UU1"}}}]}"#)?
     assert c == .Some(YouTubeChannel { id: "UC1", name: "Lofi", uploads: "UU1" })
