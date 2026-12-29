@@ -40,3 +40,38 @@ pub const LIGHT: Palette = Palette {
     danger: Rgb { r: 232, g: 17, b: 35 }, live: Rgb { r: 235, g: 4, b: 0 }
     unread: Rgb { r: 229, g: 72, b: 77 }
 }
+
+priv fn channel_light(v: u8) -> f64 {
+    let c = v.to_f64() / 255.0
+    if c <= 0.03928 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+priv fn luminance(c: Rgb) -> f64 {
+    0.2126 * channel_light(c.r) + 0.7152 * channel_light(c.g) + 0.0722 * channel_light(c.b)
+}
+
+/// The WCAG contrast ratio, 1 to 21.
+pub fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let x = luminance(a)
+    let y = luminance(b)
+    if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
+}
+
+/// Twitch lets anyone pick #0000ff, which vanishes on a dark background. The colour moves
+/// toward white or black only as far as it takes to read.
+pub fn readable(color: Rgb, on: Rgb) -> Rgb {
+    let white = Rgb { r: 255, g: 255, b: 255 }
+    let black = Rgb { r: 0, g: 0, b: 0 }
+    let target = if contrast(on, white) >= contrast(on, black) { white } else { black }
+    let c = color
+    for _ in 0..12 {
+        if contrast(c, on) >= 4.5 { return c }
+        c = Rgb { r: toward(c.r, target.r), g: toward(c.g, target.g), b: toward(c.b, target.b) }
+    }
+    c
+}
+
+priv fn toward(v: u8, target: u8) -> u8 {
+    let from = v.to_i64()
+    (from + (target.to_i64() - from) / 5).to_u8()
+}

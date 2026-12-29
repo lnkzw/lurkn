@@ -53,7 +53,6 @@ pub enum Msg {
     Reply { id: str }
     /// Positive scrolls towards older messages.
     Scroll { by: i64 }
-    ScrollSidebar { by: i64 }
     Newest
     Menu { id: str }
     Card { user: lurkn.core.ChatAuthor }

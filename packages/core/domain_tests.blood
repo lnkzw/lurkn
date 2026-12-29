@@ -89,3 +89,13 @@ test "suggestions come from what several follows share" {
     assert top_categories([follow("7", "de")?]) == ["7"]
     assert top_categories(Vec.new()) == []
 }
+
+test "every name colour ends up readable on both themes" {
+    for p in [DARK, LIGHT] {
+        for c in [Rgb { r: 0, g: 0, b: 255 }, Rgb { r: 255, g: 255, b: 0 }, Rgb { r: 14, g: 14, b: 16 }, Rgb { r: 247, g: 247, b: 248 }] {
+            assert contrast(readable(c, p.background), p.background) >= 4.0
+        }
+    }
+    let fine = Rgb { r: 255, g: 105, b: 180 }
+    assert readable(fine, DARK.background) == fine
+}

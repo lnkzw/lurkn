@@ -1,0 +1,94 @@
+/// Chat lines: words, emotes and badges broken into rows. The window toolkit has no inline
+/// pictures, so the breaking happens here, with its own measurements.
+namespace lurkn.app
+
+/// One unbreakable thing in a line.
+@derive(Eq)
+pub struct Atom {
+    text: str = ""
+    /// A picture instead of text; `over` are the zero-width emotes stacked on it.
+    url: str = ""
+    over: Vec<str> = []
+    ink: lurkn.core.Rgb
+    face: u8 = 0
+    w: f32 = 0.0
+    h: f32 = 0.0
+    act: Option<lurkn.state.Msg> = .None
+    /// The next atom may not start a new row, as the colon after a name.
+    glued: bool = false
+}
+
+pub struct FlowRow { atoms: Vec<Atom>, h: f32 }
+
+/// Splits text into words, each with the space that follows it.
+pub fn word_spans(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        while i < text.len() && text.byte(i) != ' ' { i += 1 }
+        while i < text.len() && text.byte(i) == ' ' { i += 1 }
+        out.push(text[from..i].clone())
+        from = i
+    }
+    out
+}
+
+/// Breaks atoms into rows no wider than `width`. Neighbours that look and act alike become one
+/// piece of text again. A word wider than a whole row is cut where `fits` says.
+pub fn flow(atoms: Vec<Atom>, width: f32, line: f32, fits: |str, u8, f32| -> u64) -> Vec<FlowRow> {
+    let rows: Vec<FlowRow> = []
+    let row: Vec<Atom> = []
+    let used: f32 = 0.0
+    let tall = line
+    for given in atoms {
+        let a = given.clone()
+        while used + a.w > width && !a.text.is_empty() && a.w > width {
+            // Too long for any row: fill this one up and carry on in the next.
+            let n = fits(a.text, a.face, width - used)
+            if n == 0 && row.is_empty() { n = first_char(a.text) }
+            if n >= a.text.len() { break }
+            if n > 0 {
+                let head = a.clone()
+                head.text = a.text[0..n].clone()
+                head.w = a.w * n.to_f32() / a.text.len().to_f32()
+                a.w -= head.w
+                a.text = a.text[n..a.text.len()].clone()
+                push_atom(mut row, head)
+            }
+            rows.push(FlowRow { atoms: std.mem.replace(mut row, []), h: tall })
+            used = 0.0
+            tall = line
+        }
+        let glued = if row.is_empty() { true } else { row[row.len() - 1].glued }
+        if used + a.w > width && !glued {
+            rows.push(FlowRow { atoms: std.mem.replace(mut row, []), h: tall })
+            used = 0.0
+            tall = line
+        }
+        used += a.w
+        if a.h > tall { tall = a.h }
+        push_atom(mut row, a)
+    }
+    if !row.is_empty() { rows.push(FlowRow { atoms: row, h: tall }) }
+    rows
+}
+
+priv fn first_char(text: str) -> u64 {
+    let n: u64 = 1
+    while n < text.len() && text.byte(n) & 192 == 128 { n += 1 }
+    n
+}
+
+priv fn push_atom(mut row: Vec<Atom>, a: Atom) {
+    if !row.is_empty() && a.url.is_empty() {
+        let at = row.len() - 1
+        if row[at].url.is_empty() && row[at].ink == a.ink && row[at].face == a.face && row[at].act == a.act {
+            row[at].text = std.text.concat(row[at].text, a.text)
+            row[at].w += a.w
+            row[at].glued = a.glued
+            return
+        }
+    }
+    row.push(a.clone())
+}

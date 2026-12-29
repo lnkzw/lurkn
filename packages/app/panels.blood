@@ -1,0 +1,264 @@
+/// The column on the right: search, emotes, activity, whispers, settings, and a chatter's card.
+namespace lurkn.app
+
+fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
+    let m = app.m
+    if m.panel is .None { return }
+    let title = match m.panel {
+        .Settings => "Settings"
+        .Search => "Find a channel"
+        .Whispers => "Whispers"
+        .Activity => "Activity"
+        .Emotes => "Emotes"
+        .None => ""
+    }
+    column(mut v, title, l) { mut v =>
+        match m.panel {
+            .Settings => settings(mut v, m, l)
+            .Search => search(mut v, m, l)
+            .Whispers => whispers(mut v, app, l)
+            .Activity => activity(mut v, app, l)
+            .Emotes => emotes(mut v, app, l)
+            .None => ()
+        }
+    }
+}
+
+fn column(mut v: ui.View<Ui>, title: str, l: Look, body: |mut ui.View<Ui>| -> ()) {
+    let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
+    v.col("panel", ui.Box { w: .Fixed { pt: PANEL_W }, h: .Fill, style: st }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+            say_line(mut v, "title", title, l.p.text, 14.0, ui.FACE_SEMIBOLD, .Fill)
+            button(mut v, "close", "Close", l, .Dismiss)
+        }
+        v.scroll("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v => body(mut v) }
+    }
+}
+
+fn heading(mut v: ui.View<Ui>, key: str, text: str, l: Look) {
+    v.col(key, ui.Box { pad: ui.Insets.xy(0.0, 6.0) }) { mut v => say(mut v, "text", text, l.p.text_dim, 12.0, ui.FACE_SEMIBOLD) }
+}
+
+fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    v.field("query", "Channel name", m.search, ui.FieldSpec {}, { move text => act(.SearchDraft { text }) })
+    v.on_key(.Enter, ui.Mods {}, act(.Search))
+    button(mut v, "go", if m.searching { "Searching…" } else { "Search" }, l, .Search)
+    if m.search.trim().is_empty() && !m.hits.is_empty() { heading(mut v, "why", "Like what you follow", l) }
+    let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: 6.0 })
+    for h in m.hits {
+        let login = h.login.as_str().to_owned()
+        v.col(login, ui.Box { pad: ui.Insets.xy(6.0, 5.0), style: hover }) { mut v =>
+            v.on_click(act(.Pick { login: login.clone() }))
+            let mark = if h.live { "● " } else { "" }
+            say_line(mut v, "name", "$mark${h.display_name}", if h.live { l.p.live } else { l.p.text }, 13.0, ui.FACE_SEMIBOLD, .Fill)
+            say_line(mut v, "about", h.category.clone() ?? "", l.p.text_dim, 12.0, 0, .Fill)
+        }
+    }
+}
+
+fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
+    say(mut v, "hint", "Third-party emotes in this channel. Click to insert.", l.p.text_dim, 12.0, 0)
+    let list = app.m.picker()
+    let base = ink(l.p.surface)
+    let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
+    let at: u64 = 0
+    while at < list.len() {
+        v.row_ix(at, ui.Box { gap: 4.0 }) { mut v =>
+            for i in at..std.num.min(at + 4, list.len()) {
+                let e = list[i].clone()
+                v.col("e$i", ui.Box { w: .Fixed { pt: 74.0 }, gap: 2.0, align: .Center, pad: ui.Insets.all(4.0), style: hover }) { mut v =>
+                    v.on_click(act(.Insert { word: e.name.clone() }))
+                    let url = lurkn.state.emote_url(e)
+                    let shape: f32 = if app.pictures.lookup(url) is .Some(p) { p.aspect } else { 1.0 }
+                    picture(mut v, "art", app, url, std.num.clamp(28.0 * shape, 8.0, 66.0), 28.0, l, 4.0)
+                    say_line(mut v, "name", e.name, l.p.text_dim, 11.0, 0, .Fill)
+                }
+            }
+        }
+        at += 4
+    }
+}
+
+fn activity(mut v: ui.View<Ui>, app: App, l: Look) {
+    let m = app.m
+    let list = m.activity()
+    if list.is_empty() { say(mut v, "empty", "Subs, raids and bits show up here.", l.p.text_dim, 13.0, 0) }
+    for a in list {
+        let .Some(e) = a.event else { continue }
+        let what = if e.kind is .Cheer { "${a.author.display_name}: ${e.count ?? 0} bits" } else { e.text.clone() }
+        v.col(a.id.text, ui.Box { gap: 2.0 }) { mut v =>
+            say(mut v, "what", "${clock_text(a.sent_at_ms, app.zone_s)} $what", event_ink(e.kind, l), 12.5, ui.FACE_SEMIBOLD)
+            if !a.raw_text.is_empty() { say(mut v, "text", a.raw_text, l.p.text, 12.5, 0) }
+        }
+    }
+}
+
+fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
+    let m = app.m
+    let .Some(peer) = m.peer else {
+        let list = m.conversations()
+        if list.is_empty() { say(mut v, "empty", "No whispers yet. Start one with /w name message.", l.p.text_dim, 13.0, 0) }
+        let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: 6.0 })
+        for w in list {
+            let peer = lurkn.core.User { id: w.peer_id.clone(), login: w.peer_login.clone(), display_name: w.peer_name.clone() }
+            v.col(w.peer_id.text, ui.Box { pad: ui.Insets.xy(6.0, 5.0), style: hover }) { mut v =>
+                v.on_click(act(.WhisperTo { peer: peer.clone() }))
+                say_line(mut v, "name", w.peer_name, if w.read || w.outgoing { l.p.text } else { l.p.accent }, 13.0, ui.FACE_SEMIBOLD, .Fill)
+                say_line(mut v, "body", w.body, l.p.text_dim, 12.0, 0, .Fill)
+            }
+        }
+        return
+    }
+    button(mut v, "back", "All whispers", l, .WhisperList)
+    say(mut v, "with", peer.display_name, l.p.text, 14.0, ui.FACE_SEMIBOLD)
+    v.field("draft", "Whisper", m.whisper_draft, ui.FieldSpec {}, { move text => act(.WhisperDraft { text }) })
+    v.on_key(.Enter, ui.Mods {}, act(.WhisperSend))
+    // The newest on top, next to where one types.
+    let i = m.whispers.len()
+    let shown: u64 = 0
+    while i > 0 && shown < 100 {
+        i -= 1
+        let w = m.whispers[i].clone()
+        if w.peer_id != peer.id { continue }
+        shown += 1
+        v.col(w.id, ui.Box {}) { mut v =>
+            let who = if w.outgoing { "You" } else { w.peer_name.clone() }
+            say(mut v, "who", "$who · ${clock_text(w.sent_at_ms, app.zone_s)}", l.p.text_dim, 11.5, 0)
+            say(mut v, "body", w.body, l.p.text, 13.0, 0)
+        }
+    }
+}
+
+fn card(mut v: ui.View<Ui>, app: App, a: lurkn.core.ChatAuthor, l: Look) {
+    let m = app.m
+    let login = a.login.as_str().to_owned()
+    column(mut v, a.display_name, l) { mut v =>
+        if m.profile is .Some(p) {
+            avatar(mut v, app, p.user.avatar_url, 72.0, l)
+            if !p.description.is_empty() { say(mut v, "about", p.description, l.p.text, 13.0, 0) }
+            if p.created_at_ms is .Some(at) { say(mut v, "since", "On Twitch since ${std.time.utc(std.time.Timestamp { ns: at * 1_000_000 }).date.year}", l.p.text_dim, 12.0, 0) }
+        }
+        v.row("actions", ui.Box { gap: 6.0 }) { mut v =>
+            let peer = lurkn.core.User { id: a.id.clone(), login: a.login.clone(), display_name: a.display_name.clone() }
+            button(mut v, "whisper", "Whisper", l, .WhisperTo { peer })
+            button(mut v, "page", "Twitch page", l, .OpenUrl { url: lurkn.core.twitch_channel_url(a.login) })
+        }
+        if m.can_moderate() {
+            v.row("mod", ui.Box { gap: 6.0 }) { mut v =>
+                button(mut v, "timeout", "Timeout 10 min", l, .Ban { login: login.clone(), seconds: .Some(600) })
+                button(mut v, "ban", "Ban", l, .Ban { login: login.clone(), seconds: .None })
+                button(mut v, "unban", "Unban", l, .Unban { login: login.clone() })
+            }
+        }
+        heading(mut v, "said", "In this chat", l)
+        let i = m.log.len()
+        let shown: u64 = 0
+        while i > 0 && shown < 30 {
+            i -= 1
+            if m.log[i].author.id != a.id || m.log[i].raw_text.is_empty() { continue }
+            shown += 1
+            v.col_ix(i, ui.Box {}) { mut v =>
+                say(mut v, "text", "${clock_text(m.log[i].sent_at_ms, app.zone_s)} ${m.log[i].raw_text}", l.p.text, 12.5, 0)
+            }
+        }
+    }
+}
+
+// ---- Settings ----
+
+fn switch(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, which: lurkn.state.Toggle) {
+    let base = ink(l.p.surface)
+    let clear = v.style(ui.Style {
+        bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.06)), radius: 6.0
+        color: .Some(ink(l.p.text)), font: ui.Font { size_pt: 13.0 }, pad: ui.Insets { left: 6.0, top: 5.0, right: 48.0, bottom: 5.0 }
+    })
+    let track = v.style(ui.Style { radius: 8.0, pad: ui.Insets.all(2.0), bg: .Some(if on { ink(l.p.accent) } else { ui.Color.over_srgb(base, ink(l.p.text), 0.3) }) })
+    let knob = v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.srgb(255, 255, 255, 1.0)) })
+    let edge = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 6.0, bottom: 0.0 } })
+    v.stack(key, ui.Box { h: .Fixed { pt: 28.0 } }) { mut v =>
+        v.button_box("action", label, .Fill, .Fill, clear, act(.Flip { which }))
+        v.describe_switch(on)
+        v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .End, style: edge }) { mut v =>
+            v.row("track", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 16.0 }, justify: if on { .End } else { .Start }, style: track }) { mut v =>
+                v.rect("knob", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: knob })
+            }
+        }
+    }
+}
+
+fn settings(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    let s = m.settings.clone()
+    heading(mut v, "h-chat", "CHAT", l)
+    switch(mut v, "light", "Light theme", s.theme is .Light, l, .LightTheme)
+    v.row("font", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        say_line(mut v, "label", "Text size ${s.chat.font_size}", l.p.text, 13.0, 0, .Fill)
+        button(mut v, "smaller", "−", l, .FontStep { bigger: false })
+        button(mut v, "bigger", "+", l, .FontStep { bigger: true })
+    }
+    v.row("emote", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        let size = match s.chat.emote_size { .Small => "small", .Medium => "medium", .Large => "large" }
+        say_line(mut v, "label", "Emotes: $size", l.p.text, 13.0, 0, .Fill)
+        button(mut v, "next", "Change", l, .EmoteStep)
+    }
+    switch(mut v, "time", "Timestamps", s.chat.show_timestamps, l, .Timestamps)
+    switch(mut v, "badges", "Badges", s.chat.show_badges, l, .Badges)
+    switch(mut v, "alternate", "Alternating rows", s.chat.alternate_backgrounds, l, .AlternateRows)
+    switch(mut v, "events", "Subs, raids and announcements", s.chat.show_channel_events, l, .ChannelEvents)
+    switch(mut v, "mentions", "Highlight my name", s.chat.highlight_mentions, l, .Mentions)
+    switch(mut v, "history", "Load recent messages", s.chat.history_on_join, l, .History)
+    say(mut v, "history-note", "Recent messages come from recent-messages.robotty.de, which then learns the channel you open.", l.p.text_dim, 11.5, 0)
+    heading(mut v, "h-list", "CHANNEL LIST", l)
+    switch(mut v, "offline", "Show offline channels", s.sidebar.show_offline, l, .ShowOffline)
+    heading(mut v, "h-notify", "NOTIFICATIONS", l)
+    switch(mut v, "n-live", "A channel goes live", s.notifications.live, l, .NotifyLive)
+    switch(mut v, "n-whisper", "Whispers", s.notifications.whispers, l, .NotifyWhispers)
+    switch(mut v, "n-high", "Highlights", s.notifications.highlights, l, .NotifyHighlights)
+    heading(mut v, "h-watch", "WATCHING", l)
+    switch(mut v, "sync", "One window that follows the channel", s.browser.sync_window, l, .SyncWindow)
+    switch(mut v, "sync-chat", "Its chat floats over the video", s.browser.sync_chat_layout is .Overlay, l, .SyncOverlayChat)
+    switch(mut v, "player", "Player only", s.browser.page is .Player, l, .PlayerPage)
+    switch(mut v, "window", "New browser window", s.browser.new_window, l, .NewWindow)
+    switch(mut v, "follow", "Watching opens the chat too", s.browser.follow_chat, l, .FollowChat)
+    heading(mut v, "h-obs", "OBS OVERLAY", l)
+    switch(mut v, "overlay", "Serve my chat to OBS", s.overlay.enabled, l, .Overlay)
+    if s.overlay.enabled {
+        if !m.overlay_url.is_empty() {
+            v.row("address", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                say_line(mut v, "url", m.overlay_url, l.p.text, 12.5, ui.FACE_MONO, .Fill)
+                button(mut v, "copy", "Copy", l, .Copy { text: m.overlay_url.clone() })
+            }
+        }
+        switch(mut v, "o-open", "Show the open channel instead of mine", s.overlay.source is .Open, l, .OverlayOpenChannel)
+        switch(mut v, "o-plain", "No bubbles", s.overlay.layout is .Plain, l, .OverlayPlain)
+        switch(mut v, "o-badges", "Badges", s.overlay.show_badges, l, .OverlayBadges)
+        switch(mut v, "o-outline", "Outlined text", s.overlay.outline, l, .OverlayOutline)
+        switch(mut v, "o-commands", "Hide !commands", s.overlay.hide_commands, l, .OverlayHideCommands)
+    }
+    heading(mut v, "h-rules", "RULES", l)
+    if !m.rule_error.is_empty() { say(mut v, "rule-error", m.rule_error, l.p.warn, 12.0, 0) }
+    rules(mut v, m, "highlights", "Highlight a word", .Highlights, l)
+    rules(mut v, m, "users", "Ignore a user", .IgnoredUsers, l)
+    rules(mut v, m, "phrases", "Ignore a phrase", .IgnoredPhrases, l)
+    rules(mut v, m, "filters", "Filter expression", .Filters, l)
+    rules(mut v, m, "commands", "Command: /hi Hello {1}", .Commands, l)
+    heading(mut v, "h-account", "ACCOUNT", l)
+    if m.me is .Some(me) { say(mut v, "me", "Logged in as ${me.display_name}", l.p.text, 13.0, 0) }
+    press(mut v, "logout", "Log out", .Danger, l, .Logout)
+}
+
+fn rules(mut v: ui.View<Ui>, m: lurkn.state.Model, key: str, label: str, list: lurkn.state.RuleList, l: Look) {
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        v.row("add", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.field("text", label, m.rule_draft(list), ui.FieldSpec {}, { move text => act(.RuleDraft { list, text }) })
+            v.on_key(.Enter, ui.Mods {}, act(.AddRule { list }))
+            button(mut v, "go", "Add", l, .AddRule { list })
+        }
+        let entries = m.rule_entries(list)
+        for i in 0..entries.len() {
+            v.row_ix(i, ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                say_line(mut v, "text", entries[i], l.p.text, 12.5, 0, .Fill)
+                button(mut v, "remove", "Remove", l, .RemoveRule { list, index: i })
+            }
+        }
+    }
+}

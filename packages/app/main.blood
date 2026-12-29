@@ -1,0 +1,144 @@
+/// Lurkn: a light desktop client for Twitch chat.
+namespace lurkn.app
+
+@derive(Copy, Eq)
+enum Win { Main }
+
+const BEAT_S: i64 = 5
+/// How long the loop may sleep before it looks into the inbox. Chat is drawn in batches of this.
+const BATCH_MS: u64 = 60
+/// Pictures beyond this many are checked for ones nobody can see any more.
+const PICTURE_LIMIT: u64 = 1200
+
+pub fn main() -> u8 {
+    provide { http.Client.Host } {
+        let dir = lurkn.host.data_dir() catch {
+            _ => { std.sys.Stdio.eprintln("lurkn: no folder to keep data in; set HOME or XDG_DATA_HOME"); return 1 }
+        }
+        let own = std.sys.Env.var("LURKN_CLIENT_ID") ?? ""
+        let client = if own.trim().is_empty() { lurkn.net.DEFAULT_CLIENT_ID.clone() } else { own.trim().clone() }
+        provide { lurkn.host.Keyring(dir.clone()) } {
+            provide { lurkn.net.Session.Live(client) } {
+                let app = start_app(dir) catch { _ => return 3 }
+                let lines = Lines.open()
+                let wanted = std.sync.Shared.new_mutex(lurkn.net.Wanted { channels: [], stop: false })
+                let round: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+                let to = lines.inbox.sink()
+                let say_heard = lines.heard.sink()
+                let say_watch = lines.watch_says.sink()
+                let say_overlay = lines.overlay_says.sink()
+
+                let code: u8 = scope {
+                    let t1 = fork { worker(lines.work, round, to) }
+                    let t2 = fork { worker(lines.work, round, to) }
+                    let t3 = fork { worker(lines.work, round, to) }
+                    let t4 = fork { keeper(lines.files, dir, to) }
+                    let t5 = fork { painter(lines.art, to) }
+                    let t6 = fork { painter(lines.art, to) }
+                    let t7 = fork { painter(lines.art, to) }
+                    let t8 = fork { painter(lines.art, to) }
+                    let t9 = fork { listener(lines.chat, wanted, say_heard) }
+                    let t10 = fork { page_host(lines.watch, lines.watch_news, say_watch) }
+                    let t11 = fork { page_host(lines.overlay, lines.overlay_news, say_overlay) }
+                    // Only this thread may reach the window system, so only it is given one.
+                    let result = provide { ui.WindowHost } { window_loop(mut app, lines, wanted, round) }
+
+                    // Closed channels still hand out what is queued, so every save is written; cancelling
+                    // ends what waits for the network.
+                    std.sync.Shared.with_mutex(wanted) { mut w => w.stop = true }
+                    let _ = lines.watch_news.send(.Stop)
+                    let _ = lines.overlay_news.send(.Stop)
+                    lines.work.close()
+                    lines.files.close()
+                    lines.art.close()
+                    lines.chat.close()
+                    lines.watch.close()
+                    lines.overlay.close()
+                    let _ = std.tasks.Task.join<(), std.tasks.NoError>(move t4)
+                    std.tasks.Task.cancel(move t1)
+                    std.tasks.Task.cancel(move t2)
+                    std.tasks.Task.cancel(move t3)
+                    std.tasks.Task.cancel(move t5)
+                    std.tasks.Task.cancel(move t6)
+                    std.tasks.Task.cancel(move t7)
+                    std.tasks.Task.cancel(move t8)
+                    std.tasks.Task.cancel(move t9)
+                    std.tasks.Task.cancel(move t10)
+                    std.tasks.Task.cancel(move t11)
+                    result
+                }
+                to.release()
+                say_heard.release()
+                say_watch.release()
+                say_overlay.release()
+                wanted.release_mutex()
+                lines.release()
+                code
+            }
+        }
+    }
+}
+
+/// The channels between the window's loop and the tasks.
+struct Lines {
+    work: std.sync.Channel<Work>
+    files: std.sync.Channel<lurkn.state.Job>
+    art: std.sync.Channel<str>
+    chat: std.sync.Channel<ChatOrder>
+    watch: std.sync.Channel<PageOrder>
+    watch_news: std.sync.Channel<lurkn.pages.PageNews>
+    overlay: std.sync.Channel<PageOrder>
+    overlay_news: std.sync.Channel<lurkn.pages.PageNews>
+    inbox: std.sync.Channel<Inbox>
+    heard: std.sync.Channel<lurkn.net.ChatNews>
+    watch_says: std.sync.Channel<lurkn.pages.PageReport>
+    overlay_says: std.sync.Channel<lurkn.pages.PageReport>
+}
+
+fn Lines.open() -> Lines {
+    Lines {
+        work: std.sync.Channel.unbounded(), files: std.sync.Channel.unbounded(), art: std.sync.Channel.unbounded()
+        chat: std.sync.Channel.unbounded(), watch: std.sync.Channel.unbounded(), watch_news: std.sync.Channel.unbounded()
+        overlay: std.sync.Channel.unbounded(), overlay_news: std.sync.Channel.unbounded(), inbox: std.sync.Channel.unbounded()
+        heard: std.sync.Channel.unbounded(), watch_says: std.sync.Channel.unbounded(), overlay_says: std.sync.Channel.unbounded()
+    }
+}
+
+fn Lines.release(move l: Lines) {
+    let Lines { work, files, art, chat, watch, watch_news, overlay, overlay_news, inbox, heard, watch_says, overlay_says } = move l
+    work.release()
+    files.release()
+    art.release()
+    chat.release()
+    watch.release()
+    watch_news.release()
+    overlay.release()
+    overlay_news.release()
+    inbox.release()
+    heard.release()
+    watch_says.release()
+    overlay_says.release()
+}
+
+/// What the loop knows about the served pages.
+struct Pages {
+    watching: bool = false
+    watch_url: str = ""
+    /// The reader asked for a window: one has to open if none is listening.
+    opening: bool = false
+    overlay: bool = false
+    overlay_port: u16 = 0
+    login_round: u64 = 0
+    listening: bool = false
+}
+
+/// The state as the last run left it.
+fn start_app(dir: str) -> App needs { std.sys.Fs, std.sys.Random } fails { std.os.Errno } {
+    let settings = lurkn.host.load_settings(dir)
+    let cache = lurkn.host.load_cache(dir)
+    let seed = std.sys.Random.bytes(16)?
+    let key_bytes: [u8; 16] = [0; 16]
+    for i in 0..16 { key_bytes[i] = seed[i] }
+    let model = lurkn.state.Model.new(std.crypto.SipKey.from_bytes(key_bytes), settings, cache.follows.clone(), cache.last_channel, lurkn.host.load_whispers(dir))
+    App { m: model, pictures: Map.new() }
+}

@@ -29,11 +29,6 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         }
         .Reply { id } => { m.reply_to = .Some(id.clone()); m.menu = .None; m.jobs.push(.FocusComposer) }
         .Scroll { by } => scroll(mut m, by)
-        .ScrollSidebar { by } => {
-            let next = m.sidebar_skip.to_i64() + by
-            let most = m.follows.len().to_i64()
-            m.sidebar_skip = std.num.clamp(next, 0, if most > 0 { most - 1 } else { 0 }).to_u64()
-        }
         .Newest => { m.anchor = .None; m.unseen = 0 }
         .Menu { id } => m.menu = .Some(id.clone())
         .Card { user } => {
@@ -267,7 +262,7 @@ priv fn flip(mut m: Model, which: Toggle) {
         .ChannelEvents => m.settings.chat.show_channel_events = !m.settings.chat.show_channel_events
         .Mentions => m.settings.chat.highlight_mentions = !m.settings.chat.highlight_mentions
         .History => m.settings.chat.history_on_join = !m.settings.chat.history_on_join
-        .ShowOffline => { m.settings.sidebar.show_offline = !m.settings.sidebar.show_offline; m.sidebar_skip = 0 }
+        .ShowOffline => m.settings.sidebar.show_offline = !m.settings.sidebar.show_offline
         .NotifyLive => m.settings.notifications.live = !m.settings.notifications.live
         .NotifyWhispers => m.settings.notifications.whispers = !m.settings.notifications.whispers
         .NotifyHighlights => m.settings.notifications.highlights = !m.settings.notifications.highlights

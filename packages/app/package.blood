@@ -1,0 +1,19 @@
+/// The program: the window, the tasks behind it, and nothing that could be decided elsewhere.
+Package {
+    name: "lurkn.app"
+    version: "0.1.0"
+    entry: "lurkn.app.main"
+    deps: [
+        Dep { name: "lurkn.core", caps: [] }
+        Dep { name: "lurkn.wire", caps: [] }
+        Dep { name: "lurkn.state", caps: [] }
+        Dep { name: "lurkn.net", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "lurkn.host", caps: [.Clock, .Fs, .Process, .Env] }
+        Dep { name: "lurkn.pages", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
+}

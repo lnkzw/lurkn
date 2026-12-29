@@ -1,0 +1,108 @@
+/// Draws every view with made-up data into PNG files, without a window or an account:
+/// `scripts/preview.sh`. The pictures are real emotes, so the providers are needed once.
+namespace lurkn.app.preview
+
+priv struct Shot { name: str, act: Vec<lurkn.state.Msg> }
+
+priv fn person(id: str, name: str) -> lurkn.core.User fails { lurkn.core.LoginError } {
+    lurkn.core.User { id: lurkn.core.UserId { text: id.clone() }, login: lurkn.core.Login.parse(std.text.lower(name))?, display_name: name.clone() }
+}
+
+priv const NOW: i64 = 1_767_000_000_000
+
+priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.LoginError } {
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .None, [])
+    m.hear(.Tick { now_ms: NOW })
+    m.hear(.LoggedIn { me: person("1", "Reader")? })
+    let names = ["NightOwlPlays", "PixelForge", "SpeedrunSally", "CozyCorner", "RetroRudi"]
+    let follows: Vec<lurkn.core.FollowedChannel> = []
+    for i in 0..names.len() {
+        let user = person("${i + 10}", names[i])?
+        let live = i < 3
+        follows.push(lurkn.core.FollowedChannel {
+            channel: lurkn.core.TwitchChannel { user: user.clone() }
+            stream: if live { .Some(lurkn.core.Stream {
+                channel_id: user.id.clone(), title: "Blind playthrough, day ${i + 1} — no spoilers please"
+                category: .Some(lurkn.core.Category { id: "1", name: "Hollow Knight: Silksong" })
+                viewer_count: (12480 / (i + 1)).to_u32(), started_at_ms: NOW - 7_000_000 * (i.to_i64() + 1)
+            }) } else { .None }
+        })
+    }
+    m.hear(.Follows { list: follows })
+    m.hear(.GlobalEmotes { sets: lurkn.net.global_emotes() })
+    m.act(.Pick { login: "nightowlplays" })
+    m.hear(.Link { state: .Connected })
+    m.hear(.Moderates { channels: ["10"] })
+    m.hear(.Room { channel: lurkn.core.UserId { text: "10" }, state: lurkn.core.RoomState { slow_seconds: .Some(10) } })
+    let lines = [
+        "hello everyone, first time here", "that jump was clean Clap", "catJAM catJAM catJAM"
+        "this is a rather long message to see how the lines break when somebody has a lot to say about the boss fight that just happened, and then keeps going"
+        "schöne Grüße aus Köln 🎉 https://example.com/a/very/long/path", "@Reader have you seen this? EZ"
+        "RainTime SadCat", "gg", "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+    for i in 0..lines.len() {
+        let u = person("${50 + i}", ["Blue_Fan", "Kai", "MoonMoth"][i % 3])?
+        let color = if i % 3 == 0 { lurkn.core.Rgb { r: 0, g: 0, b: 255 } } else { lurkn.core.Rgb { r: 255, g: 127, b: 80 } }
+        m.hear(.Chat { event: .Message { message: lurkn.core.ChatMessage {
+            id: lurkn.core.MessageId { text: "m$i" }, channel_id: lurkn.core.UserId { text: "10" }
+            author: lurkn.core.ChatAuthor { id: u.id.clone(), login: u.login.clone(), display_name: u.display_name.clone(), color: .Some(color) }
+            tokens: [.Text { text: lines[i].clone() }], raw_text: lines[i].clone(), sent_at_ms: NOW + i.to_i64() * 1000
+        } } })
+    }
+    let app = lurkn.app.App { m, pictures: Map.new() }
+    app
+}
+
+priv fn shots() -> Vec<Shot> {
+    [
+        Shot { name: "chat", act: [] }
+        Shot { name: "menu", act: [.Menu { id: "m1" }] }
+        Shot { name: "settings", act: [.Dismiss, .Show { panel: .Settings }] }
+        Shot { name: "emotes", act: [.Show { panel: .Emotes }] }
+        Shot { name: "complete", act: [.Dismiss, .Draft { text: "nice :cl" }] }
+        Shot { name: "light", act: [.Draft { text: "" }, .Flip { which: .LightTheme }] }
+        Shot { name: "login", act: [.Logout] }
+    ]
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, http.Client.Host } {
+        let dir = std.sys.Env.arg(0) ?? "build"
+        let app = sample() catch { _ => return 2 }
+        let r = ui.app.Runner.open_headless<lurkn.app.Win, lurkn.app.Ui>(.Scale1x)
+        defer r.close()
+        let list = shots()
+        let at: u64 = 0
+        let frames: u64 = 0
+        r.set_idle_wait_ms(20)
+        while r.next(
+            mut app,
+            { a, mut sh => lurkn.app.declare(a, mut sh) },
+            { _w, a, mut v => lurkn.app.draw(a, mut v) },
+            { mut _a, move _m, mut _c => () },
+        ) {
+            let _ = app.m.take_jobs()
+            r.invalidate(.Main)
+            {
+                for url in app.m.pictures() {
+                    if app.pictures.contains(url) { continue }
+                    let art: Option<lurkn.app.Art> = try { .Some(lurkn.app.decode_art(lurkn.net.image(url)?)?) } catch { _ => .None }
+                    lurkn.app.hang(mut app, url, art, mut r)
+                }
+            }
+            frames += 1
+            if frames < 4 || frames % 4 != 0 { continue }
+            if frames > 4 {
+                let path = "$dir/${list[at].name}.png"
+                let ok = false
+                let _ = r.with_window(.Main) { mut w => ok = w.screenshot(path) }
+                std.sys.Stdio.eprintln("$path $ok")
+                at += 1
+                if at == list.len() { return 0 }
+            }
+            for msg in list[at].act { app.m.act(msg) }
+            app.m.hear(.Tick { now_ms: NOW })
+        }
+        1
+    }
+}

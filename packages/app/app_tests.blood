@@ -1,0 +1,51 @@
+namespace lurkn.app
+
+const INK: lurkn.core.Rgb = lurkn.core.Rgb { r: 1, g: 2, b: 3 }
+
+/// Every byte is ten points wide.
+priv fn atoms_of(text: str) -> Vec<Atom> {
+    [Atom { text: w.clone(), ink: INK, w: w.len().to_f32() * 10.0 } for w in word_spans(text)]
+}
+priv fn fits_ten(text: str, _face: u8, room: f32) -> u64 { std.num.min((room / 10.0).to_u64(), text.len()) }
+priv fn texts(rows: Vec<FlowRow>) -> Vec<str> { [r.atoms[0].text.clone() for r in rows] }
+
+test "words break into rows and join again inside one" {
+    let rows = flow(atoms_of("one two three"), 90.0, 16.0, fits_ten)
+    assert texts(rows) == ["one two ", "three"]
+    assert rows[0].atoms.len() == 1
+}
+
+test "a word longer than a row is cut, not lost" {
+    let rows = flow(atoms_of("ab abcdefghijkl"), 50.0, 16.0, fits_ten)
+    let all = ""
+    for r in rows { for a in r.atoms { all = std.text.concat(all, a.text) } }
+    assert all == "ab abcdefghijkl"
+    for r in rows {
+        let w: f32 = 0.0
+        for a in r.atoms { w += a.w }
+        assert w <= 50.5
+    }
+}
+
+test "an emote makes its row taller, and only its own" {
+    let atoms = atoms_of("aaaa ")
+    atoms.push(Atom { url: "u", ink: INK, w: 28.0, h: 28.0 })
+    atoms.append_cloned(atoms_of("bbbbbbbb"))
+    let rows = flow(atoms, 85.0, 16.0, fits_ten)
+    assert rows.len() == 2
+    assert rows[0].h == 28.0
+    assert rows[1].h == 16.0
+}
+
+test "a picture plays its frames by their own time" {
+    let ids = [ui.ImageId.external(ui.ExternalSlot { raw: 1 }), ui.ImageId.external(ui.ExternalSlot { raw: 2 })]
+    let p = Picture { frames: ids.to_vec(), delays: [100, 50], length_ms: 150, aspect: 1.0 }
+    assert p.at(0) == ids[0]
+    assert p.at(120) == ids[1]
+    assert p.at(150) == ids[0]
+}
+
+test "bytes that are no picture are refused" {
+    assert (try decode_art([1, 2, 3, 4])) is .Err
+    assert (try decode_art([])) is .Err
+}

@@ -41,7 +41,6 @@ pub struct Model {
     pub follows: Vec<lurkn.core.FollowedChannel>
     pub loading: bool
     pub stale: str
-    pub sidebar_skip: u64
 
     pub channel: Option<lurkn.core.FollowedChannel>
     pub log: Vec<lurkn.core.ChatMessage>
@@ -105,7 +104,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
     }
     Model {
         phase: .Starting, me: .None, now_ms: 0, settings: settings.clone(), follows, loading: false, stale: ""
-        sidebar_skip: 0, channel, log: [], trimmed: 0, anchor: .None, unseen: 0, joined: false, link: .Idle
+        channel, log: [], trimmed: 0, anchor: .None, unseen: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
         panel: .None, menu: .None, card: .None, profile: .None, search: "", searching: false, hits: []
         whispers, peer: .None, whisper_draft: "", drafts: RuleDrafts {}, rule_error: "", overlay_url: "", key
@@ -202,6 +201,14 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
         }
         for t in message.tokens { if t is .Emote { emote } { out.push(emote_url(emote)) } }
     }
+    if m.panel is .Emotes { for e in m.picker() { out.push(emote_url(e)) } }
+    out
+}
+
+/// The emotes the picker offers.
+pub fn Model.picker(m: Model) -> Vec<lurkn.core.Emote> {
+    let out: Vec<lurkn.core.Emote> = []
+    for name in m.emotes.complete("", 160) { if m.emotes.get(name) is .Some(e) { out.push(e.clone()) } }
     out
 }
 

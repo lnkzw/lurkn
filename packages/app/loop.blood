@@ -1,0 +1,286 @@
+/// The window's loop: news in, a frame, jobs out. Only this thread touches the state.
+namespace lurkn.app
+
+fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
+    let name = if app.m.channel is .Some(c) { "${c.channel.user.display_name} — Lurkn" } else { "Lurkn" }
+    let size = ui.Size { w: 1080.0, h: 720.0 }
+    sh.window_with(.Main, name, ui.app.WindowSpec {
+        kind: .Standard { initial_size: size, min: .Some(ui.Size { w: 760.0, h: 420.0 }) }
+        theme: look_of(app.m).theme, capacity: 2048
+    })
+    sh.every("beat", std.time.seconds(BEAT_S), .Beat)
+    if app.lively { sh.every("frame", std.time.millis(100), .Frame) }
+}
+
+fn window_loop(
+    mut app: App, lines: Lines
+    wanted: std.sync.Shared<std.sync.Mutex<lurkn.net.Wanted>>, round: std.sync.Atomic<u64>
+) -> u8 needs { ui.WindowHost, lurkn.net.Session, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let r = ui.app.Runner.open<Win, Ui>()
+    defer r.close()
+    r.set_idle_wait_ms(BATCH_MS)
+    let pages = Pages {}
+    beat(mut app)
+    let _ = lines.work.send(.Restore)
+    let seen = false
+    while r.next(
+        mut app,
+        { a, mut sh => declare(a, mut sh) },
+        { _w, a, mut v => draw(a, mut v) },
+        { mut a, move msg, mut cmds => update(mut a, msg, mut cmds) },
+    ) {
+        if !seen {
+            if r.has_open_error(.Main) { return 2 }
+            seen = r.is_open(.Main)
+        }
+        let changed = take_news(mut app, mut pages, lines, mut r)
+        let jobs = app.m.take_jobs()
+        for job in jobs { hand_out(mut app, job, lines, mut pages, wanted, round, mut r) }
+        if changed || !jobs.is_empty() {
+            overlay_follows_settings(app, mut pages, lines)
+            order_pictures(mut app, lines, mut r)
+            r.invalidate(.Main)
+        }
+    }
+    0
+}
+
+fn beat(mut app: App) needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    app.zone_s = std.sys.Clock.zone_offset(now) ?? app.zone_s
+    app.m.hear(.Tick { now_ms: now.ns / 1_000_000 })
+}
+
+fn update(mut app: App, msg: Ui, mut cmds: ui.Cmds<Ui>) needs { std.sys.Clock } {
+    match msg {
+        .Frame => app.clock_ms += 100
+        .Beat => beat(mut app)
+        .Act(what) => {
+            let before = app.m.draft.clone()
+            app.m.act(what)
+            // Whatever put words into the composer wants the reader to go on typing.
+            let picked = what is .Pick || what is .Reply || what is .Insert || what is .Complete || what is .AcceptCompletion
+            if picked || (what is .Submit && before != app.m.draft) { cmds.focus(composer_id()) }
+        }
+    }
+}
+
+/// Takes in everything that arrived since the last frame. Answers whether anything did.
+fn take_news(
+    mut app: App
+    mut pages: Pages, lines: Lines, mut r: ui.app.Runner<Win, Ui>
+) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let items: Vec<Inbox> = []
+    let _ = lines.inbox.drain(mut items)
+    let chat: Vec<lurkn.net.ChatNews> = []
+    let _ = lines.heard.drain(mut chat)
+    let watch: Vec<lurkn.pages.PageReport> = []
+    let _ = lines.watch_says.drain(mut watch)
+    let overlay: Vec<lurkn.pages.PageReport> = []
+    let _ = lines.overlay_says.drain(mut overlay)
+    for item in items {
+        match item {
+            .News { news } => app.m.hear(news)
+            .Drawn { url, art } => hang(mut app, url, art, mut r)
+            .Page => ()
+        }
+    }
+    for c in chat { app.m.hear(news_of(c)) }
+    for report in watch { watch_said(mut app, report, mut pages, lines) }
+    for report in overlay { overlay_said(mut app, report, mut pages) }
+    !(items.is_empty() && chat.is_empty() && watch.is_empty() && overlay.is_empty())
+}
+
+fn news_of(c: lurkn.net.ChatNews) -> lurkn.state.News {
+    match c {
+        .Event { event } => .Chat { event: event.clone() }
+        .NotJoined { channel, why } => .NotJoined { channel: channel.clone(), why: why.clone() }
+        .Link { state } => .Link { state: match state {
+            .Connecting => .Connecting
+            .Connected => .Connected
+            .Waiting { attempt } => .Waiting { attempt }
+            .Stopped { why } => .Stopped { why: why.clone() }
+        } }
+    }
+}
+
+fn watch_said(mut app: App, report: lurkn.pages.PageReport, mut pages: Pages, lines: Lines)
+needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    match report {
+        .Ready { url } => pages.watch_url = url.clone()
+        .Switched { windows, .. } => {
+            if windows == 0 && pages.opening && !pages.watch_url.is_empty() {
+                open_window(pages.watch_url, app.m.settings.browser, lines.inbox)
+            }
+            pages.opening = false
+        }
+        .Font(step) => app.m.hear(.PageFont { bigger: step is .Bigger })
+        .Ended { reason } => {
+            pages.watching = false
+            pages.watch_url = ""
+            if reason is .Some(why) { app.m.hear(.Failed { why: "The synced window: $why" }) }
+        }
+    }
+}
+
+fn overlay_said(mut app: App, report: lurkn.pages.PageReport, mut pages: Pages) {
+    match report {
+        .Ready { url } => app.m.hear(.OverlayAt { url: url.clone() })
+        .Ended { reason } => {
+            app.m.hear(.OverlayAt { url: "" })
+            if reason is .Some(why) { app.m.hear(.Failed { why: "The OBS overlay on port ${pages.overlay_port}: $why" }) }
+        }
+        _ => ()
+    }
+}
+
+/// Starts or stops the overlay's server when its switch moved.
+fn overlay_follows_settings(app: App, mut pages: Pages, lines: Lines) {
+    let want = app.m.settings.overlay.enabled && app.m.phase is .Ready
+    if want == pages.overlay { return }
+    pages.overlay = want
+    if !want { let _ = lines.overlay_news.send(.Stop); return }
+    pages.overlay_port = app.m.settings.overlay.port
+    let _ = lines.overlay.send(PageOrder { kind: .Overlay { port: pages.overlay_port }, settings: app.m.settings.clone(), palette: look_of(app.m).p })
+}
+
+fn to_pages(app: App, pages: Pages, lines: Lines, channel: lurkn.core.UserId, news: || -> lurkn.pages.PageNews) {
+    let open = if app.m.channel is .Some(c) { c.channel.user.id == channel } else { false }
+    let mine = if app.m.me is .Some(me) { me.id == channel } else { false }
+    if pages.watching && open { let _ = lines.watch_news.send(news()) }
+    let source = if app.m.settings.overlay.source is .Own { mine } else { open }
+    if pages.overlay && source { let _ = lines.overlay_news.send(news()) }
+}
+
+fn watch(app: App, login: lurkn.core.Login, mut pages: Pages, lines: Lines) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if !app.m.settings.browser.sync_window {
+        let url = if app.m.settings.browser.page is .Player { lurkn.core.twitch_player_url(login) } else { lurkn.core.twitch_channel_url(login) }
+        open_window(url, app.m.settings.browser, lines.inbox)
+        return
+    }
+    if !pages.watching {
+        pages.watching = true
+        let _ = lines.watch.send(PageOrder { kind: .Watch, settings: app.m.settings.clone(), palette: look_of(app.m).p })
+        if app.m.channel is .Some(c) {
+            let _ = lines.watch_news.send(.Reading(.Some(c.channel.user.login.clone())))
+            let _ = lines.watch_news.send(.History(shown_log(app)))
+        }
+    }
+    pages.opening = true
+    let _ = lines.watch_news.send(.Channel(login.clone()))
+}
+
+fn shown_log(app: App) -> Vec<lurkn.core.ChatMessage> { [m.clone() for m in app.m.log if app.m.shows(m)] }
+
+fn hand_out(
+    mut app: App, job: lurkn.state.Job, lines: Lines, mut pages: Pages
+    wanted: std.sync.Shared<std.sync.Mutex<lurkn.net.Wanted>>, round: std.sync.Atomic<u64>, mut r: ui.app.Runner<Win, Ui>
+) needs { ui.WindowHost, lurkn.net.Session, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    match job {
+        .Login => {
+            let mine = round.fetch_add(1, .AcqRel) + 1
+            let _ = lines.work.send(.Login { round: mine })
+        }
+        .CancelLogin => { let _ = round.fetch_add(1, .AcqRel) }
+        .Listen { channels } => {
+            let on = !channels.is_empty() || app.m.me is .Some
+            std.sync.Shared.with_mutex(wanted) { mut w => { w.channels = channels.clone(); w.stop = !on } }
+            if on && !pages.listening {
+                if app.m.me is .Some(me) {
+                    pages.listening = true
+                    let whispers = lurkn.net.Session.granted(lurkn.core.WHISPER_SCOPES)
+                    let _ = lines.chat.send(ChatOrder { me: me.id.clone(), whispers })
+                }
+            }
+            if !on { pages.listening = false }
+        }
+        .Watch { login } => watch(app, login, mut pages, lines)
+        .Copy { text } => {
+            let ok = false
+            let _ = r.with_window(.Main) { mut w => ok = w.clipboard_write(text) }
+            if !ok { app.m.hear(.Failed { why: "Could not copy" }) }
+        }
+        .SaveSettings { settings } => {
+            let palette = look_of(app.m).p
+            if pages.watching { let _ = lines.watch_news.send(.Look { settings: settings.clone(), palette }) }
+            if pages.overlay { let _ = lines.overlay_news.send(.Look { settings: settings.clone(), palette }) }
+            let _ = lines.files.send(job.clone())
+        }
+        .SaveCache | .SaveWhispers | .ForgetAccount => { let _ = lines.files.send(job.clone()) }
+        .PageChannel { channel } => {
+            if pages.watching {
+                let _ = lines.watch_news.send(.Reading(.Some(channel.login.clone())))
+                let _ = lines.watch_news.send(.Channel(channel.login.clone()))
+            }
+            if pages.overlay && app.m.settings.overlay.source is .Open {
+                let _ = lines.overlay_news.send(.Reading(.Some(channel.login.clone())))
+            }
+        }
+        .PageMessages { channel, list } => {
+            let shown: Vec<lurkn.core.ChatMessage> = [m.clone() for m in list if app.m.shows(m)]
+            if !shown.is_empty() { to_pages(app, pages, lines, channel, { => .Messages(shown.clone()) }) }
+        }
+        .PageHistory { channel, list } => to_pages(app, pages, lines, channel, { => .History(list.clone()) })
+        .PageDelete { channel, id } => to_pages(app, pages, lines, channel, { => .Delete(id.clone()) })
+        .PageClearUser { channel, login } => to_pages(app, pages, lines, channel, { => .ClearUser(login.clone()) })
+        .PageClear { channel } => to_pages(app, pages, lines, channel, { => .Clear })
+        .FocusComposer => ()
+        _ => {
+            let me = if app.m.me is .Some(u) { u.id.clone() } else { lurkn.core.UserId { text: "" } }
+            let _ = lines.work.send(.Do { me, job: job.clone() })
+        }
+    }
+}
+
+// ---- Pictures ----
+
+/// Asks for every picture the state shows and the window does not have, and lets go of the
+/// ones nobody shows any more.
+fn order_pictures(mut app: App, lines: Lines, mut r: ui.app.Runner<Win, Ui>) needs { ui.WindowHost } {
+    let urls = app.m.pictures()
+    for url in urls {
+        if app.pictures.contains(url) { continue }
+        app.pictures.insert(url.clone(), Picture { frames: [], delays: [], length_ms: 0, aspect: 1.0 })
+        let _ = lines.art.send(url.clone())
+    }
+    app.lively = moves(app)
+    if app.pictures.len() <= PICTURE_LIMIT { return }
+    let used: Map<str, bool> = Map.new()
+    for url in urls { used.insert(url.clone(), true) }
+    let gone: Vec<str> = [url.clone() for (url, _p) in app.pictures.entries() if !used.contains(url)]
+    for url in gone {
+        if app.pictures.lookup(url) is .Some(p) {
+            let ids = p.frames.clone()
+            let _ = r.with_window(.Main) { mut w => for id in ids { w.release_image(id) } }
+        }
+        let _ = app.pictures.remove(url)
+    }
+}
+
+/// Whether one of the latest messages holds a picture that moves.
+fn moves(app: App) -> bool {
+    let i = app.m.log.len()
+    let looked: u64 = 0
+    while i > 0 && looked < 40 {
+        i -= 1
+        looked += 1
+        for t in app.m.log[i].tokens {
+            if t is .Emote { emote } {
+                if app.pictures.lookup(lurkn.state.emote_url(emote)) is .Some(p) && p.frames.len() > 1 { return true }
+            }
+        }
+    }
+    false
+}
+
+fn hang(mut app: App, url: str, art: Option<Art>, mut r: ui.app.Runner<Win, Ui>) needs { ui.WindowHost } {
+    let .Some(a) = art else { return }
+    let ids: Vec<ui.ImageId> = []
+    let _ = r.with_window(.Main) { mut w =>
+        for f in a.frames { ids.push(w.upload_image(f, a.w.to_u64(), a.h.to_u64())) }
+    }
+    if ids.is_empty() { return }
+    let length: u64 = 0
+    for d in a.delays { length += d.to_u64() }
+    app.pictures.insert(url.clone(), Picture { frames: ids, delays: a.delays.clone(), length_ms: length, aspect: a.w.to_f32() / a.h.to_f32() })
+}

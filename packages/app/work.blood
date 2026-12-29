@@ -1,0 +1,256 @@
+/// The tasks behind the window. Each takes orders from a channel and answers into the inbox.
+namespace lurkn.app
+
+/// Everything the window's loop takes in between two frames.
+pub enum Inbox {
+    News { news: lurkn.state.News }
+    Drawn { url: str, art: Option<Art> }
+    Page { watch: bool, report: lurkn.pages.PageReport }
+}
+
+pub enum Work {
+    Restore
+    Login { round: u64 }
+    /// `me` is the account the job runs as.
+    Do { me: lurkn.core.UserId, job: lurkn.state.Job }
+}
+
+pub struct ChatOrder { me: lurkn.core.UserId, whispers: bool }
+pub struct PageOrder { kind: lurkn.pages.PageKind, settings: lurkn.core.Settings, palette: lurkn.core.Palette }
+
+priv fn tell(to: std.sync.Sink<Inbox>, news: lurkn.state.News) { let _ = to.send(.News { news: news.clone() }) }
+priv fn failed(to: std.sync.Sink<Inbox>, e: lurkn.net.NetError) { tell(to, .Failed { why: e.describe() }) }
+
+/// Runs orders until the channel closes. Several of these share one channel.
+pub fn worker(orders: std.sync.Channel<Work>, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
+needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process } {
+    while true {
+        let order = orders.recv() ?? return
+        match order {
+            .Restore => restore(to)
+            .Login { round: mine } => log_in(mine, round, to)
+            .Do { me, job } => run(me, job, to)
+        }
+    }
+}
+
+priv fn restore(to: std.sync.Sink<Inbox>) needs { http.Client, lurkn.net.Session, std.sys.Clock } {
+    let who: Option<lurkn.net.Identity> = lurkn.net.restore_login() catch {
+        e => { tell(to, .LoggedOut { why: e.describe() }); return }
+    }
+    match who {
+        .Some(id) => welcome(id, to)
+        .None => tell(to, .LoggedOut { why: "" })
+    }
+}
+
+priv fn welcome(id: lurkn.net.Identity, to: std.sync.Sink<Inbox>) needs { http.Client, lurkn.net.Session, std.sys.Clock } {
+    let me = lurkn.core.User { id: id.id.clone(), login: id.login.clone(), display_name: id.login.as_str().to_owned() }
+    // The picture and the capitals of the name are nice to have, not a condition.
+    if (lurkn.net.profile(id.id) ?? .None) is .Some(p) { me = p.user.clone() }
+    tell(to, .LoggedIn { me: me.clone() })
+    if (try lurkn.net.moderated_channels(me.id)) is .Ok(channels) { tell(to, .Moderates { channels }) }
+}
+
+priv fn log_in(mine: u64, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
+needs { http.Client, lurkn.net.Session, std.sys.Clock } {
+    let extra: Vec<str> = []
+    for s in lurkn.core.WHISPER_SCOPES { extra.push(s.clone()) }
+    for s in lurkn.core.MODERATION_SCOPES { extra.push(s.clone()) }
+    let prompt = lurkn.net.begin_login(extra) catch { e => { tell(to, .LoggedOut { why: e.describe() }); return } }
+    if round.load(.Acquire) != mine { return }
+    tell(to, .LoginCode { code: prompt.user_code.clone(), url: prompt.verification_uri.clone() })
+    let pause = prompt.interval_s
+    while true {
+        std.sys.Clock.sleep(std.time.seconds(pause.to_i64()))
+        // Cancelled, or replaced by a newer attempt.
+        if round.load(.Acquire) != mine { return }
+        let step = lurkn.net.poll_login(prompt) catch {
+            e => {
+                if e.is_transient() { continue }
+                tell(to, .LoggedOut { why: e.describe() })
+                return
+            }
+        }
+        match step {
+            .Pending => ()
+            .SlowDown => pause += 5
+            .Expired => { tell(to, .LoggedOut { why: "The code ran out. Try again." }); return }
+            .Denied => { tell(to, .LoggedOut { why: "The login was declined on Twitch." }); return }
+            .Incomplete => { tell(to, .LoggedOut { why: "Twitch granted less than Lurkn needs. Try again." }); return }
+            .Done(id) => { welcome(id, to); return }
+        }
+    }
+}
+
+priv fn badge_arts(channel: Option<lurkn.core.UserId>) -> Vec<lurkn.state.BadgeArt>
+needs { http.Client, lurkn.net.Session, std.sys.Clock } {
+    let list = lurkn.net.badges(channel) ?? return []
+    [lurkn.state.BadgeArt { set_id: b.set_id.clone(), version: b.version.clone(), url: b.url.clone(), title: b.title.clone() } for b in list]
+}
+
+priv fn load_channel(c: lurkn.core.TwitchChannel, history: bool, to: std.sync.Sink<Inbox>)
+needs { http.Client, lurkn.net.Session, std.sys.Clock } {
+    let id = c.user.id.clone()
+    tell(to, .Badges { channel: .Some(id.clone()), list: badge_arts(.Some(id.clone())) })
+    if (try lurkn.net.channel_state(c.user)) is .Ok(info) { tell(to, .ChannelInfo { info }) }
+    if (try lurkn.net.room_state(id)) is .Ok(state) { tell(to, .Room { channel: id.clone(), state }) }
+    tell(to, .ChannelEmotes { channel: id.clone(), sets: lurkn.net.channel_emotes(id) })
+    if history {
+        if (try lurkn.net.history(c, 100)) is .Ok(list) { tell(to, .History { channel: id, list }) }
+    }
+}
+
+/// The account behind a login, or the reason to tell the reader.
+priv fn account(login: str) -> lurkn.core.User
+needs { http.Client, lurkn.net.Session, std.sys.Clock } fails { lurkn.net.NetError } {
+    let parsed = lurkn.core.Login.parse(lurkn.core.normalize_login(login)) ?? fail lurkn.net.NetError.Unreadable("name")
+    let found = lurkn.net.user_by_login(parsed)?
+    if found is .Some(u) { return u.clone() }
+    fail lurkn.net.NetError.Refused { status: 404, message: "No such user: $login" }
+}
+
+priv fn moderate(channel: lurkn.core.UserId, me: lurkn.core.UserId, command: lurkn.core.SlashCommand)
+needs { http.Client, lurkn.net.Session, std.sys.Clock } fails { lurkn.net.NetError } {
+    match command {
+        .Ban { login, reason } => lurkn.net.ban(channel, me, account(login)?.id, .None, reason)?
+        .Timeout { login, seconds, reason } => lurkn.net.ban(channel, me, account(login)?.id, .Some(seconds), reason)?
+        .Unban { login } => lurkn.net.unban(channel, me, account(login)?.id)?
+        .Clear => lurkn.net.delete_message(channel, me, .None)?
+        .Announce { text } => lurkn.net.announce(channel, me, text)?
+        .Room(change) => lurkn.net.change_room(channel, me, change)?
+        .Whisper => ()
+    }
+}
+
+priv fn whisper(me: lurkn.core.UserId, to_login: str, text: str) -> lurkn.core.Whisper
+needs { http.Client, lurkn.net.Session, std.sys.Clock } fails { lurkn.net.NetError } {
+    let peer = account(to_login)?
+    lurkn.net.send_whisper(me, peer.id, text)?
+    let now = lurkn.net.now_ms()
+    lurkn.core.Whisper {
+        id: "sent-$now", peer_id: peer.id.clone(), peer_login: peer.login.clone(), peer_name: peer.display_name.clone()
+        outgoing: true, body: text.clone(), sent_at_ms: now, read: true
+    }
+}
+
+priv fn run(me: lurkn.core.UserId, job: lurkn.state.Job, to: std.sync.Sink<Inbox>)
+needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process } {
+    match job {
+        .Logout => {
+            // Forgetting must work offline too; the login screen is already up.
+            lurkn.net.Session.forget() catch { e => failed(to, e) }
+        }
+        .LoadGlobals => {
+            tell(to, .Badges { channel: .None, list: badge_arts(.None) })
+            tell(to, .GlobalEmotes { sets: lurkn.net.global_emotes() })
+        }
+        .LoadFollows => {
+            let list = try { lurkn.net.follows(me)? }
+            match list {
+                .Ok(follows) => tell(to, .Follows { list: follows.clone() })
+                .Err(e) => tell(to, .FollowsFailed { why: e.describe() })
+            }
+        }
+        .PollLive => {
+            let live = try { lurkn.net.live_follows(me)? }
+            match live {
+                .Ok(streams) => tell(to, .Live { streams: streams.clone() })
+                .Err(e) => tell(to, .LiveFailed { why: e.describe() })
+            }
+        }
+        .LoadChannel { channel, history } => load_channel(channel, history, to)
+        .LoadEmotes { channel } => tell(to, .ChannelEmotes { channel: channel.clone(), sets: lurkn.net.channel_emotes(channel) })
+        .Send { channel, text, reply_to } => {
+            let sent = try { lurkn.net.send_message(channel, me, text, reply_to)? }
+            match sent {
+                .Ok => tell(to, .Sent)
+                .Err(e) => tell(to, .SendFailed { text: text.clone(), why: e.describe() })
+            }
+        }
+        .Whisper { to: login, text } => {
+            let sent = try whisper(me, login, text)
+            match sent {
+                .Ok(w) => tell(to, .WhisperSent { whisper: w.clone() })
+                .Err(e) => failed(to, e)
+            }
+        }
+        .Moderate { channel, command } => {
+            try { moderate(channel, me, command)? } catch { e => failed(to, e) }
+        }
+        .DeleteMessage { channel, id } => {
+            try { lurkn.net.delete_message(channel, me, .Some(id.clone()))? } catch { e => failed(to, e) }
+        }
+        .Search { query } => {
+            match (try lurkn.net.search(query)) {
+                .Ok(list) => tell(to, .Hits { query: query.clone(), list: list.clone() })
+                .Err(e) => failed(to, e)
+            }
+        }
+        .Suggest { follows } => {
+            // A suggestion that cannot be had is not an error anyone needs to read.
+            if (try lurkn.net.suggestions(follows, 20)) is .Ok(list) { tell(to, .Hits { query: "", list }) }
+        }
+        .LoadProfile { id } => {
+            if (lurkn.net.profile(id) ?? .None) is .Some(p) {
+                tell(to, .Profile { card: lurkn.state.ProfileCard { user: p.user.clone(), description: p.description.clone(), created_at_ms: p.created_at_ms } })
+            }
+        }
+        .OpenUrl { url } => {
+            lurkn.host.open_link(url) catch { e => tell(to, .Failed { why: "Could not open the browser: ${e.why}" }) }
+        }
+        .Notify { title, body } => lurkn.host.notify(title, body)
+        _ => ()
+    }
+}
+
+/// Opens a stream, or the synced window, the way the settings ask for.
+pub fn open_window(url: str, s: lurkn.core.BrowserSettings, to: std.sync.Channel<Inbox>)
+needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    lurkn.host.open_stream(url, s, false) catch {
+        e => { let _ = to.send(.News { news: .Failed { why: "Could not open the browser: ${e.why}" } }) }
+    }
+}
+
+/// Everything that writes files, in the order it was asked for: two saves of the settings must
+/// not overtake each other.
+pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.Sink<Inbox>) needs { std.sys.Fs } {
+    while true {
+        let job = orders.recv() ?? return
+        let done = try {
+            match job {
+                .SaveSettings { settings } => lurkn.host.save_settings(dir, settings)?
+                .SaveCache { follows, last } => lurkn.host.save_cache(dir, lurkn.host.Cache { follows: follows.clone(), last_channel: last.clone() })?
+                .SaveWhispers { list } => lurkn.host.save_whispers(dir, list)?
+                .ForgetAccount => lurkn.host.forget_account(dir)
+                _ => ()
+            }
+        }
+        if done is .Err { tell(to, .Failed { why: "Could not write to $dir" }) }
+    }
+}
+
+pub fn painter(orders: std.sync.Channel<str>, to: std.sync.Sink<Inbox>) needs { http.Client } {
+    while true {
+        let url = orders.recv() ?? return
+        let art: Option<Art> = try { .Some(decode_art(lurkn.net.image(url)?)?) } catch { _ => .None }
+        let _ = to.send(.Drawn { url, art })
+    }
+}
+
+/// Keeps the chat connection up for whoever is logged in.
+pub fn listener(orders: std.sync.Channel<ChatOrder>, wanted: std.sync.Shared<std.sync.Mutex<lurkn.net.Wanted>>, say: std.sync.Sink<lurkn.net.ChatNews>)
+needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    while true {
+        let order = orders.recv() ?? return
+        lurkn.net.run_chat(order.me, order.whispers, wanted, say)
+    }
+}
+
+pub fn page_host(orders: std.sync.Channel<PageOrder>, inbox: std.sync.Channel<lurkn.pages.PageNews>, say: std.sync.Sink<lurkn.pages.PageReport>)
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    while true {
+        let order = orders.recv() ?? return
+        lurkn.pages.run_page(order.kind, order.settings, order.palette, inbox, say)
+    }
+}
