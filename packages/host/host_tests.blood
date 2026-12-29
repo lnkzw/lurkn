@@ -1,0 +1,70 @@
+namespace lurkn.host
+
+const URL: str = "https://www.twitch.tv/forsen"
+
+priv fn browser(family: Family) -> Browser { Browser { id: "b.desktop", name: "B", family, argv: ["/usr/bin/b"] } }
+
+test "browsers are told apart by their command line" {
+    assert classify(["/usr/bin/flatpak", "run", "org.mozilla.firefox"]) == .Firefox
+    assert classify(["/opt/zen/zen"]) == .Firefox
+    assert classify(["google-chrome-stable"]) == .Chromium
+    assert classify(["epiphany"]) == .Other && classify([]) == .Other
+}
+
+test "each mode has its command, and what a browser cannot do is stepped down" {
+    assert browser_command(browser(.Chromium), URL, .App, true) == ["/usr/bin/b", "--app=$URL"]
+    assert browser_command(browser(.Firefox), URL, .App, false) == ["/usr/bin/b", "--kiosk", URL]
+    assert browser_command(browser(.Firefox), URL, .Normal, true) == ["/usr/bin/b", "--new-window", URL]
+    assert browser_command(browser(.Other), URL, .Kiosk, true) == ["/usr/bin/b", URL]
+}
+
+test "a command line is split, never interpreted" {
+    assert split_command(r#"mpv --title "a b" 'c \ d' e\ f && $HOME | x"#) == ["mpv", "--title", "a b", r"c \ d", "e f", "&&", r"$HOME", "|", "x"]
+    assert custom_command("mpv --url=%u -q", URL)? == ["mpv", "--url=$URL", "-q"]
+    assert custom_command("mpv", URL)? == ["mpv", URL]
+    for bad in ["", "  ", "%u"] { assert (try custom_command(bad, URL)) is .Err(_) }
+}
+
+test "a desktop entry: its own group, without field codes" {
+    let e = parse_entry("[Desktop Entry]\nName=Fire\nName[de]=Feuer\nExec=/usr/bin/fire --x @@u %u @@\nMimeType=text/html;x-scheme-handler/https;\n[Desktop Action new]\nExec=other\n")
+    assert e.name == "Fire" && e.web && e.shown && exec_argv(e.exec) == ["/usr/bin/fire", "--x"]
+    assert !parse_entry("[Desktop Entry]\nNoDisplay=true\n").shown
+}
+
+test "only web addresses are opened" {
+    provide { std.sys.Process.Test } {
+        for bad in ["file:///etc/passwd", "--help", "javascript:x"] { assert (try open_link(bad)) is .Err(_) }
+    }
+}
+
+test "settings survive a round trip; a broken file is set aside, not overwritten" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        assert load_settings("/d") == lurkn.core.Settings {}
+        let s = lurkn.core.Settings {}
+        s.chat.font_size = 17
+        save_settings("/d", s)?
+        assert load_settings("/d").chat.font_size == 17
+        std.sys.Fs.write("/d/settings.json", std.bytes.of_str("{oops"))?
+        assert load_settings("/d") == lurkn.core.Settings {}
+        assert std.sys.Fs.read_text("/d/settings.json.broken")? == "{oops"
+    }
+}
+
+test "without a keyring the session goes to a file, and leaves with a logout" {
+    let t = lurkn.core.TokenSet { access_token: "a", refresh_token: "r", obtained_at_ms: 5, expires_in_s: 9 }
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/d")?
+        provide { Keyring("/d") } {
+            lurkn.core.TokenStore.save(t)?
+            assert secret_place("/d") == .File
+            assert lurkn.core.TokenStore.load()? == .Some(t)
+            lurkn.core.TokenStore.clear()?
+            assert lurkn.core.TokenStore.load()? is .None
+        }
+    }
+}
+
+test "notification text cannot carry markup" {
+    assert escape_markup("<b>&") == "&lt;b&gt;&amp;"
+}

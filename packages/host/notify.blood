@@ -1,0 +1,18 @@
+/// Desktop notifications, through `notify-send`.
+namespace lurkn.host
+
+/// Titles and bodies come from strangers. They are passed after `--`, so none can be taken for
+/// an option, and with markup escaped, since most notification servers render it.
+pub fn notify(title: str, body: str) needs { std.sys.Process } {
+    let cmd = std.sys.command("notify-send")
+    cmd.args = ["--app-name=Lurkn", "--", lurkn.core.bounded(title, 200), escape_markup(lurkn.core.bounded(body, 400))]
+    cmd.stdout = .Null
+    cmd.stderr = .Null
+    cmd.timeout_ns = 3_000_000_000
+    // No notification server is no reason to fail anything.
+    let _ = try std.sys.Process.run_status(cmd)
+}
+
+pub fn escape_markup(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}

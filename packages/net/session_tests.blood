@@ -3,21 +3,21 @@ namespace lurkn.net
 const TOKEN: str = r#"{"access_token":"new","refresh_token":"r2","expires_in":14400,"scope":["user:read:follows","user:read:chat","user:write:chat"],"token_type":"bearer"}"#
 const WHO: str = r#"{"client_id":"c","login":"abc","scopes":[],"user_id":"42","expires_in":100}"#
 
-priv fn tokens(access: str, obtained_at_ms: i64) -> TokenSet {
-    TokenSet { access_token: access.clone(), refresh_token: "r1", obtained_at_ms, expires_in_s: 14_400, scopes: ["user:read:chat"] }
+priv fn tokens(access: str, obtained_at_ms: i64) -> lurkn.core.TokenSet {
+    lurkn.core.TokenSet { access_token: access.clone(), refresh_token: "r1", obtained_at_ms, expires_in_s: 14_400, scopes: ["user:read:chat"] }
 }
 
 test "due at 80 percent, over after 30 days" {
     let t = tokens("a", 0)
     assert !t.needs_refresh(11_519_999) && t.needs_refresh(11_520_000)
-    assert !t.is_beyond_refresh(REFRESH_WINDOW_MS - 1) && t.is_beyond_refresh(REFRESH_WINDOW_MS)
-    assert t.has_scopes(["user:read:chat"]) && !t.has_scopes(REQUIRED_SCOPES)
+    assert !t.is_beyond_refresh(lurkn.core.REFRESH_WINDOW_MS - 1) && t.is_beyond_refresh(lurkn.core.REFRESH_WINDOW_MS)
+    assert t.has_scopes(["user:read:chat"]) && !t.has_scopes(lurkn.core.REQUIRED_SCOPES)
 }
 
 test "a login: code, waiting, done; the token is stored and the scopes field is Twitch's" {
-    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(.None), Session.Live("cid") } {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, lurkn.core.TokenStore.Memory(.None), Session.Live("cid") } {
         http.ClientStubCtrl.on_post("/oauth2/device", 200, r#"{"device_code":"D","user_code":"ABCD","verification_uri":"https://www.twitch.tv/activate?x=1","expires_in":1800,"interval":5}"#)
-        let p = begin_login(WHISPER_SCOPES)?
+        let p = begin_login(lurkn.core.WHISPER_SCOPES)?
         assert p.user_code == "ABCD" && p.interval_s == 5
         let sent = http.ClientStubCtrl.requests()
         let body = body_text(sent[0])
@@ -29,7 +29,7 @@ test "a login: code, waiting, done; the token is stored and the scopes field is 
         http.ClientStubCtrl.on_post("/oauth2/token", 200, TOKEN)
         http.ClientStubCtrl.on_get("/oauth2/validate", 200, WHO)
         assert poll_login(p)? is .Done(who) && who.login.as_str() == "abc" && who.id.text == "42"
-        assert TokenStore.load()? is .Some(t) && t.refresh_token == "r2"
+        assert lurkn.core.TokenStore.load()? is .Some(t) && t.refresh_token == "r2"
         assert Session.access_token()? == "new"
     }
 }
@@ -45,14 +45,14 @@ test "Twitch's prose is sorted into steps" {
 }
 
 test "a login page that is not Twitch's is refused" {
-    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(.None), Session.Live("cid") } {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, lurkn.core.TokenStore.Memory(.None), Session.Live("cid") } {
         http.ClientStubCtrl.on_post("/oauth2/device", 200, r#"{"device_code":"D","user_code":"A","verification_uri":"https://eviltwitch.tv/activate","expires_in":1800}"#)
         assert (try begin_login([])) is .Err(_)
     }
 }
 
 test "a 401 is answered by one refresh, and the rotated token is stored" {
-    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(.Some(tokens("old", 0))), Session.Live("cid") } {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, lurkn.core.TokenStore.Memory(.Some(tokens("old", 0))), Session.Live("cid") } {
         assert Session.restore()?
         http.ClientStubCtrl.on_get("/helix/users", 401, "{}")
         http.ClientStubCtrl.on_post("/oauth2/token", 200, TOKEN)
@@ -60,14 +60,14 @@ test "a 401 is answered by one refresh, and the rotated token is stored" {
         assert r is .Err(e) && e == .LoggedOut
         // Request, refresh, retry; never a second round.
         assert http.ClientStubCtrl.request_count() == 3
-        assert TokenStore.load()? is .Some(t) && t.refresh_token == "r2"
+        assert lurkn.core.TokenStore.load()? is .Some(t) && t.refresh_token == "r2"
         // Someone else's 401 on the old token does not refresh again.
         assert Session.renew("old")? == "new" && http.ClientStubCtrl.request_count() == 3
     }
 }
 
 test "a refused refresh logs out, an unreachable Twitch does not" {
-    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, TokenStore.Memory(.Some(tokens("old", 0))), Session.Live("cid") } {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Fixed, lurkn.core.TokenStore.Memory(.Some(tokens("old", 0))), Session.Live("cid") } {
         assert Session.restore()?
         assert (try Session.renew("old")) is .Err(.Unreachable(_))
         assert Session.access_token()? == "old"

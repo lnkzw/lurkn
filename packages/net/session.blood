@@ -16,59 +16,59 @@ pub shareable service Session {
     fn access_token() -> str fails { NetError }
     /// Call after a 401 on `stale`. A token already replaced by someone else is just returned.
     fn renew(stale: str) -> str fails { NetError }
-    fn adopt(tokens: TokenSet) fails { NetError }
+    fn adopt(tokens: lurkn.core.TokenSet) fails { NetError }
     fn restore() -> bool fails { NetError }
     fn granted(scopes: [str]) -> bool
     fn forget() fails { NetError }
 }
 
-pub layer Session.Live(move id: str): Session needs { http.Client, std.sys.Clock, TokenStore } {
-    let state: std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> = empty_slot()
+pub layer Session.Live(move id: str): Session needs { http.Client, std.sys.Clock, lurkn.core.TokenStore } {
+    let state: std.sync.Shared<std.sync.Mutex<Option<lurkn.core.TokenSet>>> = lurkn.core.token_slot(.None)
 
     fn client_id() -> str { id.clone() }
 
     fn access_token() -> str fails { NetError } {
-        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> str {
+        std.sync.Shared.with_mutex(state, |mut s: Option<lurkn.core.TokenSet>| -> str {
             current_token(mut s, .None, id)?
         })
     }
 
     fn renew(stale: str) -> str fails { NetError } {
-        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> str {
+        std.sync.Shared.with_mutex(state, |mut s: Option<lurkn.core.TokenSet>| -> str {
             current_token(mut s, .Some(stale.clone()), id)?
         })
     }
 
-    fn adopt(tokens: TokenSet) fails { NetError } {
-        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> () {
+    fn adopt(tokens: lurkn.core.TokenSet) fails { NetError } {
+        std.sync.Shared.with_mutex(state, |mut s: Option<lurkn.core.TokenSet>| -> () {
             keep(tokens)?
             s = .Some(tokens.clone())
         })
     }
 
     fn restore() -> bool fails { NetError } {
-        let saved = try { TokenStore.load()? } catch { StoreError { why } => fail NetError.Storage(why) }
+        let saved = try { lurkn.core.TokenStore.load()? } catch { lurkn.core.StoreError { why } => fail NetError.Storage(why) }
         let .Some(tokens) = saved else { return false }
         if tokens.is_beyond_refresh(now_ms()) { fail NetError.LoggedOut }
-        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| { s = .Some(tokens.clone()) })
+        std.sync.Shared.with_mutex(state, |mut s: Option<lurkn.core.TokenSet>| { s = .Some(tokens.clone()) })
         true
     }
 
     fn granted(scopes: [str]) -> bool {
-        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> bool {
+        std.sync.Shared.with_mutex(state, |mut s: Option<lurkn.core.TokenSet>| -> bool {
             if s is .Some(t) { t.has_scopes(scopes) } else { false }
         })
     }
 
     fn forget() fails { NetError } {
-        std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| { s = .None })
-        try { TokenStore.clear()? } catch { StoreError { why } => fail NetError.Storage(why) }
+        std.sync.Shared.with_mutex(state, |mut s: Option<lurkn.core.TokenSet>| { s = .None })
+        try { lurkn.core.TokenStore.clear()? } catch { lurkn.core.StoreError { why } => fail NetError.Storage(why) }
     }
 }
 
 /// The token in the slot, replaced first if it is due or is the `stale` one a 401 came back on.
-priv fn current_token(mut slot: Option<TokenSet>, stale: Option<str>, client_id: str) -> str
-needs { http.Client, std.sys.Clock, TokenStore } fails { NetError } {
+priv fn current_token(mut slot: Option<lurkn.core.TokenSet>, stale: Option<str>, client_id: str) -> str
+needs { http.Client, std.sys.Clock, lurkn.core.TokenStore } fails { NetError } {
     let current = slot.clone() ?? fail NetError.LoggedOut
     let due = if stale is .Some(t) { current.access_token == t } else { current.needs_refresh(now_ms()) }
     if due { replace(mut slot, current, client_id)? } else { current.access_token.clone() }
@@ -76,14 +76,14 @@ needs { http.Client, std.sys.Clock, TokenStore } fails { NetError } {
 
 pub fn now_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
-priv fn keep(tokens: TokenSet) needs { TokenStore } fails { NetError } {
-    try { TokenStore.save(tokens)? } catch { StoreError { why } => fail NetError.Storage(why) }
+priv fn keep(tokens: lurkn.core.TokenSet) needs { lurkn.core.TokenStore } fails { NetError } {
+    try { lurkn.core.TokenStore.save(tokens)? } catch { lurkn.core.StoreError { why } => fail NetError.Storage(why) }
 }
 
 /// Refreshes `current` and stores the result before anyone uses it: the old refresh token
 /// stopped working the moment Twitch answered. A refused refresh empties the slot.
-priv fn replace(mut slot: Option<TokenSet>, current: TokenSet, client_id: str) -> str
-needs { http.Client, std.sys.Clock, TokenStore } fails { NetError } {
+priv fn replace(mut slot: Option<lurkn.core.TokenSet>, current: lurkn.core.TokenSet, client_id: str) -> str
+needs { http.Client, std.sys.Clock, lurkn.core.TokenStore } fails { NetError } {
     let form = form_of([("client_id", client_id.clone()), ("refresh_token", current.refresh_token.clone()), ("grant_type", "refresh_token")])
     let fresh = try { request_tokens(form)? } catch {
         NetError.Refused { status, .. } if status == 400 || status == 401 => { slot = .None; fail NetError.LoggedOut }
@@ -117,11 +117,11 @@ priv fn post_form(url: str, form: str) -> http.ClientResponse needs { http.Clien
 @derive(std.Json)
 priv struct TokenResponse { access_token: str, refresh_token: str, expires_in: i64, scope: Vec<str> = [] }
 
-priv fn request_tokens(form: str) -> TokenSet needs { http.Client, std.sys.Clock } fails { NetError } {
+priv fn request_tokens(form: str) -> lurkn.core.TokenSet needs { http.Client, std.sys.Clock } fails { NetError } {
     let r = post_form("$ID_BASE/token", form)?
     if !r.is_ok() { fail .Refused { status: r.status, message: error_message(r.body) } }
     let t = std.json.decode_bytes<TokenResponse>(r.body) ?? fail NetError.Unreadable("token")
-    TokenSet {
+    lurkn.core.TokenSet {
         access_token: t.access_token, refresh_token: t.refresh_token, scopes: t.scope
         expires_in_s: t.expires_in, obtained_at_ms: now_ms()
     }
@@ -143,7 +143,7 @@ priv struct DeviceResponse {
 
 /// Step 1. `extra` names the optional scopes of features the reader turned on.
 pub fn begin_login(extra: [str]) -> DevicePrompt needs { http.Client, std.sys.Clock, Session } fails { NetError } {
-    let scopes = [s.clone() for s in REQUIRED_SCOPES]
+    let scopes = [s.clone() for s in lurkn.core.REQUIRED_SCOPES]
     for s in extra { scopes.push(s.clone()) }
     // Twitch calls this field `scopes`, not OAuth's `scope`.
     let r = post_form("$ID_BASE/device", form_of([("client_id", Session.client_id()), ("scopes", std.text.join(scopes, " "))]))?
@@ -184,7 +184,7 @@ pub fn poll_login(p: DevicePrompt) -> LoginStep needs { http.Client, std.sys.Clo
         NetError.Refused { status, message } => return refused_step(status, message)?
         e => fail e
     }
-    if !tokens.has_scopes(REQUIRED_SCOPES) { return .Incomplete }
+    if !tokens.has_scopes(lurkn.core.REQUIRED_SCOPES) { return .Incomplete }
     let who = identify(tokens.access_token)?
     Session.adopt(tokens)?
     .Done(who)

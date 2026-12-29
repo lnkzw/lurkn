@@ -1,0 +1,235 @@
+/// Opening a stream in a browser. Nothing here goes through a shell: a space, a quote or a
+/// semicolon in a command or a URL is data and can never become another command.
+namespace lurkn.host
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Family { Firefox, Chromium, Other }
+
+@derive(std.Eq, std.Show)
+pub struct Browser { pub id: str, pub name: str, pub family: Family, pub argv: Vec<str> }
+
+const FIREFOX_MARKERS: [str; 10] = [
+    "firefox", "librewolf", "waterfox", "floorp", "icecat", "palemoon", "mullvad-browser", "tor-browser", "torbrowser", "zen_browser"
+]
+const CHROMIUM_MARKERS: [str; 10] = [
+    "chromium", "chrome", "brave", "vivaldi", "opera", "edge", "thorium", "iridium", "yandex", "ungoogled"
+]
+
+/// By name, over the whole line: a Flatpak wrapper keeps the real application in an argument.
+/// Unknown stays `Other` and gets a plain URL, since a wrong flag can keep a browser from starting.
+pub fn classify(argv: Vec<str>) -> Family {
+    if argv.is_empty() { return .Other }
+    let line = std.text.ascii_lower_str(std.text.join(argv, " "))
+    if base_name(argv[0]) == "zen" { return .Firefox }
+    for m in FIREFOX_MARKERS { if line.contains(m) { return .Firefox } }
+    for m in CHROMIUM_MARKERS { if line.contains(m) { return .Chromium } }
+    .Other
+}
+
+priv fn base_name(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    path[from..path.len()].clone()
+}
+
+/// Splits a command line by quotes and backslashes and expands nothing: `$$HOME`, `&&` and `|`
+/// are plain text. Field codes stay in.
+pub fn split_command(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word: Vec<u8> = []
+    let started = false
+    let quote: u8 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if quote == 0 && (b == '"' || b == '\'') {
+            quote = b
+            started = true
+        } else if quote != 0 && b == quote {
+            quote = 0
+        } else if b == '\\' && quote != '\'' && i + 1 < line.len() {
+            i += 1
+            word.push(line.byte(i))
+            started = true
+        } else if quote == 0 && (b == ' ' || b == '\t') {
+            if started { out.push(std.text.from_utf8_lossy(word)) }
+            word.clear()
+            started = false
+        } else {
+            word.push(b)
+            started = true
+        }
+        i += 1
+    }
+    if started { out.push(std.text.from_utf8_lossy(word)) }
+    out
+}
+
+/// An `Exec` value without its field codes; Lurkn puts the URL where the mode needs it.
+priv fn exec_argv(exec: str) -> Vec<str> {
+    [a.clone() for a in split_command(exec) if !a.is_empty() && !a.starts_with("%") && !a.starts_with("@@")]
+}
+
+@derive(std.Eq, std.Show)
+priv struct DesktopEntry { name: str = "", exec: str = "", try_exec: str = "", web: bool = false, shown: bool = true }
+
+priv fn parse_entry(text: str) -> DesktopEntry {
+    let e = DesktopEntry {}
+    let inside = false
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.starts_with("[") { inside = line == "[Desktop Entry]"; continue }
+        if !inside || line.starts_with("#") { continue }
+        let at = line.find("=") ?? continue
+        let value = line[at + 1..line.len()].trim().clone()
+        match line[0..at].trim() {
+            "Name" => e.name = value
+            "Exec" => e.exec = value
+            "TryExec" => e.try_exec = value
+            "MimeType" => e.web = value.contains("x-scheme-handler/http")
+            "NoDisplay" | "Hidden" | "Terminal" => { if value == "true" { e.shown = false } }
+            _ => ()
+        }
+    }
+    e
+}
+
+/// Every browser the desktop knows of, by name. The first entry of an id wins, as the user's own
+/// folder comes before the system's.
+pub fn installed_browsers() -> Vec<Browser> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Browser> = []
+    for dir in application_dirs() {
+        let entries = std.sys.Fs.list(dir) ?? continue
+        for entry in entries {
+            if !entry.name.ends_with(".desktop") { continue }
+            let known = false
+            for b in out { if b.id == entry.name { known = true } }
+            if known { continue }
+            let text = std.sys.Fs.read_text("$dir/${entry.name}") ?? continue
+            let e = parse_entry(text)
+            let argv = exec_argv(e.exec)
+            if !e.web || !e.shown || argv.is_empty() { continue }
+            if !program_exists(if e.try_exec.is_empty() { argv[0].clone() } else { e.try_exec.clone() }) { continue }
+            out.push(Browser {
+                id: entry.name.clone(), name: if e.name.is_empty() { entry.name.clone() } else { e.name.clone() }
+                family: classify(argv), argv
+            })
+        }
+    }
+    out.sort_by { (a: Browser, b: Browser) -> Ordering => std.text.lower(a.name).cmp(std.text.lower(b.name)) }
+    out
+}
+
+priv fn application_dirs() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    if std.sys.Env.var_non_empty("XDG_DATA_HOME") is .Some(d) {
+        out.push("$d/applications")
+    } else if std.sys.Env.var_non_empty("HOME") is .Some(h) {
+        out.push("$h/.local/share/applications")
+    }
+    let system = std.sys.Env.var_non_empty("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share"
+    for d in system.split(":") { if !d.is_empty() { out.push("$d/applications") } }
+    out
+}
+
+priv fn program_exists(program: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    if program.contains("/") { return std.sys.Fs.exists(program) ?? false }
+    let path = std.sys.Env.var_non_empty("PATH") ?? return false
+    for d in path.split(":") { if std.sys.Fs.exists("$d/$program") ?? false { return true } }
+    false
+}
+
+/// What the browser will really do. Asking Firefox for app mode still opens the stream.
+pub fn effective_mode(family: Family, wanted: lurkn.core.LaunchMode) -> lurkn.core.LaunchMode {
+    match (family, wanted) {
+        (.Chromium, _) => wanted
+        (.Firefox, .Normal) => .Normal
+        (.Firefox, _) => .Kiosk
+        (.Other, _) => .Normal
+    }
+}
+
+/// The full command for `url` in an installed browser.
+pub fn browser_command(b: Browser, url: str, mode: lurkn.core.LaunchMode, new_window: bool) -> Vec<str> {
+    let out = b.argv.clone()
+    match effective_mode(b.family, mode) {
+        // Chromium wants the URL inside the flag; apart from it, it opens an ordinary window.
+        .App => out.push("--app=$url")
+        .Kiosk => { out.push("--kiosk"); out.push(url.clone()) }
+        .Normal => {
+            if new_window && b.family != .Other { out.push("--new-window") }
+            out.push(url.clone())
+        }
+    }
+    out
+}
+
+@derive(std.Eq, std.Show)
+pub struct LaunchError { pub why: str }
+
+/// The reader's own command. `%u` marks the URL; without it the URL goes last.
+pub fn custom_command(line: str, url: str) -> Vec<str> fails { LaunchError } {
+    let argv = [a.clone() for a in split_command(line) if !a.is_empty()]
+    if argv.is_empty() { fail LaunchError { why: "the browser command is empty" } }
+    if argv[0].starts_with("%") { fail LaunchError { why: "the browser command must start with a program" } }
+    let placed = false
+    for i in 1..argv.len() {
+        if argv[i].contains("%u") || argv[i].contains("%U") {
+            argv[i] = argv[i].replace("%u", url).replace("%U", url)
+            placed = true
+        }
+    }
+    if !placed { argv.push(url.clone()) }
+    argv
+}
+
+/// Opens `url` the way the settings ask for.
+pub fn open_stream(url: str, s: lurkn.core.BrowserSettings, new_window: bool)
+needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { LaunchError } {
+    let own_window = new_window || s.new_window
+    match s.choice {
+        .Command(line) => start(custom_command(line, url)?)?
+        .Installed(id) => {
+            for b in installed_browsers() {
+                if b.id == id { return start(browser_command(b, url, s.mode, own_window))? }
+            }
+            fail LaunchError { why: "the browser chosen in the settings is no longer installed" }
+        }
+        .System => {
+            // `xdg-open` takes no flags, so a mode needs the default browser by name.
+            if s.mode != .Normal || own_window {
+                let id = default_browser_id()
+                for b in installed_browsers() {
+                    if b.id == id { return start(browser_command(b, url, s.mode, own_window))? }
+                }
+            }
+            open_link(url)?
+        }
+    }
+}
+
+/// A link from chat, or the login page, in the system's browser.
+pub fn open_link(url: str) needs { std.sys.Process } fails { LaunchError } {
+    let safe = lurkn.core.web_link(url) ?? fail LaunchError { why: "not a web address" }
+    start(["xdg-open", safe])?
+}
+
+priv fn default_browser_id() -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("xdg-mime")
+    cmd.args = ["query", "default", "x-scheme-handler/https"]
+    cmd.timeout_ns = 3_000_000_000
+    let out = std.sys.Process.run(cmd) ?? return ""
+    out.stdout.trim().clone()
+}
+
+/// Starts a program and lets go of it: `setsid --fork` gives it a session of its own, so it
+/// neither ends with Lurkn nor has to be waited for.
+priv fn start(argv: Vec<str>) needs { std.sys.Process } fails { LaunchError } {
+    let cmd = std.sys.command("setsid")
+    cmd.args = ["--fork"]
+    for a in argv { cmd.args.push(a.clone()) }
+    cmd.stdout = .Null
+    cmd.stderr = .Null
+    cmd.timeout_ns = 5_000_000_000
+    let _ = std.sys.Process.run(cmd) ?? fail LaunchError { why: "could not start ${argv[0]}" }
+}

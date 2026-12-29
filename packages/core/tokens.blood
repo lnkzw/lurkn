@@ -1,5 +1,5 @@
 /// Tokens and where they are kept.
-namespace lurkn.net
+namespace lurkn.core
 
 /// Deliberately without `Show`: a token must not be printable by accident.
 @derive(std.Json, std.Eq)
@@ -42,14 +42,12 @@ pub shareable service TokenStore {
     fn clear() fails { StoreError }
 }
 
-priv fn slot_of(initial: Option<TokenSet>) -> std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> {
+pub fn token_slot(initial: Option<TokenSet>) -> std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> {
     std.sync.Shared.new_mutex<Option<TokenSet>>(initial.clone())
 }
 
-priv fn empty_slot() -> std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> { slot_of(.None) }
-
 pub layer TokenStore.Memory(move initial: Option<TokenSet>): TokenStore {
-    let state: std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> = slot_of(initial)
+    let state: std.sync.Shared<std.sync.Mutex<Option<TokenSet>>> = token_slot(initial)
 
     fn load() -> Option<TokenSet> { std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| -> Option<TokenSet> { s.clone() }) }
     fn save(tokens: TokenSet) { std.sync.Shared.with_mutex(state, |mut s: Option<TokenSet>| { s = .Some(tokens.clone()) }) }

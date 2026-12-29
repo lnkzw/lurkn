@@ -1,0 +1,9 @@
+/// This computer: files, the keyring, browsers and notifications. No network.
+Package {
+    name: "lurkn.host"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Process, .Env]
+    deps: [
+        Dep { name: "lurkn.core", caps: [] }
+    ]
+}

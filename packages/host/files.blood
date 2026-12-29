@@ -1,0 +1,67 @@
+/// Settings and caches: small JSON files in the reader's data folder.
+namespace lurkn.host
+
+/// Made on first use, for this account only: it can hold the session and private whispers.
+pub fn data_dir() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let base = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${std.sys.Env.var_non_empty("HOME") ?? "."}/.local/share"
+    std.sys.Fs.make_dir_all(base)?
+    let dir = "$base/lurkn-blood"
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 0o700)? }
+    dir
+}
+
+/// A missing or unreadable file is `None`; the unreadable one is kept beside it, since the next
+/// save would otherwise destroy what might be repaired by hand.
+priv fn load<T: std.Json>(dir: str, name: str) -> Option<T> needs { std.sys.Fs } {
+    let path = "$dir/$name"
+    let text = std.sys.Fs.read_text(path) ?? return .None
+    let value = try std.json.decode<T>(text)
+    match move value {
+        .Ok(v) => .Some(v)
+        .Err(_) => { let _ = try std.sys.Fs.rename(path, "$path.broken"); .None }
+    }
+}
+
+priv fn save<T: std.Json>(dir: str, name: str, value: T) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic("$dir/$name", std.json.encode(value))?
+}
+
+pub fn load_settings(dir: str) -> lurkn.core.Settings needs { std.sys.Fs } {
+    (load<lurkn.core.Settings>(dir, "settings.json") ?? lurkn.core.Settings {}).sanitized()
+}
+
+pub fn save_settings(dir: str, s: lurkn.core.Settings) needs { std.sys.Fs } fails { std.sys.IoError } {
+    save(dir, "settings.json", s)?
+}
+
+/// What the window shows before Twitch has answered.
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Cache {
+    pub follows: Vec<lurkn.core.FollowedChannel> = []
+    pub last_channel: Option<lurkn.core.User> = .None
+}
+
+pub fn load_cache(dir: str) -> Cache needs { std.sys.Fs } {
+    let c = load<Cache>(dir, "cache.json") ?? Cache {}
+    // Who is live is only known once Twitch has been asked.
+    for i in 0..c.follows.len() { c.follows[i].stream = .None }
+    c
+}
+
+pub fn save_cache(dir: str, c: Cache) needs { std.sys.Fs } fails { std.sys.IoError } { save(dir, "cache.json", c)? }
+
+/// Twitch keeps no whisper history for apps: what is not saved here is gone.
+pub const MAX_WHISPERS: u64 = 5000
+
+pub fn load_whispers(dir: str) -> Vec<lurkn.core.Whisper> needs { std.sys.Fs } {
+    load<Vec<lurkn.core.Whisper>>(dir, "whispers.json") ?? []
+}
+
+pub fn save_whispers(dir: str, list: Vec<lurkn.core.Whisper>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    save(dir, "whispers.json", list)?
+}
+
+pub fn forget_account(dir: str) needs { std.sys.Fs } {
+    for name in ["cache.json", "whispers.json"] { let _ = try std.sys.Fs.remove("$dir/$name") }
+}
