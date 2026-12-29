@@ -138,3 +138,14 @@ test "words in another language: whole, with gaps, and nested" {
     let s = std.json.decode<Settings>("{\"language\":\"de\"}")?
     assert s.language is .De
 }
+
+test "every language has a name, a code the settings keep, and a word for Settings" {
+    for one in LANGUAGES {
+        assert std.json.encode(one) == "\"${one.code()}\"" && !one.name().is_empty()
+        assert (in_language(one, "Settings") == "Settings") == (one is .En)
+    }
+    assert in_language(.Fr, "Reply to Settings") == "Répondre à Settings"
+    assert in_language(.Es, "Ban Kai from this channel?") == "¿Banear a Kai de este canal?"
+    assert in_language(.It, "Emotes: large") == "Emote: grandi"
+    assert in_language(.Ru, "7 new messages") == "Новых сообщений: 7"
+}

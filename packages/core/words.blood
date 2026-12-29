@@ -4,17 +4,41 @@ namespace lurkn.core
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
-pub enum Language { En, De }
+pub enum Language { En, De, Fr, Es, It, Ru }
+
+/// Every language, English first and the others by their own names.
+pub const LANGUAGES: [Language; 6] = [.En, .De, .Es, .Fr, .It, .Ru]
+
+/// What a language calls itself, which is how the reader finds it.
+pub fn Language.name(l: Language) -> str {
+    match l { .En => "English", .De => "Deutsch", .Fr => "Français", .Es => "Español", .It => "Italiano", .Ru => "Русский" }
+}
+
+/// As HTML has it.
+pub fn Language.code(l: Language) -> str {
+    match l { .En => "en", .De => "de", .Fr => "fr", .Es => "es", .It => "it", .Ru => "ru" }
+}
 
 /// `english` in `to`. A text without an entry stays as it is; `scripts/check-words.py` finds those.
 /// Give it only Lurkn's own words, never what somebody wrote.
 pub fn in_language(to: Language, english: str) -> str {
-    if to is .En || english.is_empty() { return english.clone() }
-    for i in 0..GERMAN.len() {
-        let (key, german) = GERMAN[i]
-        if key == english { return german.clone() }
+    if english.is_empty() { return "" }
+    match to {
+        .En => english.clone()
+        .De => looked_up(GERMAN, english, to)
+        .Fr => looked_up(FRENCH, english, to)
+        .Es => looked_up(SPANISH, english, to)
+        .It => looked_up(ITALIAN, english, to)
+        .Ru => looked_up(RUSSIAN, english, to)
+    }
+}
+
+priv fn looked_up(table: [(str, str)], english: str, to: Language) -> str {
+    for i in 0..table.len() {
+        let (key, theirs) = table[i]
+        if key == english { return theirs.clone() }
         if !key.contains("{}") && !key.contains("{t}") { continue }
-        if gaps(key, english) is .Some(found) { return with_gaps_filled(german, found, to) }
+        if gaps(key, english) is .Some(found) { return with_gaps_filled(theirs, found, to) }
     }
     english.clone()
 }
@@ -38,9 +62,9 @@ priv fn gaps(key: str, text: str) -> Option<Vec<str>> {
 }
 
 /// `{}` takes what was found as it is, `{t}` takes it translated.
-priv fn with_gaps_filled(german: str, found: Vec<str>, to: Language) -> str {
+priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
     let out = ""
-    let rest = german.clone()
+    let rest = theirs.clone()
     for one in found {
         let plain = rest.find("{}") ?? rest.len()
         let own = rest.find("{t}") ?? rest.len()

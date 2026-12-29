@@ -403,3 +403,26 @@ test "what is marked is copied in reading order, a line for each message" {
     for j in app.m.take_jobs() { if j is .Copy { text } { copied = text.clone() } }
     assert copied == "Carol: first words\nCarol: middle\nCarol: last words"
 }
+
+test "a language is picked from the list below its field" {
+    let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .Some(me), [])
+    m.act(.Detach { panel: .Settings })
+    let app = App { m, pictures: Map.new() }
+    let w = ui.Scene.open<Ui>(4096, 440.0, 680.0)
+    let sh = ui.FakeShell {}
+    let field = ui.key("root").child("body").child("languages")
+    // On the flag, which must not swallow the click.
+    for spot in [field.child("now"), field.child("list").child("ru")] {
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, { a, mut v => draw_out(a, mut v, .Settings) })
+        let .Some(row) = w.rect_of(spot) else { std.test.fail_msg("no such row"); return }
+        let (x, y) = (row.x + 20.0, row.y + row.h / 2.0)
+        for ev in [ui.Input.Down { x, y }, ui.Input.Up { x, y }] {
+            w.input_with(mut app, ev, { a, mut v => draw_out(a, mut v, .Settings) }, { mut a, move msg, move cmds => {
+                if msg is .Act { msg: what } { a.m.act(what) }
+                cmds
+            } })
+        }
+    }
+    assert app.m.settings.language is .Ru && app.m.popup is .None
+}

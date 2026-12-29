@@ -208,7 +208,8 @@ pub fn draw_out(app: App, mut v: ui.View<Ui>, panel: lurkn.state.Panel) {
             if panel is .Settings { settings(mut v, app, l) } else { activity(mut v, app, l) }
         }
     }
-    v.key(.Escape, ui.Mods {}, act(.Shut { panel }))
+    // An open list closes before its window does.
+    v.key(.Escape, ui.Mods {}, act(if app.m.popup is .Languages { .Dismiss } else { .Shut { panel } }))
 }
 
 /// Who somebody is, what can be done about them, and what they said here.
@@ -282,14 +283,47 @@ fn switch(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, which: lu
     }
 }
 
+/// A field with the language in use, and below it, while open, the ones to choose from.
+fn languages(mut v: ui.View<Ui>, now: lurkn.core.Language, open: bool, l: Look) {
+    let base = ink(l.p.surface)
+    let edge = ui.Color.over_srgb(base, ink(l.p.text), 0.22)
+    v.col("languages", ui.Box { gap: 4.0 }) { mut v =>
+        language_row(mut v, "now", now, .Some(edge), if open { ui.EXPANDED } else { 0u8 }, l, .Open { popup: .Languages })
+        if open {
+            let list = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(edge), pad: ui.Insets.all(4.0) })
+            v.col("list", ui.Box { gap: 2.0, style: list }) { mut v =>
+                for one in lurkn.core.LANGUAGES {
+                    language_row(mut v, one.code(), one, .None, if one == now { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, l, .Speak { language: one })
+                }
+            }
+        }
+    }
+}
+
+/// A flag and the language's own name. With an `edge` it is the field itself, which has an arrow.
+fn language_row(mut v: ui.View<Ui>, key: str, one: lurkn.core.Language, edge: Option<ui.Color>, state: u8, l: Look, msg: lurkn.state.Msg) {
+    let base = ink(l.p.surface)
+    let st = v.style(ui.Style {
+        bg: .Some(if state & ui.SELECTED != 0 { ui.Color.over_srgb(base, ink(l.p.accent), 0.3) } else { base }), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.1))
+        color: .Some(ink(l.p.text)), font: ui.Font { size_pt: 13.0 }, radius: if edge is .Some { 6.0 } else { 4.0 }
+        border_w: if edge is .Some { 1.0 } else { 0.0 }, border: edge, pad: ui.Insets { left: 40.0, top: 5.0, right: 28.0, bottom: 5.0 }
+    })
+    v.stack(key, ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
+        v.button_box("action", one.name(), .Fill, .Fill, st, act(msg))
+        v.describe(state, "")
+        v.row("marks", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.canvas_static("flag", ui.Size { w: FLAG_W, h: FLAG_H }) { mut c => paint_flag(mut c, one) }
+            v.spacer("between", .Fill, .Fixed { pt: 1.0 })
+            if edge is .Some { v.canvas_static("arrow", ui.Size { w: 10.0, h: 6.0 }) { mut c => paint_arrow(mut c, ink(l.p.text_dim)) } }
+        }
+    }
+}
+
 fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let s = m.settings.clone()
     heading(mut v, "h-language", "LANGUAGE", l)
-    v.row("language", ui.Box { gap: 6.0 }) { mut v =>
-        chosen(mut v, "en", "English", s.language is .En, l, .Speak { language: .En })
-        chosen(mut v, "de", "Deutsch", s.language is .De, l, .Speak { language: .De })
-    }
+    languages(mut v, s.language, m.popup is .Languages, l)
     heading(mut v, "h-chat", "CHAT", l)
     switch(mut v, "light", "Light theme", s.theme is .Light, l, .LightTheme)
     v.row("font", ui.Box { gap: 6.0, align: .Center }) { mut v =>

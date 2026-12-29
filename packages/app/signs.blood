@@ -95,3 +95,73 @@ priv fn box(mut c: ui.canvas.Ctx, p: ui.canvas.Pt, w: f32, h: f32, r: f32, pen: 
     c.arc(pt(e - r, b - r), r, 0.0, q, pen)
     c.arc(pt(x + r, b - r), r, q, q * 2.0, pen)
 }
+
+const FLAG_W: f32 = 21.0
+const FLAG_H: f32 = 14.0
+
+/// A language's flag. Drawn, since the toolkit shows no coloured emoji on Linux.
+fn paint_flag(mut c: ui.canvas.Ctx, one: lurkn.core.Language) {
+    let white = ui.Color.srgb(255, 255, 255, 1.0)
+    let across = FLAG_H / 3.0
+    let along = FLAG_W / 3.0
+    match one {
+        .De => {
+            block(mut c, 0.0, 0.0, FLAG_W, across, ui.Color.srgb(0, 0, 0, 1.0))
+            block(mut c, 0.0, across, FLAG_W, across, ui.Color.srgb(221, 0, 0, 1.0))
+            block(mut c, 0.0, across * 2.0, FLAG_W, across, ui.Color.srgb(255, 206, 0, 1.0))
+        }
+        .Ru => {
+            block(mut c, 0.0, 0.0, FLAG_W, across, white)
+            block(mut c, 0.0, across, FLAG_W, across, ui.Color.srgb(0, 57, 166, 1.0))
+            block(mut c, 0.0, across * 2.0, FLAG_W, across, ui.Color.srgb(213, 43, 30, 1.0))
+        }
+        .Es => {
+            block(mut c, 0.0, 0.0, FLAG_W, FLAG_H, ui.Color.srgb(170, 21, 27, 1.0))
+            block(mut c, 0.0, FLAG_H / 4.0, FLAG_W, FLAG_H / 2.0, ui.Color.srgb(241, 191, 0, 1.0))
+        }
+        .Fr => {
+            block(mut c, 0.0, 0.0, along, FLAG_H, ui.Color.srgb(0, 38, 84, 1.0))
+            block(mut c, along, 0.0, along, FLAG_H, white)
+            block(mut c, along * 2.0, 0.0, along, FLAG_H, ui.Color.srgb(206, 17, 38, 1.0))
+        }
+        .It => {
+            block(mut c, 0.0, 0.0, along, FLAG_H, ui.Color.srgb(0, 146, 70, 1.0))
+            block(mut c, along, 0.0, along, FLAG_H, white)
+            block(mut c, along * 2.0, 0.0, along, FLAG_H, ui.Color.srgb(206, 43, 55, 1.0))
+        }
+        .En => {
+            // The Union Jack without the shift of its red diagonals, which nobody sees at this size.
+            let red = ui.Color.srgb(200, 16, 46, 1.0)
+            block(mut c, 0.0, 0.0, FLAG_W, FLAG_H, ui.Color.srgb(1, 33, 105, 1.0))
+            // Triangles, as strokes would come to lie over the cross.
+            for falling in [true, false] {
+                band(mut c, 2.4, falling, white)
+                band(mut c, 0.9, falling, red)
+            }
+            block(mut c, FLAG_W / 2.0 - 2.4, 0.0, 4.8, FLAG_H, white)
+            block(mut c, 0.0, FLAG_H / 2.0 - 2.4, FLAG_W, 4.8, white)
+            block(mut c, FLAG_W / 2.0 - 1.4, 0.0, 2.8, FLAG_H, red)
+            block(mut c, 0.0, FLAG_H / 2.0 - 1.4, FLAG_W, 2.8, red)
+        }
+    }
+}
+
+priv fn block(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, color: ui.Color) {
+    c.tri_solid(pt(x, y), pt(x + w, y), pt(x + w, y + h), color, 0)
+    c.tri_solid(pt(x, y), pt(x + w, y + h), pt(x, y + h), color, 0)
+}
+
+/// From corner to corner of a flag; `cut` is how far it reaches along the edge at each corner.
+priv fn band(mut c: ui.canvas.Ctx, cut: f32, falling: bool, color: ui.Color) {
+    let rise = cut * FLAG_H / FLAG_W
+    let across: [f32; 6] = [0.0, cut, FLAG_W, FLAG_W, FLAG_W - cut, 0.0]
+    let down: [f32; 6] = [0.0, 0.0, FLAG_H - rise, FLAG_H, FLAG_H, rise]
+    let edge = [pt(across[i], if falling { down[i] } else { FLAG_H - down[i] }) for i in 0..across.len()]
+    for i in 1..5 { c.tri_solid(edge[0], edge[i], edge[i + 1], color, 0) }
+}
+
+fn paint_arrow(mut c: ui.canvas.Ctx, color: ui.Color) {
+    let pen = ui.canvas.StrokeStyle { width: 1.4, ink: color }
+    c.line(pt(1.0, 1.0), pt(5.0, 5.0), pen)
+    c.line(pt(5.0, 5.0), pt(9.0, 1.0), pen)
+}

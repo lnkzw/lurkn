@@ -82,7 +82,7 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "light", act: [.Draft { text: "" }, .Flip { which: .LightTheme }] }
         Shot { name: "rail", act: [.Flip { which: .LightTheme }, .Flip { which: .ListCollapsed }, .ListAt { position: .Right }, .Open { popup: .App }] }
         Shot { name: "top", act: [.Dismiss, .Dismiss, .ListAt { position: .Top }, .StatusBarAt { position: .Top }, .Open { popup: .Channel { login: "cozycorner" } }] }
-        Shot { name: "reading", act: [.Dismiss, .Dismiss, .ListAt { position: .Left }, .Card { user: kai }, .Jump { id: "m1" }] }
+        Shot { name: "reading", act: [.Dismiss, .Dismiss, .ListAt { position: .Left }, .Card { user: kai.clone() }, .Jump { id: "m1" }] }
         Shot { name: "card", act: [.PopOut], win: .Card }
         Shot { name: "tile", act: [.PopIn, .Peek { login: "pixelforge" }] }
         Shot { name: "settings-out", act: [.Unpeek, .Detach { panel: .Settings }], win: .Settings }
@@ -90,6 +90,10 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "german", act: [.Unpeek, .Shut { panel: .Settings }, .Shut { panel: .Activity }, .Speak { language: .De }, .Menu { id: "m1" }] }
         Shot { name: "ask-ban", act: [.AskBan { login: "kai" }] }
         Shot { name: "german-settings", act: [.Dismiss, .Detach { panel: .Settings }], win: .Settings }
+        Shot { name: "languages", act: [.Open { popup: .Languages }], win: .Settings }
+        Shot { name: "russian-settings", act: [.Speak { language: .Ru }], win: .Settings }
+        Shot { name: "french-card", act: [.Shut { panel: .Settings }, .Speak { language: .Fr }, .Card { user: kai }] }
+        Shot { name: "russian", act: [.Dismiss, .Speak { language: .Ru }, .Menu { id: "m1" }] }
         Shot { name: "login", act: [.Logout] }
     ]
 }

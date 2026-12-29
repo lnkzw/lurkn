@@ -1,4 +1,5 @@
-"""Every text of the window must have a German one in packages/core/words.blood.
+"""Every text of the window must be in packages/core/words.blood (German) and in the table
+of every other language beside it.
 
 Reads the string literals of the files that hold such texts. What looks like words, and is neither
 in the table nor listed below as no text of the window, fails; so does an entry nobody uses.
@@ -81,17 +82,32 @@ def is_words(text):
     return bool(re.search(r"[A-Za-z,:] [A-Za-z(]", bare) or re.match(r"[A-Z]", bare))
 
 
-table = literals((ROOT / "core/words.blood").read_text().split("const GERMAN", 1)[1])
-keys = {k.replace("{t}", "{}") for k in table[0::2]}
-gaps = [(k, g) for k, g in zip(table[0::2], table[1::2]) if len(re.findall(r"{t?}", k)) != len(re.findall(r"{t?}", g))]
-bad = [f"words.blood: not the same gaps: {k!r}" for k, _ in gaps]
+def table(file, name):
+    return literals((ROOT / f"core/{file}.blood").read_text().split(f"const {name}", 1)[1])
+
+
+def gaps(text):
+    return re.findall(r"{t?}", text)
+
+
+german = table("words", "GERMAN")
+keys = {k.replace("{t}", "{}") for k in german[0::2]}
+bad = []
+TABLES = {"words": "GERMAN", "words_fr": "FRENCH", "words_es": "SPANISH", "words_it": "ITALIAN", "words_ru": "RUSSIAN"}
+for file, name in TABLES.items():
+    theirs = table(file, name)
+    for key in sorted(set(german[0::2]) ^ set(theirs[0::2])):
+        bad.append(f"{file}.blood: only one of it and words.blood has {key!r}")
+    if not bad and theirs[0::2] != german[0::2]:
+        bad.append(f"{file}.blood: the keys are in another order than in words.blood")
+    bad += [f"{file}.blood: not the same gaps: {k!r}" for k, t in zip(theirs[0::2], theirs[1::2]) if gaps(k) != gaps(t)]
 used = set()
 for name in FILES:
     for text in literals((ROOT / f"{name}.blood").read_text()):
         text = text.strip()
         used.add(text)
         if text not in keys and is_words(text):
-            bad.append(f"{name}.blood: no German for {text!r}")
+            bad.append(f"{name}.blood: no translation of {text!r}")
 bad += [f"words.blood: nobody uses {k!r}" for k in sorted(keys - used)]
-print("\n".join(dict.fromkeys(bad)) or f"{len(keys)} texts, all in German")
+print("\n".join(dict.fromkeys(bad)) or f"{len(keys)} texts, each in {len(TABLES)} languages")
 sys.exit(bool(bad))

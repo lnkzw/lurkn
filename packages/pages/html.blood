@@ -13,8 +13,8 @@ priv fn script_json(json: str) -> str { json.replace("<", "\\u003c") }
 pub fn watch_html(token: str, nonce: str, channel: Option<lurkn.core.Login>, look_json: str, language: lurkn.core.Language = .En) -> str {
     let initial = match channel { .Some(login) => std.json.encode(login.as_str()), .None => "null" }
     let page: str = WATCH_PAGE
-    if language is .De {
-        page = page.replace("lang=\"en\"", "lang=\"de\"")
+    if !(language is .En) {
+        page = page.replace("lang=\"en\"", "lang=\"${language.code()}\"")
         for words in WATCH_WORDS { page = page.replace(words, lurkn.core.in_language(language, words)) }
     }
     page

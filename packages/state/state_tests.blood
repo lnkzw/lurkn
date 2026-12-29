@@ -668,3 +668,15 @@ test "a ban is asked about first, and anything but yes drops the question" {
     let jobs = m.take_jobs()
     assert m.asking is .None && jobs.len() == 1 && jobs[0] is .Moderate
 }
+
+test "the list of languages closes with a choice, and Escape closes only the list" {
+    let m = ready()?
+    m.act(.Show { panel: .Settings })
+    m.act(.Open { popup: .Languages })
+    assert m.popup is .Languages
+    m.act(.Dismiss)
+    assert m.popup is .None && m.panel is .Settings
+    m.act(.Open { popup: .Languages })
+    m.act(.Speak { language: .Ru })
+    assert m.popup is .None && m.settings.language is .Ru && m.t("Settings") == "Настройки"
+}

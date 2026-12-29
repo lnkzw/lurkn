@@ -864,7 +864,8 @@ fn popups(mut v: ui.View<Ui>, app: App, l: Look) {
     let (x, y) = (app.at_x, app.at_y)
     if m.menu is .Some(id) { menu(mut v, message_entries(m, id, marked_text(mut v, app, l)), x, y, l); return }
     match m.popup {
-        .None => ()
+        // The settings open the languages in their place.
+        .None | .Languages => ()
         .App => {
             let shown = m.settings.window.show_header
             menu(mut v, app_entries(m), if shown { right - MENU_W } else { x }, if shown { top + HEADER_H } else { y }, l)

@@ -43,7 +43,7 @@ pub enum Toggle {
 
 /// A menu that lies over the window. The menu of a message is `Model.menu`.
 @derive(Eq, Show)
-pub enum Popup { None, App, Commands, Channel { login: str } }
+pub enum Popup { None, App, Commands, Languages, Channel { login: str } }
 
 /// The message a moderator pinned.
 @derive(Eq, Show)
