@@ -505,3 +505,16 @@ test "the status bar names the filters that work, and its place is saved" {
     }
     assert saved
 }
+
+priv fn keys(m: Model) -> Vec<str> { [key.clone() for (key, _what) in m.hints()] }
+
+test "hints name only what works here, and only for an empty field in a focused window" {
+    let m = ready()?
+    assert keys(m) == ["@", "Tab"]
+    m.act(.Draft { text: "hello" })
+    assert m.hints().is_empty()
+    m.act(.Submit)
+    assert keys(m) == ["@", "Tab", "↑"]
+    m.hear(.Focus { on: false })
+    assert m.hints().is_empty()
+}

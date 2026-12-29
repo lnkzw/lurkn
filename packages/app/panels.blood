@@ -219,7 +219,7 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
         button(mut v, "use", "Use", l, .UseFont)
     }
     heading(mut v, "h-field", "MESSAGE FIELD", l)
-    switch(mut v, "hints", "Hints below it", s.chat.show_composer_hints, l, .ComposerHints)
+    switch(mut v, "hints", "Show its keys while it is empty", s.chat.show_composer_hints, l, .ComposerHints)
     switch(mut v, "commands-button", "Button for channel commands", s.chat.show_command_button, l, .CommandButton)
     switch(mut v, "send-button", "Send button", s.chat.show_send_button, l, .SendButton)
     heading(mut v, "h-status", "STATUS BAR", l)

@@ -53,7 +53,7 @@ test "bytes that are no picture are refused" {
 priv fn click(mut w: ui.Scene<Ui>, mut app: App, x: f32, y: f32) {
     for ev in [ui.Input.Down { x, y }, ui.Input.Up { x, y }] {
         w.input_with(mut app, ev, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => {
-            if msg is .Act { msg: what } { a.m.act(what) }
+            match msg { .Act { msg: what } => a.m.act(what), .Typing { on } => a.typing = on, _ => () }
             cmds
         } })
     }
@@ -78,6 +78,7 @@ test "the buttons inside the message field leave the rest of it for typing" {
     let y = field.y + field.h / 2.0
     click(mut w, mut app, field.x + field.w / 2.0, y)
     assert w.focused() == composer_id()
+    assert app.typing
     w.input_with(mut app, .Focus { id: ui.Id.none() }, { a, mut v => draw(a, mut v) }, { mut _a, move _m, move c => c })
     // Right before the buttons it is still the field.
     click(mut w, mut app, field.x + field.w - 70.0, y)
@@ -88,6 +89,8 @@ test "the buttons inside the message field leave the rest of it for typing" {
     assert emotes.x > field.x + field.w - 70.0 && commands.right() < field.right()
     click(mut w, mut app, commands.x + commands.w / 2.0, y)
     assert app.m.popup is .Commands
+    // The caret has left the field, and the hints go with it.
+    assert !app.typing
     shown(mut w, app)
     // A click beside the menu only closes it.
     click(mut w, mut app, field.x + 20.0, 300.0)
@@ -95,4 +98,24 @@ test "the buttons inside the message field leave the rest of it for typing" {
     shown(mut w, app)
     click(mut w, mut app, emotes.x + emotes.w / 2.0, y)
     assert app.m.panel is .Emotes
+}
+
+test "the program's own focus counts as typing too" {
+    let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .Some(me.clone()), [])
+    m.hear(.LoggedIn { me })
+    let app = App { m, pictures: Map.new() }
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let hints = ui.key("root").child("main").child("body").child("chat").child("hints")
+    assert w.rect_of(hints) is .None
+    // Any message will do; what counts is the answer to it.
+    w.input_with(mut app, .Key { key: .F { n: 5 } }, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => {
+        if msg is .Typing { on } { a.typing = on } else { cmds.focus(composer_id()) }
+        cmds
+    } })
+    assert w.focused() == composer_id()
+    assert app.typing
+    shown(mut w, app)
+    assert w.rect_of(hints) is .Some
 }

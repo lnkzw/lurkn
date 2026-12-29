@@ -313,6 +313,18 @@ pub fn Model.quick_commands(m: Model) -> Vec<str> {
     out
 }
 
+/// Keys worth knowing in an empty message field, each with what it does. Only what has something
+/// to offer right now.
+pub fn Model.hints(m: Model) -> Vec<(str, str)> {
+    if !m.settings.chat.show_composer_hints || !m.focused || m.channel is .None || !m.draft.is_empty() { return [] }
+    let out: Vec<(str, str)> = [("@", "name")]
+    if !m.quick_commands().is_empty() { out.push(("!", "channel command")) }
+    if m.emotes.len() > 0 { out.push((":", "emote")) }
+    out.push(("Tab", "complete"))
+    if !m.typed.is_empty() { out.push(("↑", "last sent")) }
+    out
+}
+
 /// The emotes the picker offers.
 pub fn Model.picker(m: Model) -> Vec<lurkn.core.Emote> {
     let out: Vec<lurkn.core.Emote> = []

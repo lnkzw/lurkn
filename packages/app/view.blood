@@ -7,6 +7,8 @@ pub enum Ui {
     /// Like `Act`, for what opens a menu where the pointer is.
     At { msg: lurkn.state.Msg, x: f32, y: f32 }
     CloseWindow
+    /// The message field gained or lost the caret.
+    Typing { on: bool }
     Focused { on: bool }
     Frame
     Beat
@@ -30,6 +32,8 @@ pub struct App {
     tray: bool = false
     /// The window is up. Its first title becomes its class, which has to stay the same.
     opened: bool = false
+    /// The caret is in the message field.
+    typing: bool = false
 }
 
 const LIST_W: f32 = 232.0
@@ -38,7 +42,6 @@ const RAIL_W: f32 = 50.0
 const PANEL_W: f32 = 340.0
 const HEADER_H: f32 = 38.0
 const COMPOSER_H: f32 = 38.0
-const HINT_H: f32 = 20.0
 /// A line between messages.
 const NOTE_H: f32 = 22.0
 const MENU_W: f32 = 236.0
@@ -141,7 +144,7 @@ fn framed(mut v: ui.View<Ui>, l: Look, right: f32) -> ui.FieldSpec {
     let style = v.style(ui.Style {
         bg: .Some(ink(l.p.background)), radius: 6.0, border_w: 1.0
         border: .Some(ui.Color.over_srgb(ink(l.p.border), ink(l.p.text), 0.08)), pressed_border: .Some(ink(l.p.accent))
-        pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0 + right, bottom: 0.0 }
+        pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0 + right, bottom: 8.0 }
     })
     ui.FieldSpec { style }
 }
@@ -378,6 +381,7 @@ fn chat(mut v: ui.View<Ui>, app: App, l: Look) {
             }
         }
         completions(mut v, app, l)
+        if app.typing { hints(mut v, m, l) }
         composer(mut v, m, l)
         if !m.error.is_empty() {
             v.col("error", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", m.error, l.p.warn, 12.5, 0) }
@@ -807,7 +811,7 @@ fn menu(mut v: ui.View<Ui>, list: Vec<Entry>, x: f32, y: f32, l: Look) {
     if list.is_empty() { return }
     let tall = list.len().to_f32() * MENU_ROW + 10.0
     let left = std.num.clamp(x, 4.0, std.num.max(v.width() - MENU_W - 4.0, 4.0))
-    let low = v.height() - tall - (if y >= v.height() { COMPOSER_H + HINT_H + 16.0 } else { 4.0 })
+    let low = v.height() - tall - (if y >= v.height() { COMPOSER_H + 8.0 } else { 4.0 })
     let top = std.num.clamp(y, 4.0, std.num.max(low, 4.0))
     let base = ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.04)
     let back = v.style(ui.Style { overlay: true, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
@@ -835,6 +839,25 @@ fn menu(mut v: ui.View<Ui>, list: Vec<Entry>, x: f32, y: f32, l: Look) {
 
 pub fn composer_id() -> ui.Id { ui.key("root").child("main").child("body").child("chat").child("composer").child("box").child("draft") }
 
+/// What the message field can do, where the completions show once one types.
+fn hints(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    let list = m.hints()
+    if list.is_empty() { return }
+    let cap = v.style(ui.Style {
+        bg: .Some(ui.Color.over_srgb(ink(l.p.background), ink(l.p.text), 0.06)), radius: 3.0, border_w: 1.0
+        border: .Some(ui.Color.over_srgb(ink(l.p.border), ink(l.p.text), 0.08)), pad: ui.Insets.xy(4.0, 0.0)
+    })
+    v.row("hints", ui.Box { gap: 11.0, align: .Center, pad: ui.Insets { left: PAD, top: 5.0, right: PAD, bottom: 1.0 } }) { mut v =>
+        for i in 0..list.len() {
+            let (key, what) = list[i].clone()
+            v.row_ix(i, ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.col("key", ui.Box { w: .Hug, style: cap }) { mut v => say(mut v, "text", key, l.p.text, 11.0, ui.FACE_MONO) }
+                say(mut v, "what", what, l.p.text_dim, 11.0, 0)
+            }
+        }
+    }
+}
+
 fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     let s = m.settings.chat.clone()
     v.row("composer", ui.Box { gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
@@ -843,6 +866,11 @@ fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
         v.stack("box", ui.Box { h: .Fixed { pt: 34.0 } }) { mut v =>
             let spec = framed(mut v, l, if commands { 60.0 } else { 32.0 })
             v.field("draft", if m.sending { "Sending…" } else { "Send a message" }, m.draft, spec, { move text => act(.Draft { text }) })
+            v.on_input_masked(ui.InputMask.focus_change(), { move e => match e.kind {
+                .Focus => .Send(.Typing { on: true })
+                .Blur => .Send(.Typing { on: false })
+                _ => .Pass
+            } })
             if m.completions.is_empty() {
                 v.on_key(.Enter, ui.Mods {}, act(.Submit))
                 v.on_key(.Up, ui.Mods {}, act(.Recall { older: true }))
@@ -864,10 +892,5 @@ fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
         let left = lurkn.state.MAX_MESSAGE.to_i64() - lurkn.state.characters(m.draft).to_i64()
         if left < 60 { say(mut v, "left", "$left", if left < 0 { l.p.warn } else { l.p.text_dim }, 12.0, 0) }
         if s.show_send_button { press(mut v, "send", "Send", .Main, l, .Submit) }
-    }
-    if s.show_composer_hints && m.channel is .Some {
-        v.row("hints", ui.Box { h: .Fixed { pt: HINT_H }, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
-            if m.draft.is_empty() { say_line(mut v, "text", "@ name   ! channel command   : emote   Tab complete   ↑ last sent", l.p.text_dim, 11.5, 0, .Fill) }
-        }
     }
 }

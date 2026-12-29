@@ -66,6 +66,7 @@ priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.Login
     early.reply_to = .None
     m.hear(.History { channel: lurkn.core.UserId { text: "10" }, list: [early] })
     m.hear(.Browsers { list: [lurkn.state.BrowserOption { id: "a", name: "Chromium" }, lurkn.state.BrowserOption { id: "b", name: "Firefox" }] })
+    m.hear(.Focus { on: true })
     lurkn.app.App { m, pictures: Map.new(), at_x: 400.0, at_y: 300.0 }
 }
 
@@ -99,7 +100,7 @@ pub fn main() -> u8 {
             mut app,
             { a, mut sh => lurkn.app.declare(a, mut sh) },
             { _w, a, mut v => lurkn.app.draw(a, mut v) },
-            { mut _a, move _m, mut cmds => cmds.focus(lurkn.app.composer_id()) },
+            { mut a, move msg, mut cmds => if msg is .Typing { on } { a.typing = on } else { a.typing = true; cmds.focus(lurkn.app.composer_id()) } },
         ) {
             let _ = app.m.take_jobs()
             r.invalidate(.Main)

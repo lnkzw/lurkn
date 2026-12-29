@@ -90,6 +90,7 @@ fn hide(mut app: App) {
     app.m.hear(.Focus { on: false })
     app.hidden = true
     app.lively = false
+    app.typing = false
     app.pictures = Map.new()
 }
 
@@ -121,6 +122,7 @@ fn update(mut app: App, msg: Ui, mut cmds: ui.Cmds<Ui>) needs { std.sys.Clock } 
     match msg {
         .Frame => app.clock_ms += 100
         .Beat => beat(mut app)
+        .Typing { on } => app.typing = on
         .Focused { on } => app.m.hear(.Focus { on })
         .CloseWindow => if app.tray { hide(mut app) } else { cmds.quit() }
         .At { msg: what, x, y } => { app.at_x = x; app.at_y = y; app.m.act(what) }
