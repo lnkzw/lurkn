@@ -373,9 +373,14 @@ pub fn Model.offers_emotes(m: Model) -> bool {
     if lurkn.core.active_token(m.draft) is .Some(t) { t.kind is .Emote } else { false }
 }
 
+/// The reader's own commands that a message's menu offers.
+pub fn Model.message_commands(m: Model) -> Vec<lurkn.core.CustomCommand> {
+    [c.clone() for c in m.settings.commands if c.in_menu && !c.template.trim().is_empty()]
+}
+
 /// What the command button offers: the reader's own commands marked for it, then the title's.
 pub fn Model.quick_commands(m: Model) -> Vec<str> {
-    let out: Vec<str> = [c.trigger.clone() for c in m.settings.commands if c.in_menu]
+    let out: Vec<str> = [c.trigger.clone() for c in m.settings.commands if c.in_menu && !lurkn.core.needs_message(c.template)]
     if m.channel is .Some(c) {
         for name in lurkn.core.title_commands(c.channel.title.clone() ?? "") { if !out.contains("!$name") { out.push("!$name") } }
     }

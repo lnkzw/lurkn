@@ -13,6 +13,7 @@ priv const NOW: i64 = 1_767_000_000_000
 priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.LoginError } {
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {
         filters: [lurkn.core.ChatFilter { name: "No short ones", expression: "message.length > 1" }]
+        commands: [lurkn.core.CustomCommand { trigger: "/so", template: "!so {user.name}", in_menu: true }, lurkn.core.CustomCommand { trigger: "/hi", template: "Hello {1}, welcome to {channel.name}!" }]
     }, [], .None, [])
     m.hear(.Tick { now_ms: NOW })
     m.hear(.LoggedIn { me: person("1", "Reader")? })

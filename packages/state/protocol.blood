@@ -139,6 +139,10 @@ pub enum Msg {
     RuleDraft { list: RuleList, text: str }
     AddRule { list: RuleList }
     RemoveRule { list: RuleList, index: u64 }
+    /// Puts one of the reader's commands into the menus, or takes it out.
+    OfferCommand { index: u64 }
+    /// Carries out the template of one of the reader's commands about a message.
+    RunOn { template: str, id: str }
 }
 
 @derive(Eq, Show)

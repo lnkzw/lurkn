@@ -79,7 +79,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 262] = [
+const GERMAN: [(str, str); 263] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn läuft nicht mehr, dieses Fenster folgt ihm deshalb nicht länger. Der Stream läuft weiter.")
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
@@ -93,6 +93,7 @@ const GERMAN: [(str, str); 262] = [
     ("Close", "Schließen")
     ("Cancel", "Abbrechen")
     ("Menu", "Menü")
+    ("In menu", "Im Menü")
     ("Refresh", "Aktualisieren")
     ("Send", "Senden")
     ("Search", "Suchen")

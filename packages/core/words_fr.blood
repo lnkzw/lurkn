@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const FRENCH: [(str, str); 262] = [
+const FRENCH: [(str, str); 263] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn ne tourne plus, cette fenêtre ne le suit donc plus. Le stream continue.")
     ("Dismiss", "Compris")
     ("Lurkn is reading", "Lurkn lit")
@@ -15,6 +15,7 @@ const FRENCH: [(str, str); 262] = [
     ("Close", "Fermer")
     ("Cancel", "Annuler")
     ("Menu", "Menu")
+    ("In menu", "Au menu")
     ("Refresh", "Actualiser")
     ("Send", "Envoyer")
     ("Search", "Rechercher")

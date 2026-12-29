@@ -153,6 +153,13 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .RuleDraft { list, text } => { set_draft(mut m, list, text); m.rule_error = "" }
         .AddRule { list } => add_rule(mut m, list)
         .RemoveRule { list, index } => remove_rule(mut m, list, index)
+        .OfferCommand { index } => {
+            if index < m.settings.commands.len() {
+                m.settings.commands[index].in_menu = !m.settings.commands[index].in_menu
+                settled(mut m)
+            }
+        }
+        .RunOn { template, id } => run_on(mut m, template, id)
     }
 }
 
@@ -218,26 +225,48 @@ priv fn submit(mut m: Model) {
     let typed = m.draft.trim().clone()
     let text = lurkn.core.expand_command(typed, m.settings.commands, vars(m)) ?? typed
     if text.is_empty() { return }
+    let reply_to: Option<lurkn.core.MessageId> = if m.reply_to is .Some(id) { .Some(lurkn.core.MessageId { text: id.clone() }) } else { .None }
+    if dispatch(mut m, text, reply_to) { clear_draft(mut m) }
+}
+
+/// Carries out what a finished text says: a command of Lurkn's, or a message. Answers whether it did.
+priv fn dispatch(mut m: Model, text: str, reply_to: Option<lurkn.core.MessageId>) -> bool {
     match lurkn.core.parse_slash(text) {
-        .Usage(how) => { m.error = "Usage: $how"; return }
+        .Usage(how) => { m.error = "Usage: $how"; return false }
         .Run(.Whisper { login, body }) => {
             m.sending = true
-            clear_draft(mut m)
             m.jobs.push(.Whisper { to: login.clone(), text: body.clone() })
-            return
+            return true
         }
         .Run(command) => {
-            if !m.can_moderate() { m.error = "Only moderators can do that here"; return }
-            clear_draft(mut m)
+            if !m.can_moderate() { m.error = "Only moderators can do that here"; return false }
             moderate(mut m, command)
-            return
+            return true
         }
         .None => ()
     }
-    if text.starts_with("/") { m.error = "Twitch drops slash commands that apps send. Lurkn does not know this one."; return }
-    if characters(text) > MAX_MESSAGE { m.error = "Longer than $MAX_MESSAGE characters"; return }
-    let reply_to: Option<lurkn.core.MessageId> = if m.reply_to is .Some(id) { .Some(lurkn.core.MessageId { text: id.clone() }) } else { .None }
-    if send(mut m, text, reply_to) { clear_draft(mut m) }
+    if text.starts_with("/") { m.error = UNKNOWN_SLASH; return false }
+    if characters(text) > MAX_MESSAGE { m.error = "Longer than $MAX_MESSAGE characters"; return false }
+    send(mut m, text, reply_to)
+}
+
+const UNKNOWN_SLASH: str = "Twitch drops slash commands that apps send. Lurkn does not know this one."
+
+/// One of the reader's commands, about the message `id`. The draft stays as it is.
+priv fn run_on(mut m: Model, template: str, id: str) {
+    m.menu = .None
+    if m.sending || !(m.phase is .Ready) || m.channel is .None { return }
+    let .Some(message) = m.find(id) else { return }
+    let known = vars(m)
+    known.user_name = message.author.login.as_str().to_owned()
+    known.user_id = message.author.id.text.clone()
+    known.msg_id = message.id.text.clone()
+    known.msg_text = message.raw_text.clone()
+    let text = lurkn.core.expand(template, [], known)
+    if text.is_empty() { return }
+    // Only the reader gives orders: what somebody wrote never becomes a command by standing first.
+    if text.starts_with("/") && !template.trim().starts_with("/") { m.error = UNKNOWN_SLASH; return }
+    if dispatch(mut m, text, .None) { m.error = "" }
 }
 
 /// Hands a finished message to the network, within Twitch's limit. Answers whether it went.

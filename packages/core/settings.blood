@@ -194,7 +194,7 @@ pub struct ChatFilter { pub name: str, pub expression: str, pub enabled: bool = 
 pub struct CustomCommand {
     pub trigger: str
     pub template: str
-    /// Offered by the command button beside the message field.
+    /// Offered in a message's menu, and by the command button when it needs no message.
     pub in_menu: bool = false
 }
 

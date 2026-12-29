@@ -95,6 +95,12 @@ pub fn expand(template: str, args: Vec<str>, vars: CommandVars) -> str {
     out.trim().clone()
 }
 
+/// Whether a template asks for something only a message can give: its author or its text.
+pub fn needs_message(template: str) -> bool {
+    let low = std.text.lower(template)
+    low.contains("{user.") || low.contains("{msg.")
+}
+
 /// Reads `3` and `3+`.
 priv fn word_index(name: str) -> Option<(u64, bool)> {
     let rest = name.ends_with("+")

@@ -16,7 +16,7 @@ button and sent-message history at the message field · chat font · import of t
 settings · line above unread messages · pinned message, for moderators · jump to the message a reply
 answers · conversation around a chatter in their card · status bar with room modes, active filters and connection,
 above or below the chat · settings and activity in windows of their own · tile with a
-picture of the stream for a channel of the list · menu on a right click on a message · marking chat with
+picture of the stream for a channel of the list · menu on a right click on a message, own commands included · marking chat with
 the pointer and copying it. Beyond the original: a browser profile of Lurkn's own for streams, and the whole window in German, French, Spanish, Italian and Russian.
 
 ## Missing because of the platform
@@ -35,7 +35,6 @@ the pointer and copying it. Beyond the original: a browser profile of Lurkn's ow
 - Update check and packages for distributions
 - Following the system theme (`system` shows dark), theme files, header font
 - Hiding the title bar or scrollbars, keyboard settings
-- In a message's menu: own commands
 - A log file and its view
 - Following and announcing your own stream
 - Overlay: test messages and preview

@@ -336,6 +336,9 @@ test "a right click on a message opens its menu" {
         assert message_entries(app.m, "m1", "words")[0].label == "Copy selection"
         // The question's "Cancel" takes the place of the last entry, so that has to be "Ban".
         assert labels.contains("Timeout 24 hours") && labels.contains("Unban") && labels[labels.len() - 1] == "Ban"
+        app.m.settings.commands = [lurkn.core.CustomCommand { trigger: "/so", template: "!so {user.name}", in_menu: true }]
+        let more = message_entries(app.m, "m1", "")
+        assert more.len() == labels.len() + 1 && [e.label.clone() for e in more if e.own] == ["/so"] && more[more.len() - 1].label == "Ban"
         app.m.act(.AskBan { login: "carol" })
         let answers = message_entries(app.m, "m1", "")
         assert answers[answers.len() - 1].label == "Cancel"

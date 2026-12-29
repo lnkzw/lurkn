@@ -460,6 +460,7 @@ fn rules(mut v: ui.View<Ui>, m: lurkn.state.Model, key: str, label: str, list: l
         for i in 0..entries.len() {
             v.row_ix(i, ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 say_line(mut v, "text", entries[i], l.p.text, 12.5, 0, .Fill)
+                if list is .Commands { chosen(mut v, "menu", "In menu", m.settings.commands[i].in_menu, l, .OfferCommand { index: i }) }
                 button(mut v, "remove", "Remove", l, .RemoveRule { list, index: i })
             }
         }
