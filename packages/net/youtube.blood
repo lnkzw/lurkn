@@ -106,14 +106,20 @@ priv fn streams_in(body: str) -> Option<lurkn.wire.YouTubeStream> fails { YouTub
     lurkn.wire.parse_youtube_streams(body) ?? fail YouTubeError.Refused(200)
 }
 
-/// The running stream of a streamer on Twitch. Their channel is the one they link there, or the one
-/// of the same name if it links back: names alone often belong to somebody else.
-pub fn youtube_hint(channel: lurkn.core.User, key: str) -> Option<lurkn.wire.YouTubeStream> needs { http.Client, Session, std.sys.Clock } {
+/// The running stream of a streamer on Twitch. Their channel is the one known already, the one they
+/// link there, or the one of the same name if it links back or is titled so too: a name alone often
+/// belongs to somebody else.
+pub fn youtube_hint(channel: lurkn.core.User, known: Option<lurkn.core.YouTubeLink>, key: str) -> Option<lurkn.wire.YouTubeStream> needs { http.Client, Session, std.sys.Clock } {
+    if known is .Some(k) {
+        let s = youtube_find(.Channel { id: k.youtube.clone() }, k.video, key) ?? return .None
+        return if s.chat.is_empty() { .None } else { .Some(s) }
+    }
     if (profile(channel.id) ?? .None) is .Some(p) && lurkn.core.youtube_in(p.description) is .Some(source) {
         if (try youtube_find(source, "", key)) is .Ok(s) && !s.chat.is_empty() { return .Some(s) }
     }
     let same = look(.Handle { name: channel.login.as_str().to_owned() }, "", key) ?? return .None
     if same.stream.chat.is_empty() { return .None }
+    if lurkn.core.titled_like(same.stream.name, channel.login) { return .Some(same.stream.clone()) }
     for text in same.texts { if lurkn.core.names_twitch(text, channel.login) { return .Some(same.stream.clone()) } }
     .None
 }

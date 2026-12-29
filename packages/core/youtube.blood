@@ -21,8 +21,10 @@ pub struct YouTubeLink {
     pub twitch: str
     pub youtube: str
     pub name: str = ""
-    /// Off: the reader does not want it, so it is not offered again either.
+    /// Off: it does not join in by itself, but is offered.
     pub on: bool = true
+    /// The reader said no to the offer: it is not made again.
+    pub declined: bool = false
     /// The last stream read. One that runs for months is not among the latest videos.
     pub video: str = ""
 }
@@ -74,6 +76,14 @@ pub fn names_twitch(text: str, login: Login) -> bool {
         from = end
     }
     false
+}
+
+/// Whether a channel's title is the login, but for spaces, signs and capitals: "Lofi Girl", lofigirl.
+pub fn titled_like(title: str, login: Login) -> bool {
+    let bare = std.text.ascii_lower_str(title)
+    for sign in [" ", "_", "-", "."] { bare = bare.replace(sign, "") }
+    let name = login.as_str().to_owned()
+    bare == name.replace("_", "")
 }
 
 /// Handles may hold letters of any script, dots and hyphens; they go into a query, encoded.

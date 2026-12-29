@@ -65,5 +65,6 @@
 20. **A streamer's YouTube channel is remembered, their streams are found.** The latest 49 videos and
     the last stream read are looked through, for 3 units; YouTube's search would do it in one call
     but only 100 times a day. A link in the
-    description on Twitch, or a channel of the same name that links back to Twitch, leads to an offer, never to a chat
-    that joins in unasked. What the reader drops stays away.
+    description on Twitch, or a channel of the same name that links back or is titled so too, leads to an offer, never to a chat
+    that joins in unasked. What the reader drops no
+    longer joins in, but is offered after the next start; a no to the offer is for good.

@@ -355,7 +355,7 @@ pub enum Job {
     LoadLog
     OpenLog
     FindYouTube { tie: u64, source: lurkn.core.YouTubeSource, last: str }
-    HintYouTube { channel: lurkn.core.User }
+    HintYouTube { channel: lurkn.core.User, known: Option<lurkn.core.YouTubeLink> }
     ReadYouTube { tie: u64, chat: str, token: str, channel: lurkn.core.UserId }
     /// Keeps the key where the session is kept; an empty one removes it.
     KeepYouTubeKey { key: str }

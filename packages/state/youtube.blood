@@ -31,6 +31,8 @@ const YOUTUBE_QUIET_MS: i64 = 15_000
 const YOUTUBE_LOOK_MS: i64 = 300_000
 const YOUTUBE_HINT_MS: i64 = 900_000
 const YOUTUBE_REST_MS: i64 = 3_600_000
+/// Longer than Lurkn runs.
+const YOUTUBE_LONG_MS: i64 = 31_536_000_000
 /// An answer that takes longer than this is lost.
 const YOUTUBE_LOST_MS: i64 = 60_000
 /// How much of what was written before the reader sees.
@@ -86,11 +88,13 @@ fn tie(mut m: Model, given: str) -> bool {
     true
 }
 
-/// The reader does not want it here, now or later.
+/// The reader has had enough. It is offered again only after the next start of Lurkn.
 fn untie(mut m: Model) {
     let .Some(c) = m.channel else { return }
     let id = c.channel.user.id.clone()
     m.tied = [t.clone() for t in m.tied if t.channel != id]
+    m.hinted = [h.clone() for h in m.hinted if h.0 != id.text]
+    m.hinted.push((id.text.clone(), m.now_ms + YOUTUBE_LONG_MS))
     if link_of(m, id.text) is .Some(i) && m.settings.youtube[i].on { m.settings.youtube[i].on = false; settled(mut m) }
 }
 
@@ -121,9 +125,12 @@ fn ask_youtube(mut m: Model) {
     let .Some(c) = m.channel else { return }
     let here = c.channel.user.id.clone()
     if tied_at(m) is .None {
-        let .Some(k) = link_of(m, here.text) else { ask_hint(mut m, c); return }
+        let .Some(k) = link_of(m, here.text) else { ask_hint(mut m, c, .None); return }
         let y = m.settings.youtube[k].clone()
-        if !y.on { return }
+        if !y.on {
+            if !y.declined { ask_hint(mut m, c, .Some(y)) }
+            return
+        }
         begin(mut m, here, .Channel { id: y.youtube }, y.video, false)
     }
     let .Some(i) = tied_at(m) else { return }
@@ -134,14 +141,14 @@ fn ask_youtube(mut m: Model) {
     m.jobs.push(if t.chat.is_empty() { .FindYouTube { tie: t.id, source: t.source, last: t.video } } else { .ReadYouTube { tie: t.id, chat: t.chat, token: t.token, channel: t.channel } })
 }
 
-/// Looks for a YouTube channel in what the streamer tells, while they are live on Twitch.
-priv fn ask_hint(mut m: Model, c: lurkn.core.FollowedChannel) {
+/// Looks for a stream to offer, while they are live on Twitch.
+priv fn ask_hint(mut m: Model, c: lurkn.core.FollowedChannel, known: Option<lurkn.core.YouTubeLink>) {
     if !c.is_live() { return }
     let id = c.channel.user.id.text.clone()
     for h in m.hinted { if h.0 == id && m.now_ms - h.1 < YOUTUBE_HINT_MS { return } }
     m.hinted = [h.clone() for h in m.hinted if h.0 != id]
     m.hinted.push((id, m.now_ms))
-    m.jobs.push(.HintYouTube { channel: c.channel.user.clone() })
+    m.jobs.push(.HintYouTube { channel: c.channel.user.clone(), known: known.clone() })
 }
 
 fn take_offer(mut m: Model, wanted: bool) {
@@ -152,7 +159,7 @@ fn take_offer(mut m: Model, wanted: bool) {
 }
 
 priv fn remember_link(mut m: Model, twitch: str, s: lurkn.wire.YouTubeStream, on: bool) {
-    let link = lurkn.core.YouTubeLink { twitch: twitch.clone(), youtube: s.channel.clone(), name: s.name.clone(), on, video: s.video.clone() }
+    let link = lurkn.core.YouTubeLink { twitch: twitch.clone(), youtube: s.channel.clone(), name: s.name.clone(), on, declined: !on, video: s.video.clone() }
     if link_of(m, twitch) is .Some(i) {
         if link.video.is_empty() && m.settings.youtube[i].youtube == link.youtube { link.video = m.settings.youtube[i].video.clone() }
         if m.settings.youtube[i] == link { return }
@@ -187,7 +194,7 @@ fn youtube_found(mut m: Model, id: u64, s: lurkn.wire.YouTubeStream) {
 }
 
 fn youtube_hinted(mut m: Model, channel: lurkn.core.User, s: lurkn.wire.YouTubeStream) {
-    if link_of(m, channel.id.text) is .Some { return }
+    if link_of(m, channel.id.text) is .Some(i) && (m.settings.youtube[i].on || m.settings.youtube[i].declined) { return }
     m.offer = .Some(Offer { channel: channel.clone(), stream: s.clone() })
 }
 

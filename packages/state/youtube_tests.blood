@@ -82,6 +82,19 @@ test "a channel is remembered, joins in when it goes live, and stays away once d
     let _ = m.take_jobs()
     let a = wait(mut m, 900_000)
     assert a.find.is_empty() && a.read.is_empty() && a.hint == 0
+    // After the next start it is offered, but does not join in by itself.
+    let later = Model.new(key(), m.settings, m.follows.clone(), .None, [])
+    later.hear(.LoggedIn { me: person("1", "reader")?, rights: true })
+    later.hear(.YouTubeKey { there: true })
+    later.act(.Pick { login: "alice" })
+    later.hear(.Live { streams: [on_air("10")] })
+    let _ = asked(mut later)
+    let b = wait(mut later, 1_000_000)
+    assert b.find.is_empty() && b.hint == 1
+    later.hear(.YouTubeHint { channel: person("10", "alice")?, stream: stream(true) })
+    assert later.youtube_offer() is .Some
+    later.act(.TakeYouTube { wanted: true })
+    assert later.settings.youtube[0].on && later.has_youtube()
     // The menu brings back the one that is known.
     m.act(.AddYouTube)
     assert asked(mut m).find == [lurkn.core.YouTubeSource.Channel { id: HERS }]

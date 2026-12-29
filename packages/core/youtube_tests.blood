@@ -29,6 +29,12 @@ test "a link to a channel on Twitch, and one to somebody else" {
     assert !names_twitch("twitch.tv/kai_2", kai) && !names_twitch("kai on twitch.tv", kai) && !names_twitch("", kai)
 }
 
+test "a title that is the login, and one of somebody else" {
+    let lofi = Login.parse("lofi_girl") ?? return
+    assert titled_like("Lofi Girl", lofi) && titled_like("LOFI-GIRL", lofi)
+    assert !titled_like("Lofi Girl Fans", lofi) && !titled_like("Лофи", lofi) && !titled_like("", lofi)
+}
+
 test "people on YouTube are never mistaken for people on Twitch" {
     let kai = youtube_author("UC123", "@Kai-Müller")
     assert kai.login.as_str() == "yt_kaimller" && kai.display_name == "@Kai-Müller"

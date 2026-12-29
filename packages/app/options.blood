@@ -272,13 +272,15 @@ priv fn open_part(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
 
 /// The reader's own key: one key's allowance would not do for everybody.
 fn youtube_part(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    let asks = l.t("When you open a channel that is live, Lurkn asks YouTube whether it streams there too. Google learns its name that way.")
     if m.youtube_key {
         say(mut v, "youtube-on", l.t("Your API key is saved. Type /yt and the YouTube channel in a chat, such as /yt @name. Lurkn remembers it, and reads both whenever they are live."), l.p.text_dim, 12.0, 0)
-        say(mut v, "youtube-asks", l.t("When you open a channel that is live, Lurkn asks YouTube whether it streams there too. Google learns its name that way."), l.p.text_dim, 12.0, 0)
+        say(mut v, "youtube-asks", asks, l.p.text_dim, 12.0, 0)
         v.row("youtube-drop", ui.Box {}) { mut v => press(mut v, "forget", "Remove the key", .Danger, l, .ForgetYouTubeKey) }
         return
     }
     say(mut v, "youtube-why", l.t("Reads the live chat of a YouTube stream beside the one of a channel. It needs a free API key of your own for YouTube Data API v3, which lasts for about five hours a day."), l.p.text_dim, 12.0, 0)
+    say(mut v, "youtube-asks", asks, l.p.text_dim, 12.0, 0)
     v.row("youtube-key", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         v.field("text", l.t("API key"), m.youtube_draft, framed(mut v, l, 0.0), { move text => act(.YouTubeKeyDraft { text }) })
         v.on_key(.Enter, ui.Mods {}, act(.SaveYouTubeKey))
