@@ -395,6 +395,12 @@ fn browsers(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
             chosen(mut v, "kiosk", "Full screen", b.mode is .Kiosk, l, .UseMode { mode: .Kiosk })
         }
         say(mut v, "mode-note", "App hides tabs and address bar. Firefox has no such mode and goes full screen instead.", l.p.text_dim, 11.5, 0)
+        if b.choice is .Command { return }
+        switch(mut v, "profile", "A profile of its own for streams", b.own_profile, l, .OwnProfile)
+        if b.own_profile {
+            v.row("sign-in", ui.Box {}) { mut v => button(mut v, "open", "Sign in to Twitch there", l, .SignInBrowser) }
+        }
+        say(mut v, "profile-note", "Keeps streams apart from your other tabs. Each browser has its own and needs one login to Twitch, or you see ads despite Turbo.", l.p.text_dim, 11.5, 0)
     }
 }
 

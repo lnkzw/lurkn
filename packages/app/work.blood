@@ -232,6 +232,14 @@ needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     }
 }
 
+/// Opens Twitch's login in the browser profile that is Lurkn's.
+pub fn open_login(s: lurkn.core.BrowserSettings, to: std.sync.Channel<Inbox>)
+needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    lurkn.host.open_login(s) catch {
+        e => { let _ = to.send(.News { news: .Failed { why: "Could not open the browser: ${e.why}" } }) }
+    }
+}
+
 /// Everything that writes files, in the order it was asked for: two saves of the settings must
 /// not overtake each other.
 pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.Sink<Inbox>) needs { std.sys.Fs } {

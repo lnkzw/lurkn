@@ -52,6 +52,8 @@ pub struct BrowserSettings {
     pub sync_window: bool = false
     pub sync_chat_layout: SyncChatLayout = .Sidebar
     pub follow_chat: bool = false
+    /// Streams open in a browser profile that belongs to Lurkn, with a Twitch login of its own.
+    pub own_profile: bool = false
 }
 
 @derive(Eq, Show, std.Json)

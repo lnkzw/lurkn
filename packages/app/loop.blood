@@ -332,6 +332,7 @@ fn hand_out(
             }
             if !on { pages.listening = false }
         }
+        .SignInBrowser { browser } => open_login(browser, lines.inbox)
         .Watch { login } => watch(app, login, mut pages, lines)
         .Copy { text } => {
             let ok = false

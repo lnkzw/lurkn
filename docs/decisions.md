@@ -26,3 +26,8 @@
 11. **One Lurkn at a time**, held by a lock on `running` in the data folder, which the system frees
    even after a crash. A second start leaves a file `show` there and ends: a window in the tray
    opens, for one that is open there is a notification, since Blood's `ui` cannot raise a window.
+12. **Streams stay in a real browser.** Blood Browser, the engine written in Blood, plays no video, and
+    Twitch turns down logins in embedded engines. The player goes by the browser's login on
+    twitch.tv, not by Lurkn's, and shows ads without it. An option gives streams a profile of
+    their own in the installed browser, one folder for each, off by default. Fetching a Chromium
+    was left out: some 420 MB, and its security updates would be ours.

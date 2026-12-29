@@ -79,3 +79,23 @@ test "a second start is heard once" {
         assert !asked_to_show("/d")
     }
 }
+
+priv fn at(argv: Vec<str>) -> Browser { Browser { id: "org.b.desktop", name: "B", family: classify(argv), argv: argv.clone() } }
+
+test "a profile of Lurkn's own: one for each browser, where that browser may write" {
+    assert profile_place(at(["/usr/bin/chromium"]), "/d", "/h") == .Some("/d/browser/org.b")
+    assert profile_place(at(["/usr/bin/flatpak", "run", "--branch=stable", "org.mozilla.firefox"]), "/d", "/h") == .Some("/h/.var/app/org.mozilla.firefox/data/lurkn-browser")
+    assert profile_place(at(["env", "X=1", "/snap/bin/chromium"]), "/d", "/h") == .Some("/h/snap/chromium/common/lurkn-browser")
+    assert profile_place(at(["epiphany"]), "/d", "/h") is .None
+    assert browser_command(with_profile(browser(.Chromium), "/p"), URL, .App, false)
+        == ["/usr/bin/b", "--user-data-dir=/p", "--no-first-run", "--no-default-browser-check", "--app=$URL"]
+    assert browser_command(with_profile(browser(.Firefox), "/p q"), URL, .App, false) == ["/usr/bin/b", "--profile", "/p q", "--kiosk", URL]
+}
+
+test "the folder of a profile is private and may exist already" {
+    provide { std.sys.MemFs } {
+        make_private("/d/browser/chromium")?
+        make_private("/d/browser/chromium")?
+        assert std.sys.Fs.exists("/d/browser/chromium")?
+    }
+}

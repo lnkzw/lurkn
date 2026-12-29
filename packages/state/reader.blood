@@ -95,6 +95,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             m.settings.ignores.users.push(who)
             settled(mut m)
         }
+        .SignInBrowser => m.jobs.push(.SignInBrowser { browser: m.settings.browser.clone() })
         .OpenUrl { url } => { m.menu = .None; m.jobs.push(.OpenUrl { url: url.clone() }) }
         .DeleteMessage { id } => {
             m.menu = .None
@@ -406,6 +407,11 @@ priv fn flip(mut m: Model, which: Toggle) {
         .SyncWindow => m.settings.browser.sync_window = !m.settings.browser.sync_window
         .SyncOverlayChat => m.settings.browser.sync_chat_layout = if m.settings.browser.sync_chat_layout is .Overlay { .Sidebar } else { .Overlay }
         .FollowChat => m.settings.browser.follow_chat = !m.settings.browser.follow_chat
+        .OwnProfile => {
+            m.settings.browser.own_profile = !m.settings.browser.own_profile
+            // A new profile is signed in nowhere, and without a login Twitch shows ads.
+            if m.settings.browser.own_profile { m.jobs.push(.SignInBrowser { browser: m.settings.browser.clone() }) }
+        }
         .Overlay => m.settings.overlay.enabled = !m.settings.overlay.enabled
         .OverlayOpenChannel => m.settings.overlay.source = if m.settings.overlay.source is .Open { .Own } else { .Open }
         .OverlayPlain => m.settings.overlay.layout = if m.settings.overlay.layout is .Plain { .Bubbles } else { .Plain }

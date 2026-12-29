@@ -3,6 +3,9 @@ namespace lurkn.core
 
 pub fn twitch_channel_url(login: Login) -> str { "https://www.twitch.tv/${login.as_str()}" }
 
+/// Where the browser itself is signed in to Twitch. The player goes by that, not by Lurkn's login.
+pub const TWITCH_LOGIN_URL: str = "https://www.twitch.tv/login"
+
 /// The bare player: video alone, no Twitch chat, no panels.
 pub fn twitch_player_url(login: Login) -> str {
     "https://player.twitch.tv/?channel=${login.as_str()}&parent=twitch.tv"

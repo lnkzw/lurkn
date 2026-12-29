@@ -633,3 +633,14 @@ test "ignoring somebody from the menu hides what they wrote, once in the list" {
     assert m.menu is .None && m.settings.ignores.users == ["carol"]
     assert m.find("m1") is .None
 }
+
+test "switching to a profile of its own opens Twitch's login there, switching back does not" {
+    let m = ready()?
+    let _ = m.take_jobs()
+    m.act(.Flip { which: .OwnProfile })
+    let asked: u64 = 0
+    for j in m.take_jobs() { if j is .SignInBrowser { browser } { asked += 1; assert browser.own_profile } }
+    m.act(.Flip { which: .OwnProfile })
+    for j in m.take_jobs() { if j is .SignInBrowser { .. } { asked += 1 } }
+    assert asked == 1 && !m.settings.browser.own_profile
+}

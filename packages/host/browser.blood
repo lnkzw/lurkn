@@ -149,6 +149,60 @@ pub fn effective_mode(family: Family, wanted: lurkn.core.LaunchMode) -> lurkn.co
     }
 }
 
+/// Where Lurkn's own profile for `b` lies: `data` is Lurkn's folder, `home` the reader's. A Flatpak
+/// or a Snap may only write below a folder of its own. `None` for a browser that is not known to
+/// take a profile. One for each browser, since they cannot read each other's.
+priv fn profile_place(b: Browser, data: str, home: str) -> Option<str> {
+    if b.family is .Other || b.argv.is_empty() { return .None }
+    if base_name(b.argv[0]) == "flatpak" {
+        for i in 1..b.argv.len() {
+            let a = b.argv[i]
+            if a == "run" || a.starts_with("-") { continue }
+            return if safe_name(a) { .Some("$home/.var/app/$a/data/lurkn-browser") } else { .None }
+        }
+        return .None
+    }
+    for a in b.argv {
+        if !a.contains("/snap/bin/") { continue }
+        let app = base_name(a)
+        return if safe_name(app) { .Some("$home/snap/$app/common/lurkn-browser") } else { .None }
+    }
+    let name = if b.id.ends_with(".desktop") { b.id[0..b.id.len() - 8].clone() } else { b.id.clone() }
+    if safe_name(name) { .Some("$data/browser/$name") } else { .None }
+}
+
+/// One plain part of a path.
+priv fn safe_name(text: str) -> bool { !text.is_empty() && !text.starts_with(".") && !text.contains("/") }
+
+/// The same browser, started on the profile in `dir`.
+priv fn with_profile(b: Browser, dir: str) -> Browser {
+    let out = b.clone()
+    match b.family {
+        .Chromium => { for a in ["--user-data-dir=$dir", "--no-first-run", "--no-default-browser-check"] { out.argv.push(a.clone()) } }
+        .Firefox => { out.argv.push("--profile"); out.argv.push(dir.clone()) }
+        .Other => ()
+    }
+    out
+}
+
+/// `b` on Lurkn's own profile, whose folder is made when it is missing. It holds a login, so
+/// nobody else may read it.
+priv fn on_own_profile(b: Browser) -> Browser needs { std.sys.Fs, std.sys.Env } fails { LaunchError } {
+    let data = data_dir() ?? fail LaunchError { why: "Lurkn's data folder cannot be written" }
+    let home = std.sys.Env.var_non_empty("HOME") ?? "."
+    let dir = profile_place(b, data, home) ?? fail LaunchError { why: "${b.name} is not known to take a profile of its own" }
+    make_private(dir) ?? fail LaunchError { why: "the browser profile cannot be written" }
+    with_profile(b, dir)
+}
+
+priv fn make_private(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(dir)? { return }
+    let cut: u64 = 0
+    for i in 0..dir.len() { if dir.byte(i) == '/' { cut = i } }
+    std.sys.Fs.make_dir_all(dir[0..cut].clone())?
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+}
+
 /// The full command for `url` in an installed browser.
 pub fn browser_command(b: Browser, url: str, mode: lurkn.core.LaunchMode, new_window: bool) -> Vec<str> {
     let out = b.argv.clone()
@@ -190,22 +244,35 @@ needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { LaunchError } {
     match s.choice {
         .Command(line) => start(custom_command(line, url)?)?
         .Installed(id) => {
-            for b in installed_browsers() {
-                if b.id == id { return start(browser_command(b, url, s.mode, own_window))? }
-            }
-            fail LaunchError { why: "the browser chosen in the settings is no longer installed" }
+            let b = find_browser(id) ?? fail LaunchError { why: "the browser chosen in the settings is no longer installed" }
+            let used = if s.own_profile { on_own_profile(b)? } else { b }
+            start(browser_command(used, url, s.mode, own_window))?
         }
         .System => {
-            // `xdg-open` takes no flags, so a mode needs the default browser by name.
-            if s.mode != .Normal || own_window {
-                let id = default_browser_id()
-                for b in installed_browsers() {
-                    if b.id == id { return start(browser_command(b, url, s.mode, own_window))? }
+            // `xdg-open` takes no flags, so a mode or a profile needs the default browser by name.
+            if s.mode != .Normal || own_window || s.own_profile {
+                if find_browser(default_browser_id()) is .Some(b) {
+                    let used = if s.own_profile { on_own_profile(b)? } else { b }
+                    return start(browser_command(used, url, s.mode, own_window))?
                 }
+                if s.own_profile { fail LaunchError { why: "the default browser is not known; choose one in the settings" } }
             }
             open_link(url)?
         }
     }
+}
+
+/// Twitch's login in Lurkn's own profile, with an address bar so that one sees where one types.
+pub fn open_login(s: lurkn.core.BrowserSettings) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { LaunchError } {
+    let plain = s.clone()
+    plain.mode = .Normal
+    plain.own_profile = true
+    open_stream(lurkn.core.TWITCH_LOGIN_URL, plain, true)?
+}
+
+priv fn find_browser(id: str) -> Option<Browser> needs { std.sys.Fs, std.sys.Env } {
+    for b in installed_browsers() { if b.id == id { return .Some(b.clone()) } }
+    .None
 }
 
 /// A link from chat, or the login page, in the system's browser.

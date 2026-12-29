@@ -32,6 +32,7 @@ pub enum Toggle {
     SyncWindow
     SyncOverlayChat
     FollowChat
+    OwnProfile
     Overlay
     OverlayOpenChannel
     OverlayPlain
@@ -76,6 +77,8 @@ pub enum Msg {
     ListAt { position: lurkn.core.ListPosition }
     StatusBarAt { position: lurkn.core.StatusBarPosition }
     UseBrowser { choice: lurkn.core.BrowserChoice }
+    /// Opens Twitch's login in the browser profile that is Lurkn's.
+    SignInBrowser
     UseMode { mode: lurkn.core.LaunchMode }
     CommandDraft { text: str }
     FontDraft { text: str }
@@ -217,6 +220,7 @@ pub enum Job {
     LoadProfile { id: lurkn.core.UserId }
     Watch { login: lurkn.core.Login }
     OpenUrl { url: str }
+    SignInBrowser { browser: lurkn.core.BrowserSettings }
     Copy { text: str }
     Notify { title: str, body: str }
     SaveSettings { settings: lurkn.core.Settings }
