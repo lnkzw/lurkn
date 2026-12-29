@@ -1,0 +1,67 @@
+/// The signs on the window's buttons, drawn with strokes in the shapes of the original's.
+namespace lurkn.app
+
+@derive(Copy, Eq)
+enum Sign { Smile, Bang, Tv, Dots }
+
+/// A square button with a sign on it; `name` is what it is called. All of a kind are one size.
+fn sign_button(mut v: ui.View<Ui>, key: str, sign: Sign, name: str, on: bool, l: Look, msg: lurkn.state.Msg) {
+    let base = ink(l.p.surface)
+    let accent = sign is .Tv
+    let tint = if accent { ink(l.p.accent) } else { ink(l.p.text) }
+    let rest = if accent { ui.Color.over_srgb(base, tint, 0.14) } else if on { ui.Color.over_srgb(base, tint, 0.1) } else { base }
+    let st = v.style(ui.Style {
+        bg: .Some(rest), hover_bg: .Some(ui.Color.over_srgb(base, tint, if accent { 0.26 } else { 0.1 }))
+        pressed_bg: .Some(ui.Color.over_srgb(base, tint, if accent { 0.34 } else { 0.18 })), radius: 4.0
+    })
+    let line = if accent { lurkn.core.readable(l.p.accent, l.p.surface) } else if on { l.p.text } else { l.p.text_dim }
+    v.stack(key, ui.Box { w: .Fixed { pt: SIGN_SIDE }, h: .Fixed { pt: SIGN_SIDE } }) { mut v =>
+        v.button_box("press", "", .Fill, .Fill, st, act(msg))
+        v.describe_label(name)
+        v.canvas_static("sign", ui.Size { w: SIGN_SIDE, h: SIGN_SIDE }) { mut c => paint(mut c, sign, ink(line)) }
+    }
+}
+
+priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x, y } }
+priv fn at(x: f32, y: f32) -> ui.canvas.Pt { pt((SIGN_SIDE - 16.0) / 2.0 + x, (SIGN_SIDE - 16.0) / 2.0 + y) }
+
+/// On a grid of 16 by 16 points in the middle of the button.
+priv fn paint(mut c: ui.canvas.Ctx, sign: Sign, color: ui.Color) {
+    let pen = ui.canvas.StrokeStyle { width: 1.3, ink: color }
+    let dot = ui.canvas.StrokeStyle { width: 1.6, ink: color }
+    let turn = std.f32.PI * 2.0
+    match sign {
+        .Smile => {
+            c.arc(at(8.0, 8.0), 6.0, 0.0, turn, pen)
+            c.arc(at(8.0, 8.2), 3.0, turn * 0.07, turn * 0.43, pen)
+            c.line(at(6.0, 5.6), at(6.0, 7.0), dot)
+            c.line(at(10.0, 5.6), at(10.0, 7.0), dot)
+        }
+        .Bang => {
+            box(mut c, at(2.5, 2.5), 11.0, 11.0, 2.5, pen)
+            c.line(at(8.0, 5.0), at(8.0, 8.8), pen)
+            c.line(at(8.0, 10.3), at(8.0, 11.7), dot)
+        }
+        .Tv => {
+            box(mut c, at(1.2, 4.6), 13.6, 9.6, 1.4, pen)
+            c.line(at(5.0, 1.6), at(8.0, 4.6), pen)
+            c.line(at(11.0, 1.6), at(8.0, 4.6), pen)
+            c.tri_solid(at(6.3, 6.8), at(10.8, 9.4), at(6.3, 12.0), color, 0)
+        }
+        .Dots => for x in [3.0f32, 8.0, 13.0] { c.arc(at(x, 8.0), 0.7, 0.0, turn, ui.canvas.StrokeStyle { width: 1.4, ink: color }) }
+    }
+}
+
+/// A frame with round corners.
+priv fn box(mut c: ui.canvas.Ctx, p: ui.canvas.Pt, w: f32, h: f32, r: f32, pen: ui.canvas.StrokeStyle) {
+    let q = std.f32.PI / 2.0
+    let (x, y, e, b) = (p.x, p.y, p.x + w, p.y + h)
+    c.line(pt(x + r, y), pt(e - r, y), pen)
+    c.line(pt(x + r, b), pt(e - r, b), pen)
+    c.line(pt(x, y + r), pt(x, b - r), pen)
+    c.line(pt(e, y + r), pt(e, b - r), pen)
+    c.arc(pt(x + r, y + r), r, q * 2.0, q * 3.0, pen)
+    c.arc(pt(e - r, y + r), r, q * 3.0, q * 4.0, pen)
+    c.arc(pt(e - r, b - r), r, 0.0, q, pen)
+    c.arc(pt(x + r, b - r), r, q, q * 2.0, pen)
+}

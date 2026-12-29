@@ -44,7 +44,7 @@ test "a picture plays its frames by their own time" {
 }
 
 test "places go to the nearest pictures, each once" {
-    let urls: Vec<str> = ["a".clone(), "b".clone(), "a".clone(), "late".clone(), "c".clone(), "d".clone()]
+    let urls: Vec<str> = ["a", "b", "a", "late", "c", "d"]
     assert first_of(urls, 3, { url => url != "late" }) == ["a", "b", "c"]
 }
 
@@ -90,12 +90,13 @@ test "the buttons inside the message field leave the rest of it for typing" {
     assert app.typing
     w.input_with(mut app, .Focus { id: ui.Id.none() }, { a, mut v => draw(a, mut v) }, { mut _a, move _m, move c => c })
     // Right before the buttons it is still the field.
-    click(mut w, mut app, field.x + field.w - 70.0, y)
+    click(mut w, mut app, field.x + field.w - 62.0, y)
     assert w.focused() == composer_id()
     let inside = ui.key("root").child("main").child("body").child("chat").child("composer").child("box").child("inside")
     let .Some(commands) = w.rect_of(inside.child("commands")) else { std.test.fail_msg("no command button"); return }
     let .Some(emotes) = w.rect_of(inside.child("emotes")) else { std.test.fail_msg("no emote button"); return }
-    assert emotes.x > field.x + field.w - 70.0 && commands.right() < field.right()
+    assert emotes.x > field.x + field.w - 62.0 && commands.right() < field.right()
+    assert emotes.w == commands.w && emotes.h == commands.h
     click(mut w, mut app, commands.x + commands.w / 2.0, y)
     assert app.m.popup is .Commands
     // The caret has left the field, and the hints go with it.

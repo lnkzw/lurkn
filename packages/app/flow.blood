@@ -15,6 +15,10 @@ pub struct Atom {
     h: f32 = 0.0
     /// Empty room after a picture, part of `w`.
     gap: f32 = 2.0
+    /// The size of the text beside the chat's own.
+    scale: f32 = 1.0
+    /// A name on a ground of its own.
+    chip: bool = false
     act: Option<lurkn.state.Msg> = .None
     /// The next atom may not start a new row, as the colon after a name.
     glued: bool = false
@@ -85,7 +89,7 @@ priv fn first_char(text: str) -> u64 {
 priv fn push_atom(mut row: Vec<Atom>, a: Atom) {
     if !row.is_empty() && a.url.is_empty() {
         let at = row.len() - 1
-        if row[at].url.is_empty() && row[at].ink == a.ink && row[at].face == a.face && row[at].act == a.act {
+        if row[at].url.is_empty() && row[at].ink == a.ink && row[at].face == a.face && row[at].scale == a.scale && !row[at].chip && !a.chip && row[at].act == a.act {
             row[at].text = std.text.concat(row[at].text, a.text)
             row[at].w += a.w
             row[at].glued = a.glued

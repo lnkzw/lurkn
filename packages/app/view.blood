@@ -42,10 +42,16 @@ pub struct App {
 
 const LIST_W: f32 = 232.0
 /// The list with pictures only, across its short side.
-const RAIL_W: f32 = 50.0
+const RAIL_W: f32 = 48.0
 const PANEL_W: f32 = 340.0
-const HEADER_H: f32 = 38.0
-const COMPOSER_H: f32 = 38.0
+/// As high as a picture of the narrow list, so that the first one lines up with it.
+const HEADER_H: f32 = 36.0
+const FIELD_H: f32 = 32.0
+/// Above and below the message field.
+const FIELD_GAP: f32 = 10.0
+const COMPOSER_H: f32 = FIELD_H + 2.0 * FIELD_GAP + 1.0
+/// The side of a button that is only a sign.
+const SIGN_SIDE: f32 = 25.0
 /// A line between messages.
 const NOTE_H: f32 = 22.0
 const MENU_W: f32 = 236.0
@@ -54,6 +60,10 @@ const PAD: f32 = 12.0
 /// Between two labels of the status bar, and inside one, both sides together.
 const PILL_GAP: f32 = 5.0
 const PILL_PAD: f32 = 15.0
+/// The time and the line a reply answers, beside ordinary text.
+const SMALL: f32 = 0.85
+/// Left and right of a name that is mentioned.
+const CHIP_PAD: f32 = 3.0
 
 /// The palette and measures of this frame.
 @derive(Copy)
@@ -150,7 +160,17 @@ fn framed(mut v: ui.View<Ui>, l: Look, right: f32) -> ui.FieldSpec {
         border: .Some(ui.Color.over_srgb(ink(l.p.border), ink(l.p.text), 0.08)), pressed_border: .Some(ink(l.p.accent))
         pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0 + right, bottom: 8.0 }
     })
-    ui.FieldSpec { style }
+    ui.FieldSpec { h: .Fixed { pt: FIELD_H }, style }
+}
+
+/// The thin line between two parts of the window.
+fn rule_across(mut v: ui.View<Ui>, key: str, l: Look) {
+    let st = v.style(ui.Style { bg: .Some(ink(l.p.border)) })
+    v.rect(key, ui.Box { h: .Fixed { pt: 1.0 }, style: st })
+}
+fn rule_down(mut v: ui.View<Ui>, key: str, l: Look) {
+    let st = v.style(ui.Style { bg: .Some(ink(l.p.border)) })
+    v.rect(key, ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: st })
 }
 
 fn button(mut v: ui.View<Ui>, key: str, label: str, l: Look, msg: lurkn.state.Msg) { press(mut v, key, label, .Plain, l, msg) }
@@ -180,12 +200,13 @@ pub fn draw(app: App, mut v: ui.View<Ui>) {
         v.col("main", ui.Box { h: .Fill }) { mut v =>
             if !(app.m.phase is .Ready) { login(mut v, app.m, l); return }
             let place = app.m.settings.sidebar.position
-            if place is .Top { strip(mut v, app, l) }
+            if place is .Top { strip(mut v, app, l); rule_across(mut v, "under-list", l) }
             v.row("body", ui.Box { h: .Fill }) { mut v =>
-                if place is .Left { sidebar(mut v, app, l) }
+                if place is .Left { sidebar(mut v, app, l); rule_down(mut v, "after-list", l) }
                 chat(mut v, app, l)
+                if side_width(app.m) > 0.0 { rule_down(mut v, "before-panel", l) }
                 if app.m.card is .Some(a) { card(mut v, app, a, l) } else { panel(mut v, app, l) }
-                if place is .Right { sidebar(mut v, app, l) }
+                if place is .Right { rule_down(mut v, "before-list", l); sidebar(mut v, app, l) }
             }
         }
         if app.m.phase is .Ready { popups(mut v, app, l) }
@@ -242,13 +263,16 @@ pub fn uptime_text(started_ms: i64, now_ms: i64) -> str {
     "${minutes / 60}:$pad$rest"
 }
 
+/// How much of it the column on the right takes, with its line.
+fn side_width(m: lurkn.state.Model) -> f32 { if m.panel is .None && m.card is .None { 0.0 } else { PANEL_W + 1.0 } }
+
 /// How much of the window's width the list of channels takes.
 fn list_width(m: lurkn.state.Model) -> f32 {
-    if m.settings.sidebar.position is .Top { 0.0 } else if m.settings.sidebar.collapsed { RAIL_W } else { LIST_W }
+    if m.settings.sidebar.position is .Top { 0.0 } else if m.settings.sidebar.collapsed { RAIL_W + 1.0 } else { LIST_W + 1.0 }
 }
 
 fn chat_width(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 {
-    v.width() - list_width(m) - (if m.panel is .None && m.card is .None { 0.0 } else { PANEL_W })
+    v.width() - list_width(m) - side_width(m)
 }
 
 /// Opens a menu at the pointer on a right click.
@@ -268,10 +292,7 @@ fn sidebar(mut v: ui.View<Ui>, app: App, l: Look) {
     let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
     if m.settings.sidebar.collapsed {
         v.col("sidebar", ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fill, align: .Center, style: st }) { mut v =>
-            v.col("head", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, justify: .Center }) { mut v =>
-                glyph(mut v, "wider", "☰", "Show names", false, l, .Flip { which: .ListCollapsed })
-            }
-            v.scroll("list", ui.Box { h: .Fill, gap: 4.0, align: .Center }) { mut v =>
+            v.scroll("list", ui.Box { h: .Fill, gap: 6.0, align: .Center }) { mut v =>
                 for f in listed(m) { rail_picture(mut v, app, f, l) }
             }
         }
@@ -305,7 +326,7 @@ fn sidebar(mut v: ui.View<Ui>, app: App, l: Look) {
 /// The list along the top edge: pictures only.
 fn strip(mut v: ui.View<Ui>, app: App, l: Look) {
     let clip = v.style(ui.Style { bg: .Some(ink(l.p.surface)), clip_children: true })
-    v.row("strip", ui.Box { h: .Fixed { pt: RAIL_W }, gap: 4.0, align: .Center, pad: ui.Insets.xy(PAD, 0.0), style: clip }) { mut v =>
+    v.row("strip", ui.Box { h: .Fixed { pt: RAIL_W }, gap: 6.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: clip }) { mut v =>
         for f in listed(app.m) { rail_picture(mut v, app, f, l) }
     }
 }
@@ -319,15 +340,15 @@ fn rail_picture(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: 
     let login = f.channel.user.login.as_str().to_owned()
     let base = ink(l.p.surface)
     let ring = if f.is_live() { ink(l.p.accent) } else { base }
-    let seat = if is_open(app.m, f) { ui.Color.over_srgb(base, ink(l.p.text), 0.18) } else { base }
-    let st = v.style(ui.Style { bg: .Some(seat), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.12)), radius: 8.0 })
-    let edge = v.style(ui.Style { border_w: 2.0, border: .Some(ring), radius: 18.0, opacity: if f.is_live() { 1.0 } else { 0.4 } })
-    v.col(login, ui.Box { w: .Fixed { pt: 42.0 }, h: .Fixed { pt: 42.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+    let seat = if is_open(app.m, f) { ui.Color.over_srgb(base, ink(l.p.accent), 0.3) } else { base }
+    let st = v.style(ui.Style { bg: .Some(seat), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)) })
+    let edge = v.style(ui.Style { border_w: 2.0, border: .Some(ring), radius: 17.0, opacity: if f.is_live() { 1.0 } else { 0.55 } })
+    v.col(login, ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fixed { pt: HEADER_H }, align: .Center, justify: .Center, style: st }) { mut v =>
         v.on_click(act(.Pick { login: login.clone() }))
         v.describe_label(f.channel.user.display_name)
         menu_on(mut v, .Open { popup: .Channel { login: login.clone() } })
-        v.col("ring", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: edge }) { mut v =>
-            avatar(mut v, app, f.channel.user.avatar_url, 30.0, l)
+        v.col("ring", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: edge }) { mut v =>
+            avatar(mut v, app, f.channel.user.avatar_url, 28.0, l)
         }
     }
 }
@@ -356,16 +377,20 @@ fn follow_row(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: Lo
                 say(mut v, "viewers", "● ${viewers_text(s.viewer_count)}", l.p.live, 11.5, 0)
                 say(mut v, "uptime", uptime_text(s.started_at_ms, app.m.now_ms), l.p.text_dim, 11.0, 0)
             }
-            glyph(mut v, "watch", "▶", "Watch the stream", false, l, .Watch { login: login.clone() })
+            sign_button(mut v, "watch", .Tv, "Watch the stream", false, l, .Watch { login: login.clone() })
         }
     }
 }
 
 // ---- Chat ----
 
-fn chat(mut v: ui.View<Ui>, app: App, l: Look) {
+fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
     let m = app.m
-    v.col("chat", ui.Box { h: .Fill }) { mut v =>
+    // Chat lies on the same ground as the bars around it; only fields are set into it.
+    let l = window
+    l.p.background = l.p.surface
+    let ground = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
+    v.col("chat", ui.Box { h: .Fill, style: ground }) { mut v =>
         if m.settings.window.show_header { header(mut v, app, l) }
         let bar = m.settings.chat.show_status_bar
         if bar && m.settings.chat.status_bar_position is .Top { status_bar(mut v, app, l) }
@@ -377,6 +402,7 @@ fn chat(mut v: ui.View<Ui>, app: App, l: Look) {
                 button(mut v, "newest", if m.unseen > 0 { "${m.unseen} new messages" } else { "Jump to newest" }, l, .Newest)
             }
         }
+        rule_across(mut v, "over-field", l)
         if m.reply_to is .Some(id) {
             v.row("reply", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v =>
                 let about = if m.find(id) is .Some(parent) { "@${parent.author.display_name}: ${parent.raw_text}" } else { "a message no longer shown" }
@@ -386,7 +412,7 @@ fn chat(mut v: ui.View<Ui>, app: App, l: Look) {
         }
         completions(mut v, app, l)
         if app.typing { hints(mut v, m, l) }
-        composer(mut v, m, l)
+        composer(mut v, m, window, if app.typing && !m.hints().is_empty() { 6.0 } else { FIELD_GAP })
         if !m.error.is_empty() {
             v.col("error", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", m.error, l.p.warn, 12.5, 0) }
         }
@@ -413,15 +439,17 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
         if m.channel is .Some(c) {
             say(mut v, "name", c.channel.user.display_name, l.p.text, 14.0, l.chat(ui.FACE_SEMIBOLD))
             let about = if c.stream is .Some(s) { s.title.clone() } else { "Offline" }
-            say_line(mut v, "about", about, l.p.text_dim, 13.0, l.chat(0), .Fill)
+            say_line(mut v, "about", about, l.p.text_dim, 12.0, l.chat(0), .Fill)
             if c.stream is .Some(s) { say(mut v, "viewers", "● ${viewers_text(s.viewer_count)}", l.p.live, 12.0, 0) }
-            glyph(mut v, "watch", "▶", "Watch the stream", false, l, .Watch { login: c.channel.user.login.as_str().to_owned() })
+            sign_button(mut v, "watch", .Tv, "Watch the stream", false, l, .Watch { login: c.channel.user.login.as_str().to_owned() })
         } else {
             say_line(mut v, "name", "Lurkn", l.p.text, 14.0, ui.FACE_SEMIBOLD, .Fill)
         }
         let unread = m.unread_whispers()
-        glyph(mut v, "more", if unread > 0 { "… $unread" } else { "…" }, "Menu", m.popup is .App, l, .Open { popup: .App })
+        if unread > 0 { say(mut v, "unread", "$unread", lurkn.core.readable(l.p.accent, l.p.surface), 12.0, ui.FACE_SEMIBOLD) }
+        sign_button(mut v, "more", .Dots, "Menu", m.popup is .App, l, .Open { popup: .App })
     }
+    rule_across(mut v, "under-header", l)
 }
 
 /// One small label of the status bar.
@@ -457,9 +485,9 @@ fn status_bar(mut v: ui.View<Ui>, app: App, l: Look) {
         rows[rows.len() - 1].push(p.clone())
     }
     let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(ink(l.p.background), ink(l.p.text), 0.04)) })
-    let edge = v.style(ui.Style { bg: .Some(ink(l.p.border)) })
     v.col("status", ui.Box { style: st }) { mut v =>
-        v.rect("over", ui.Box { h: .Fixed { pt: 1.0 }, style: edge })
+        let top = app.m.settings.chat.status_bar_position is .Top
+        if !top { rule_across(mut v, "over", l) }
         v.col("rows", ui.Box { gap: PILL_GAP, pad: ui.Insets.xy(PAD, 5.0) }) { mut v =>
             for r in 0..rows.len() {
                 v.row_ix(r, ui.Box { gap: PILL_GAP }) { mut v =>
@@ -473,7 +501,7 @@ fn status_bar(mut v: ui.View<Ui>, app: App, l: Look) {
                 }
             }
         }
-        v.rect("under", ui.Box { h: .Fixed { pt: 1.0 }, style: edge })
+        if top { rule_across(mut v, "under", l) }
     }
 }
 
@@ -504,7 +532,7 @@ fn unread_line(mut v: ui.View<Ui>, l: Look) {
 fn log(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let width = chat_width(mut v, m) - 2.0 * PAD
-    let height = v.height() - (if m.settings.window.show_header { HEADER_H } else { 0.0 }) - (if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }) - COMPOSER_H - 20.0
+    let height = v.height() - (if m.settings.window.show_header { HEADER_H } else { 0.0 }) - (if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }) - COMPOSER_H - 12.0
     let clip = v.style(ui.Style { clip_children: true })
     v.col("log", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(0.0, 6.0), style: clip }) { mut v =>
         v.on_input({ move e => match e.kind {
@@ -575,7 +603,7 @@ fn fits_in(mut v: ui.View<Ui>, text: str, face: u8, room: f32, size: f32) -> u64
 }
 
 fn words_into(mut v: ui.View<Ui>, mut out: Vec<Atom>, text: str, like: Atom, l: Look) {
-    let font = ui.Font { size_pt: l.size, face: l.chat(like.face), explicit_face: true }
+    let font = ui.Font { size_pt: l.size * like.scale, face: l.chat(like.face), explicit_face: true }
     for w in word_spans(text) {
         let a = like.clone()
         a.w = v.measure_text(w, font)
@@ -589,15 +617,15 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
     let s = app.m.settings.chat.clone()
     let out: Vec<Atom> = []
     let dim = Atom { ink: l.p.text_dim }
-    if s.show_timestamps { words_into(mut v, mut out, "${clock_text(m.sent_at_ms, app.zone_s)} ", dim, l) }
+    if s.show_timestamps { words_into(mut v, mut out, "${clock_text(m.sent_at_ms, app.zone_s)} ", Atom { ink: l.p.text_dim, scale: SMALL }, l); out[out.len() - 1].w += 3.0 }
     if m.event is .Some(e) && !e.text.is_empty() {
-        words_into(mut v, mut out, "${e.text} ", Atom { ink: event_ink(e.kind, l), face: ui.FACE_SEMIBOLD }, l)
+        words_into(mut v, mut out, "${e.text} ", Atom { ink: l.p.text, face: ui.FACE_SEMIBOLD }, l)
     }
     if !(m.kind is .System) && (!m.tokens.is_empty() || m.event is .None) {
         if s.show_badges {
             for b in m.author.badges {
                 let small = b.url_1x.clone() ?? continue
-                out.push(Atom { url: b.url_2x.clone() ?? small, ink: l.p.text, w: l.size * 1.1 + 4.0, h: l.size * 1.1 + 2.0, gap: 4.0 })
+                out.push(Atom { url: b.url_2x.clone() ?? small, ink: l.p.text, w: l.size * 1.5, h: l.size * 1.1 + 2.0, gap: l.size * 0.4 })
             }
         }
         let color = lurkn.core.readable(m.author.color ?? lurkn.core.fallback_color(m.author.login), l.p.background)
@@ -605,6 +633,7 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
         words_into(mut v, mut out, m.author.display_name, name, l)
         out[out.len() - 1].glued = true
         words_into(mut v, mut out, ": ", dim, l)
+        out[out.len() - 1].w += 4.0
         if m.event is .Some(e) && e.kind is .Cheer && e.count is .Some(n) {
             words_into(mut v, mut out, "$n bits ", Atom { ink: l.p.warn, face: ui.FACE_SEMIBOLD }, l)
         }
@@ -613,9 +642,9 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
     let rows: Vec<FlowRow> = []
     if s.show_reply_preview && reply_line(app.m, m) is .Some(about) {
         let room = width - l.size
-        let n = fits_in(mut v, about, l.chat(0), room, l.size)
+        let n = fits_in(mut v, about, l.chat(0), room, l.size * SMALL)
         let shown = if n < about.len() { "${about[0..n]}…" } else { about.clone() }
-        rows.push(FlowRow { atoms: [Atom { text: shown, ink: l.p.text_dim, w: width, act: jump_to(app.m, m.reply_to) }], h: l.line })
+        rows.push(FlowRow { atoms: [Atom { text: shown, ink: l.p.text_dim, w: width, scale: SMALL, act: jump_to(app.m, m.reply_to) }], h: l.line * SMALL })
     }
     for r in flow(out, width, l.line, { text, face, room => fits_in(mut v, text, l.chat(face), room, l.size) }) { rows.push(FlowRow { atoms: r.atoms.clone(), h: r.h }) }
     rows
@@ -666,7 +695,9 @@ fn body_into(mut v: ui.View<Ui>, mut out: Vec<Atom>, app: App, m: lurkn.core.Cha
             .Mention { id, login, display } => {
                 last_emote = .None
                 let who = lurkn.core.ChatAuthor { id: id.clone(), login: login.clone(), display_name: display.clone() }
-                words_into(mut v, mut out, "@$display", Atom { ink: accent, face: ui.FACE_SEMIBOLD, act: .Some(.Card { user: who }) }, l)
+                let font = ui.Font { size_pt: l.size, face: l.chat(ui.FACE_SEMIBOLD), explicit_face: true }
+                let w = v.measure_text(display, font) + 2.0 * CHIP_PAD
+                out.push(Atom { text: display.clone(), ink: plain.ink, face: ui.FACE_SEMIBOLD, chip: true, w, act: .Some(.Card { user: who }) })
             }
             .Emote { emote } => {
                 let url = lurkn.state.emote_url(emote)
@@ -685,18 +716,25 @@ fn message(mut v: ui.View<Ui>, app: App, at: u64, rows: Vec<FlowRow>, l: Look) {
     let m = app.m.log[at].clone()
     let base = ink(l.p.background)
     let bg = base
+    let mark: Option<lurkn.core.Rgb> = .None
     if app.m.settings.chat.alternate_backgrounds && (at + app.m.trimmed) % 2 == 1 { bg = ui.Color.over_srgb(base, ink(l.p.text), 0.04) }
-    if m.event is .Some(e) && !(e.kind is .Cheer) { bg = ui.Color.over_srgb(base, ink(event_ink(e.kind, l)), 0.09) }
-    if m.highlighted { bg = ui.Color.over_srgb(base, ink(m.highlight_color ?? l.p.highlight), 0.18) }
+    if m.event is .Some(e) && !(e.kind is .Cheer) { bg = ui.Color.over_srgb(base, ink(event_ink(e.kind, l)), 0.09); mark = .Some(event_ink(e.kind, l)) }
+    if m.highlighted { bg = ui.Color.over_srgb(base, ink(m.highlight_color ?? l.p.highlight), 0.12); mark = .Some(m.highlight_color ?? l.p.highlight) }
     if app.m.flash is .Some(id) && id == m.id.text { bg = ui.Color.over_srgb(base, ink(l.p.accent), 0.35) }
     if app.m.menu is .Some(id) && id == m.id.text { bg = ui.Color.over_srgb(base, ink(l.p.text), 0.12) }
     let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.04)) })
-    v.col(m.id.text, ui.Box { style: st, pad: ui.Insets.xy(PAD, 3.0) }) { mut v =>
+    v.stack(m.id.text, ui.Box { style: st }) { mut v =>
         if !(m.kind is .System) { menu_on(mut v, .Menu { id: m.id.text.clone() }) }
-        for r in 0..rows.len() {
-            v.row_ix(r, ui.Box { h: .Fixed { pt: rows[r].h }, align: .Center }) { mut v =>
-                for i in 0..rows[r].atoms.len() { atom(mut v, app, i, rows[r].atoms[i], l) }
+        v.col("rows", ui.Box { pad: ui.Insets.xy(PAD, 3.0) }) { mut v =>
+            for r in 0..rows.len() {
+                v.row_ix(r, ui.Box { h: .Fixed { pt: rows[r].h }, align: .Center }) { mut v =>
+                    for i in 0..rows[r].atoms.len() { atom(mut v, app, i, rows[r].atoms[i], l) }
+                }
             }
+        }
+        if mark is .Some(c) {
+            let bar = v.style(ui.Style { bg: .Some(ink(c)) })
+            v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: bar })
         }
     }
 }
@@ -710,8 +748,20 @@ fn atom(mut v: ui.View<Ui>, app: App, i: u64, a: Atom, l: Look) {
         }
         return
     }
-    let st = v.style(text_style(a.ink, l.size, l.chat(a.face)))
-    v.text_box(key, a.text, .Fixed { pt: a.w + 0.5 }, .Fixed { pt: l.line }, st)
+    if a.chip {
+        let base = ink(l.p.background)
+        let shape = v.style(ui.Style {
+            bg: .Some(ui.Color.over_srgb(base, ink(l.p.accent), 0.22)), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.accent), 0.36)), radius: 3.0, pad: ui.Insets.xy(CHIP_PAD, 0.0)
+        })
+        let words = v.style(text_style(a.ink, l.size, l.chat(a.face)))
+        v.row(key, ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: l.line }, style: shape }) { mut v =>
+            v.text_box("name", a.text, .Fixed { pt: a.w - 2.0 * CHIP_PAD + 0.5 }, .Fixed { pt: l.line }, words)
+        }
+        if a.act is .Some(msg) { v.on_click(act(msg)) }
+        return
+    }
+    let st = v.style(text_style(a.ink, l.size * a.scale, l.chat(a.face)))
+    v.text_box(key, a.text, .Fixed { pt: a.w + 0.5 }, .Fixed { pt: l.line * a.scale }, st)
     if a.act is .Some(msg) { v.on_click(act(msg)) }
 }
 
@@ -719,7 +769,7 @@ fn completions(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     if m.completions.is_empty() { return }
     let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)), radius: 8.0, border_w: 1.0, border: .Some(ink(l.p.border)), pad: ui.Insets.all(4.0) })
-    v.col("completions", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+    v.col("completions", ui.Box { pad: ui.Insets { left: PAD, top: 8.0, right: PAD, bottom: 0.0 } }) { mut v =>
         v.col("list", ui.Box { style: st }) { mut v =>
             for i in 0..m.completions.len() {
                 let name = m.completions[i].clone()
@@ -748,7 +798,7 @@ struct Entry { label: str, hint: str = "", danger: bool = false, on: Option<bool
 fn popups(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let top = if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }
-    let side = if m.panel is .None && m.card is .None { 0.0 } else { PANEL_W }
+    let side = side_width(m)
     let right = v.width() - side - (if m.settings.sidebar.position is .Right { list_width(m) } else { 0.0 }) - 8.0
     let (x, y) = (app.at_x, app.at_y)
     if m.menu is .Some(id) { menu(mut v, message_entries(m, id), x, y, l); return }
@@ -815,7 +865,7 @@ fn menu(mut v: ui.View<Ui>, list: Vec<Entry>, x: f32, y: f32, l: Look) {
     if list.is_empty() { return }
     let tall = list.len().to_f32() * MENU_ROW + 10.0
     let left = std.num.clamp(x, 4.0, std.num.max(v.width() - MENU_W - 4.0, 4.0))
-    let low = v.height() - tall - (if y >= v.height() { COMPOSER_H + 8.0 } else { 4.0 })
+    let low = v.height() - tall - (if y >= v.height() { COMPOSER_H - 4.0 } else { 4.0 })
     let top = std.num.clamp(y, 4.0, std.num.max(low, 4.0))
     let base = ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.04)
     let back = v.style(ui.Style { overlay: true, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
@@ -851,7 +901,7 @@ fn hints(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
         bg: .Some(ui.Color.over_srgb(ink(l.p.background), ink(l.p.text), 0.06)), radius: 3.0, border_w: 1.0
         border: .Some(ui.Color.over_srgb(ink(l.p.border), ink(l.p.text), 0.08)), pad: ui.Insets.xy(4.0, 0.0)
     })
-    v.row("hints", ui.Box { gap: 11.0, align: .Center, pad: ui.Insets { left: PAD, top: 5.0, right: PAD, bottom: 1.0 } }) { mut v =>
+    v.row("hints", ui.Box { gap: 11.0, align: .Center, pad: ui.Insets { left: PAD, top: 8.0, right: PAD, bottom: 0.0 } }) { mut v =>
         for i in 0..list.len() {
             let (key, what) = list[i].clone()
             v.row_ix(i, ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v =>
@@ -862,13 +912,13 @@ fn hints(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     }
 }
 
-fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look, above: f32) {
     let s = m.settings.chat.clone()
-    v.row("composer", ui.Box { gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
+    v.row("composer", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { left: PAD, top: above, right: PAD, bottom: FIELD_GAP } }) { mut v =>
         if m.channel is .None { return }
         let commands = s.show_command_button && !m.quick_commands().is_empty()
-        v.stack("box", ui.Box { h: .Fixed { pt: 34.0 } }) { mut v =>
-            let spec = framed(mut v, l, if commands { 60.0 } else { 32.0 })
+        v.stack("box", ui.Box { h: .Fixed { pt: FIELD_H } }) { mut v =>
+            let spec = framed(mut v, l, if commands { 2.0 * SIGN_SIDE } else { SIGN_SIDE })
             v.field("draft", if m.sending { "Sending…" } else { "Send a message" }, m.draft, spec, { move text => act(.Draft { text }) })
             v.on_input_masked(ui.InputMask.focus_change(), { move e => match e.kind {
                 .Focus => .Send(.Typing { on: true })
@@ -889,8 +939,8 @@ fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
                 // On the field's own ground.
                 let on_field = l
                 on_field.p.surface = l.p.background
-                glyph(mut v, "emotes", "☺", "Emotes", m.panel is .Emotes, on_field, .Show { panel: .Emotes })
-                if commands { glyph(mut v, "commands", "!", "Channel commands", m.popup is .Commands, on_field, .Open { popup: .Commands }) }
+                sign_button(mut v, "emotes", .Smile, "Emotes", m.panel is .Emotes, on_field, .Show { panel: .Emotes })
+                if commands { sign_button(mut v, "commands", .Bang, "Channel commands", m.popup is .Commands, on_field, .Open { popup: .Commands }) }
             }
         }
         let left = lurkn.state.MAX_MESSAGE.to_i64() - lurkn.state.characters(m.draft).to_i64()
