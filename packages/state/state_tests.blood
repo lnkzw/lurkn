@@ -534,3 +534,17 @@ test "the pictures in view come before all others" {
     m.act(.Scroll { by: 10 })
     assert m.pictures()[0] == "b89"
 }
+
+test "Escape closes from the top down: card, emotes, reply" {
+    let m = ready()?
+    say_in(mut m, line("m1", "10", "5", "carol", "hi")?)
+    m.act(.Reply { id: "m1" })
+    m.act(.Show { panel: .Emotes })
+    m.act(.Card { user: m.log[0].author.clone() })
+    m.act(.Dismiss)
+    assert m.card is .None && m.panel is .Emotes
+    m.act(.Dismiss)
+    assert m.panel is .None && m.reply_to is .Some
+    m.act(.Dismiss)
+    assert m.reply_to is .None
+}

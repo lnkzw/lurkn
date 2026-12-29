@@ -1,37 +1,73 @@
-/// The column on the right: search, emotes, activity, whispers, settings, and a chatter's card.
+/// What lies over the chat: search, activity, whispers and settings at its right edge, the emotes
+/// above the message field, and a chatter's card where they were clicked. Chat keeps its place.
 namespace lurkn.app
 
 fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
-    if m.panel is .None { return }
+    // The room beside the list of channels.
+    let right = if m.settings.sidebar.position is .Right { list_width(m) } else { 0.0 }
+    let top = if m.settings.sidebar.position is .Top { RAIL_W + 1.0 } else { 0.0 }
     let title = match m.panel {
+        .None => return
+        .Emotes => {
+            let w = std.num.min(PANEL_W, chat_width(mut v, m) - 2.0 * PAD)
+            let bottom = COMPOSER_H + 2.0
+            let h = std.num.min(SHEET_H, v.height() - top - bottom - 4.0)
+            let place = ui.Insets { left: v.width() - right - PAD - w, top: v.height() - bottom - h, right: 0.0, bottom: 0.0 }
+            sheet(mut v, "emotes", "Emotes", w, h, place, l, .Show { panel: .Emotes }) { mut v => emotes(mut v, app, l) }
+            return
+        }
         .Settings => "Settings"
         .Search => "Find a channel"
         .Whispers => "Whispers"
         .Activity => "Activity"
-        .Emotes => "Emotes"
-        .None => ""
     }
-    column(mut v, title, l) { mut v =>
-        match m.panel {
-            .Settings => settings(mut v, app, l)
-            .Search => search(mut v, m, l)
-            .Whispers => whispers(mut v, app, l)
-            .Activity => activity(mut v, app, l)
-            .Emotes => emotes(mut v, app, l)
-            .None => ()
+    let w = std.num.min(PANEL_W, chat_width(mut v, m))
+    // Only the panel takes clicks: chat beside it stays in use.
+    // An overlay as large as the window would shut off all under it, so the box around is none.
+    let place = v.style(ui.Style { pad: ui.Insets { left: v.width() - right - w, top, right, bottom: 0.0 } })
+    let ground = v.style(ui.Style { overlay: true, bg: .Some(ink(l.p.surface)) })
+    v.row("over-chat", ui.Box { h: .Fill, style: place }) { mut v =>
+        v.row("panel", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: ground }) { mut v =>
+            v.on_click(act(.Rest))
+            rule_down(mut v, "edge", l)
+            v.col("inside", ui.Box { h: .Fill }) { mut v =>
+                titled(mut v, title, l, .Dismiss) { mut v =>
+                    match m.panel {
+                        .Settings => settings(mut v, app, l)
+                        .Search => search(mut v, m, l)
+                        .Whispers => whispers(mut v, app, l)
+                        .Activity => activity(mut v, app, l)
+                        .Emotes | .None => ()
+                    }
+                }
+            }
         }
     }
 }
 
-fn column(mut v: ui.View<Ui>, title: str, l: Look, body: |mut ui.View<Ui>| -> ()) {
-    let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
-    v.col("panel", ui.Box { w: .Fixed { pt: PANEL_W }, h: .Fill, style: st }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
-            say_line(mut v, "title", title, l.p.text, 14.0, ui.FACE_SEMIBOLD, .Fill)
-            button(mut v, "close", "Close", l, .Dismiss)
+/// A title with the way out, and under it what scrolls.
+fn titled(mut v: ui.View<Ui>, title: str, l: Look, close: lurkn.state.Msg, body: |mut ui.View<Ui>| -> ()) {
+    v.row("head", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+        say_line(mut v, "title", title, l.p.text, 14.0, ui.FACE_SEMIBOLD, .Fill)
+        button(mut v, "close", "Close", l, close)
+    }
+    v.scroll("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v => body(mut v) }
+}
+
+/// A framed sheet over the window. A click beside it does `close`.
+fn sheet(mut v: ui.View<Ui>, key: str, title: str, w: f32, h: f32, place: ui.Insets, l: Look, close: lurkn.state.Msg, body: |mut ui.View<Ui>| -> ()) {
+    let back = v.style(ui.Style { overlay: true, pad: place })
+    let frame = v.style(ui.Style {
+        overlay: true, bg: .Some(ink(l.p.surface)), radius: 8.0, border_w: 1.0
+        border: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.2)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45
+    })
+    v.col("over-$key", ui.Box { h: .Fill, style: back }) { mut v =>
+        v.on_click(act(close))
+        v.col("sheet", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: frame }) { mut v =>
+            v.on_click(act(.Rest))
+            titled(mut v, title, l, close, body)
         }
-        v.scroll("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v => body(mut v) }
     }
 }
 
@@ -133,7 +169,13 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
 fn card(mut v: ui.View<Ui>, app: App, a: lurkn.core.ChatAuthor, l: Look) {
     let m = app.m
     let login = a.login.as_str().to_owned()
-    column(mut v, a.display_name, l) { mut v =>
+    let w = std.num.min(PANEL_W, v.width() - 8.0)
+    let h = std.num.min(SHEET_H, v.height() - 8.0)
+    // Below the name, or above it where there is more room.
+    let y = if app.at_y + 12.0 + h <= v.height() - 4.0 { app.at_y + 12.0 } else { std.num.max(app.at_y - 14.0 - h, 4.0) }
+    let x = std.num.clamp(app.at_x - 20.0, 4.0, std.num.max(v.width() - w - 4.0, 4.0))
+    let place = ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }
+    sheet(mut v, "card", a.display_name, w, h, place, l, .Dismiss) { mut v =>
         if m.profile is .Some(p) {
             avatar(mut v, app, p.user.avatar_url, 72.0, l)
             if !p.description.is_empty() { say(mut v, "about", p.description, l.p.text, 13.0, 0) }

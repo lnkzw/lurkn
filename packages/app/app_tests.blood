@@ -62,7 +62,7 @@ test "bytes that are no picture are refused" {
 priv fn click(mut w: ui.Scene<Ui>, mut app: App, x: f32, y: f32) {
     for ev in [ui.Input.Down { x, y }, ui.Input.Up { x, y }] {
         w.input_with(mut app, ev, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => {
-            match msg { .Act { msg: what } => a.m.act(what), .Typing { on } => a.typing = on, _ => () }
+            match msg { .Act { msg: what } => a.m.act(what), .At { msg: what, x, y } => { a.at_x = x; a.at_y = y; a.m.act(what) }, .Typing { on } => a.typing = on, _ => () }
             cmds
         } })
     }
@@ -128,4 +128,51 @@ test "the program's own focus counts as typing too" {
     assert app.typing
     shown(mut w, app)
     assert w.rect_of(hints) is .Some
+}
+
+test "a card opens at the name, takes its own clicks and closes on one beside it" {
+    let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
+    let settings = lurkn.core.Settings { chat: lurkn.core.ChatSettings { show_timestamps: false } }
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
+    m.hear(.LoggedIn { me: me.clone() })
+    let author = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "5" }, login: lurkn.core.Login.parse("carol")?, display_name: "Carolina" }
+    m.hear(.Chat { event: .Message { message: lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: "m1" }, channel_id: me.id.clone(), author, tokens: [.Text { text: "hi" }], raw_text: "hi", sent_at_ms: 1
+    } } })
+    let app = App { m, pictures: Map.new() }
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let chat = ui.key("root").child("main").child("body").child("chat")
+    let .Some(before) = w.rect_of(chat) else { std.test.fail_msg("no chat"); return }
+    let .Some(row) = w.rect_of(chat.child("log").child("m1")) else { std.test.fail_msg("no message"); return }
+    click(mut w, mut app, row.x + PAD + 8.0, row.y + row.h / 2.0)
+    assert app.m.card is .Some
+    shown(mut w, app)
+    let .Some(sheet) = w.rect_of(ui.key("root").child("over-card").child("sheet")) else { std.test.fail_msg("no card"); return }
+    assert sheet.y >= 0.0 && sheet.bottom() <= 600.0
+    assert w.rect_of(chat) == .Some(before)
+    click(mut w, mut app, sheet.x + sheet.w / 2.0, sheet.bottom() - 6.0)
+    assert app.m.card is .Some
+    click(mut w, mut app, sheet.right() + 30.0, 300.0)
+    assert app.m.card is .None
+}
+
+test "chat stays in use beside a panel, and the panel takes its own clicks" {
+    let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .Some(me.clone()), [])
+    m.hear(.LoggedIn { me })
+    m.act(.Show { panel: .Settings })
+    let app = App { m, pictures: Map.new() }
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let .Some(field) = w.rect_of(composer_id()) else { std.test.fail_msg("no field"); return }
+    click(mut w, mut app, field.x + 40.0, field.y + field.h / 2.0)
+    assert w.focused() == composer_id() && app.m.panel is .Settings
+    let inside = ui.key("root").child("over-chat").child("panel").child("inside")
+    let .Some(light) = w.rect_of(inside.child("body").child("light")) else { std.test.fail_msg("no switch"); return }
+    click(mut w, mut app, light.x + 30.0, light.y + light.h / 2.0)
+    assert app.m.settings.theme is .Light
+    let .Some(close) = w.rect_of(inside.child("head").child("close")) else { std.test.fail_msg("no way out"); return }
+    click(mut w, mut app, close.x + close.w / 2.0, close.y + close.h / 2.0)
+    assert app.m.panel is .None
 }

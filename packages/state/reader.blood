@@ -72,6 +72,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             if !user.id.text.is_empty() { m.jobs.push(.LoadProfile { id: user.id.clone() }) }
         }
         .Dismiss => dismiss(mut m)
+        .Rest => ()
         .Copy { text } => { m.menu = .None; m.jobs.push(.Copy { text: text.clone() }) }
         .OpenUrl { url } => m.jobs.push(.OpenUrl { url: url.clone() })
         .DeleteMessage { id } => {
@@ -322,9 +323,11 @@ priv fn jump(mut m: Model, id: str) {
 }
 
 priv fn dismiss(mut m: Model) {
-    if !m.completions.is_empty() { m.completions.clear(); return }
+    // From the top down, as they lie over each other.
     if m.menu is .Some { m.menu = .None; return }
     if m.card is .Some { m.card = .None; return }
+    if m.panel is .Emotes { m.panel = .None; return }
+    if !m.completions.is_empty() { m.completions.clear(); return }
     if m.reply_to is .Some { m.reply_to = .None; return }
     if m.panel is .None { m.anchor = .None; m.unseen = 0 } else { m.panel = .None }
 }

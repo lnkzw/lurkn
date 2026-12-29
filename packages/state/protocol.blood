@@ -97,6 +97,8 @@ pub enum Msg {
     PinMessage { id: str }
     Menu { id: str }
     Card { user: lurkn.core.ChatAuthor }
+    /// Nothing: a click on something that lies over other things ends there.
+    Rest
     /// Closes whatever lies on top: a menu, a card, a reply, a panel.
     Dismiss
     Copy { text: str }

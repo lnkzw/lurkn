@@ -44,6 +44,8 @@ const LIST_W: f32 = 232.0
 /// The list with pictures only, across its short side.
 const RAIL_W: f32 = 48.0
 const PANEL_W: f32 = 340.0
+/// The height of a card or of the emotes, where there is room for it.
+const SHEET_H: f32 = 420.0
 /// As high as a picture of the narrow list, so that the first one lines up with it.
 const HEADER_H: f32 = 36.0
 const FIELD_H: f32 = 32.0
@@ -204,12 +206,14 @@ pub fn draw(app: App, mut v: ui.View<Ui>) {
             v.row("body", ui.Box { h: .Fill }) { mut v =>
                 if place is .Left { sidebar(mut v, app, l); rule_down(mut v, "after-list", l) }
                 chat(mut v, app, l)
-                if side_width(app.m) > 0.0 { rule_down(mut v, "before-panel", l) }
-                if app.m.card is .Some(a) { card(mut v, app, a, l) } else { panel(mut v, app, l) }
                 if place is .Right { rule_down(mut v, "before-list", l); sidebar(mut v, app, l) }
             }
         }
-        if app.m.phase is .Ready { popups(mut v, app, l) }
+        if app.m.phase is .Ready {
+            panel(mut v, app, l)
+            if app.m.card is .Some(a) { card(mut v, app, a, l) }
+            popups(mut v, app, l)
+        }
     }
     v.key(.Escape, ui.Mods {}, act(.Dismiss))
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, act(.Show { panel: .Search }))
@@ -263,16 +267,13 @@ pub fn uptime_text(started_ms: i64, now_ms: i64) -> str {
     "${minutes / 60}:$pad$rest"
 }
 
-/// How much of it the column on the right takes, with its line.
-fn side_width(m: lurkn.state.Model) -> f32 { if m.panel is .None && m.card is .None { 0.0 } else { PANEL_W + 1.0 } }
-
 /// How much of the window's width the list of channels takes.
 fn list_width(m: lurkn.state.Model) -> f32 {
     if m.settings.sidebar.position is .Top { 0.0 } else if m.settings.sidebar.collapsed { RAIL_W + 1.0 } else { LIST_W + 1.0 }
 }
 
 fn chat_width(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 {
-    v.width() - list_width(m) - side_width(m)
+    v.width() - list_width(m)
 }
 
 /// Opens a menu at the pointer on a right click.
@@ -739,6 +740,15 @@ fn message(mut v: ui.View<Ui>, app: App, at: u64, rows: Vec<FlowRow>, l: Look) {
     }
 }
 
+/// Does `msg` on a click. A card opens where the pointer is.
+fn follow(mut v: ui.View<Ui>, msg: lurkn.state.Msg) {
+    if !(msg is .Card) { v.on_click(act(msg)); return }
+    v.on_input_masked(ui.InputMask.from_kind(.Down { button: .Left, clicks: 1 }), { move e => match e.kind {
+        .Down { button: .Left, .. } => .Send(.At { msg: msg.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y })
+        _ => .Pass
+    } })
+}
+
 fn atom(mut v: ui.View<Ui>, app: App, i: u64, a: Atom, l: Look) {
     let key = "a$i"
     if !a.url.is_empty() {
@@ -757,12 +767,12 @@ fn atom(mut v: ui.View<Ui>, app: App, i: u64, a: Atom, l: Look) {
         v.row(key, ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: l.line }, style: shape }) { mut v =>
             v.text_box("name", a.text, .Fixed { pt: a.w - 2.0 * CHIP_PAD + 0.5 }, .Fixed { pt: l.line }, words)
         }
-        if a.act is .Some(msg) { v.on_click(act(msg)) }
+        if a.act is .Some(msg) { follow(mut v, msg) }
         return
     }
     let st = v.style(text_style(a.ink, l.size * a.scale, l.chat(a.face)))
     v.text_box(key, a.text, .Fixed { pt: a.w + 0.5 }, .Fixed { pt: l.line * a.scale }, st)
-    if a.act is .Some(msg) { v.on_click(act(msg)) }
+    if a.act is .Some(msg) { follow(mut v, msg) }
 }
 
 fn completions(mut v: ui.View<Ui>, app: App, l: Look) {
@@ -798,8 +808,7 @@ struct Entry { label: str, hint: str = "", danger: bool = false, on: Option<bool
 fn popups(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let top = if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }
-    let side = side_width(m)
-    let right = v.width() - side - (if m.settings.sidebar.position is .Right { list_width(m) } else { 0.0 }) - 8.0
+    let right = v.width() - (if m.settings.sidebar.position is .Right { list_width(m) } else { 0.0 }) - 8.0
     let (x, y) = (app.at_x, app.at_y)
     if m.menu is .Some(id) { menu(mut v, message_entries(m, id), x, y, l); return }
     match m.popup {
