@@ -91,6 +91,10 @@ pub struct Model {
     /// The last message that came from the history service rather than live.
     pub history_end: Option<str>
     pub browsers: Vec<BrowserOption>
+    pub themes: Vec<ThemeOption>
+    pub theme_problems: Vec<str>
+    priv theme_file: Option<lurkn.core.ThemeFile>
+    priv system_light: bool
     pub browser_line: str
     pub font_name: str
     pub emote_query: str
@@ -149,7 +153,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         channel, log: [], trimmed: 0, anchor: .None, unseen: 0, focused: true, last_seen: .None
         flash: .None, flash_ms: 0, pin: .None, folded: "", next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
-        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], font_name: settings.chat.custom_font.clone()
+        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, font_name: settings.chat.custom_font.clone()
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: []
         whispers, peer: .None, whisper_draft: "", drafts: RuleDrafts {}, rule_error: "", overlay_url: "", key
@@ -160,6 +164,13 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         follows_ms: 0, jobs: []
     }
 }
+
+pub fn Model.palette(m: Model) -> lurkn.core.Palette {
+    lurkn.core.palette_for(m.settings.theme, m.system_light, m.theme_file)
+}
+
+/// How round corners are.
+pub fn Model.radius(m: Model) -> u8 { if m.theme_file is .Some(f) { f.radius } else { lurkn.core.RADIUS } }
 
 /// What the state wants done since the last call.
 pub fn Model.take_jobs(mut m: Model) -> Vec<Job> { std.mem.replace(mut m.jobs, []) }

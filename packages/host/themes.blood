@@ -1,0 +1,56 @@
+/// The themes folder. It is the original's, so a theme shows in both.
+namespace lurkn.host
+
+priv const MAX_THEME: u64 = 65_536
+
+/// `None` when no config folder can be worked out.
+pub fn themes_dir() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("LURKN_CONFIG_DIR") is .Some(d) { return .Some("$d/themes") }
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(d) { return .Some("$d/lurkn/themes") }
+    if std.sys.Env.var_non_empty("HOME") is .Some(d) { return .Some("$d/.config/lurkn/themes") }
+    .None
+}
+
+@derive(Eq, Show)
+pub struct ThemeEntry { pub id: str, pub name: str }
+
+/// Every theme by name. One that cannot be read is listed too: picking it tells what is wrong.
+pub fn list_themes(dir: str) -> Vec<ThemeEntry> needs { std.sys.Fs } {
+    let out: Vec<ThemeEntry> = []
+    for entry in std.sys.Fs.list(dir) ?? return [] {
+        if !entry.name.ends_with(".toml") { continue }
+        let id = lurkn.core.theme_id(entry.name[0..entry.name.len() - 5]) ?? continue
+        let read = load_theme(dir, id)
+        out.push(ThemeEntry { id: id.clone(), name: if read.theme is .Some(t) { t.name.clone() } else { id } })
+    }
+    out.sort_by { (a: ThemeEntry, b: ThemeEntry) -> Ordering => std.text.lower(a.name).cmp(std.text.lower(b.name)) }
+    out
+}
+
+/// Tells one state of the file from another; `None` while it is not there.
+pub fn theme_stamp(dir: str, id: str) -> Option<(i64, u64)> needs { std.sys.Fs } {
+    // Follows links: that is how dotfile managers put a file in place.
+    let s = std.sys.Fs.stat("$dir/$id.toml") ?? return .None
+    .Some((s.modified.ns, s.len))
+}
+
+@derive(Eq, Show)
+pub struct LoadedTheme { pub theme: Option<lurkn.core.ThemeFile> = .None, pub problems: Vec<str> = [] }
+
+pub fn load_theme(dir: str, id: str) -> LoadedTheme needs { std.sys.Fs } {
+    let safe = lurkn.core.theme_id(id) ?? return LoadedTheme { problems: ["not in the themes folder"] }
+    let raw = std.sys.Fs.read_regular_bounded("$dir/$safe.toml", MAX_THEME) ?? return LoadedTheme { problems: ["not in the themes folder"] }
+    let parsed = lurkn.core.parse_theme(safe, std.text.from_utf8_lossy(raw.view_of())) catch {
+        e => return LoadedTheme { problems: ["line ${e.line} cannot be read"] }
+    }
+    LoadedTheme { theme: .Some(parsed.theme), problems: parsed.problems }
+}
+
+/// Makes the folder, with an example in it when it holds no theme.
+pub fn prepare_themes(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    if list_themes(dir).is_empty() { std.sys.Fs.write_atomic("$dir/example.toml", std.bytes.of_str(lurkn.core.EXAMPLE_THEME))? }
+}
+
+/// Shows a folder of Lurkn's in the file manager.
+pub fn open_folder(dir: str) needs { std.sys.Process } fails { LaunchError } { start(["xdg-open", dir.clone()])? }

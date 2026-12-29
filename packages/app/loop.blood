@@ -36,12 +36,14 @@ fn window_loop(
     r.set_quit_policy(.Explicit)
     let family = set_font(app, "", mut r)
     let shown = lurkn.tray.Look {}
+    let painted = app.m.palette()
     let pages = Pages {}
     beat(mut app)
     if app.hidden { app.m.hear(.Focus { on: false }) }
     let _ = lines.work.send(.Restore)
     let seen = false
     let clock = app.clock_ms
+    let theme = ThemeWatch {}
     while r.next(
         mut app,
         { a, mut sh => declare(a, mut sh) },
@@ -62,6 +64,7 @@ fn window_loop(
         if r.quit_requested() { break }
         let changed = take_news(mut app, mut pages, lines, mut r)
         if tray_said(mut app, lines, mut r) { changed = true }
+        if theme.look(mut app, std.sys.Clock.wall().ns / 1_000_000) { changed = true }
         if lurkn.host.asked_to_show(dir) {
             // A window that is open cannot be raised from here, so a notification points to it.
             if app.hidden { app.hidden = false } else {
@@ -76,6 +79,11 @@ fn window_loop(
             app.in_file = lurkn.host.secret_place(dir) is .File
             overlay_follows_settings(app, mut pages, lines)
             family = set_font(app, family, mut r)
+            let palette = app.m.palette()
+            if palette != painted {
+                painted = palette
+                pages_look(app, pages, lines)
+            }
             let look = tray_look(app.m)
             if look != shown { shown = look.clone(); let _ = lines.tray.send(look) }
             if !app.hidden {
@@ -171,6 +179,7 @@ fn tray_said(mut app: App, lines: Lines, mut r: ui.app.Runner<Win, Ui>) -> bool 
             .Whispers => { app.hidden = false; if !(app.m.panel is .Whispers) { app.m.act(.Show { panel: .Whispers }) } }
             .Settings => { app.hidden = false; if !(app.m.panel is .Settings) { app.m.act(.Show { panel: .Settings }) } }
             .Quit => r.request_quit()
+            .Scheme { light } => app.m.hear(.Scheme { light })
         }
     }
     !said.is_empty()
@@ -282,6 +291,48 @@ fn overlay_follows_settings(app: App, mut pages: Pages, lines: Lines) {
     let _ = lines.overlay.send(PageOrder { kind: .Overlay { port: pages.overlay_port }, settings: app.m.settings.clone(), palette: look_of(app.m).p })
 }
 
+/// How the pages in the browser have to look from now on.
+fn pages_look(app: App, pages: Pages, lines: Lines) {
+    let palette = look_of(app.m).p
+    if pages.watching { let _ = lines.watch_news.send(.Look { settings: app.m.settings.clone(), palette }) }
+    if pages.overlay { let _ = lines.overlay_news.send(.Look { settings: app.m.settings.clone(), palette }) }
+}
+
+/// The theme file as it was last read. It is asked for its age rather than watched: that costs
+/// nothing twice a second, and sees through the links of dotfile managers.
+struct ThemeWatch { id: str = "", stamp: Option<(i64, u64)> = .None, next_ms: i64 = 0 }
+
+/// Reads the chosen theme when it is another one, or changed. Answers whether it was read.
+fn ThemeWatch.look(mut w: ThemeWatch, mut app: App, now_ms: i64) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let id = app.m.settings.custom_theme.clone()
+    if id == w.id && now_ms < w.next_ms { return false }
+    w.next_ms = now_ms + 500
+    if id.is_empty() { w.id = id; return false }
+    let dir = lurkn.host.themes_dir() ?? return false
+    let stamp = lurkn.host.theme_stamp(dir, id)
+    if id == w.id && stamp == w.stamp { return false }
+    w.id = id.clone()
+    w.stamp = stamp
+    let read = lurkn.host.load_theme(dir, id)
+    app.m.hear(.Theme { id, theme: read.theme, problems: read.problems })
+    true
+}
+
+fn tell_themes(mut app: App) needs { std.sys.Fs, std.sys.Env } {
+    let dir = lurkn.host.themes_dir() ?? return
+    app.m.hear(.Themes { list: [lurkn.state.ThemeOption { id: t.id.clone(), name: t.name.clone() } for t in lurkn.host.list_themes(dir)] })
+}
+
+fn open_themes(mut app: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let opened: Option<()> = try {
+        let dir = lurkn.host.themes_dir() ?? fail std.NotFound {}
+        lurkn.host.prepare_themes(dir)?
+        lurkn.host.open_folder(dir)?
+    }
+    if opened is .None { app.m.hear(.Failed { why: "Could not open the themes folder" }) }
+    tell_themes(mut app)
+}
+
 fn to_pages(app: App, pages: Pages, lines: Lines, channel: lurkn.core.UserId, news: || -> lurkn.pages.PageNews) {
     let open = if app.m.channel is .Some(c) { c.channel.user.id == channel } else { false }
     let mine = if app.m.me is .Some(me) { me.id == channel } else { false }
@@ -339,10 +390,8 @@ fn hand_out(
             let _ = r.with_window(.Main) { mut w => ok = w.clipboard_write(text) }
             if !ok { app.m.hear(.Failed { why: "Could not copy" }) }
         }
-        .SaveSettings { settings } => {
-            let palette = look_of(app.m).p
-            if pages.watching { let _ = lines.watch_news.send(.Look { settings: settings.clone(), palette }) }
-            if pages.overlay { let _ = lines.overlay_news.send(.Look { settings: settings.clone(), palette }) }
+        .SaveSettings => {
+            pages_look(app, pages, lines)
             let _ = lines.files.send(job.clone())
         }
         .SaveCache | .SaveWhispers | .ForgetAccount => { let _ = lines.files.send(job.clone()) }
@@ -368,6 +417,8 @@ fn hand_out(
             let list = [lurkn.state.BrowserOption { id: b.id.clone(), name: b.name.clone() } for b in lurkn.host.installed_browsers()]
             app.m.hear(.Browsers { list })
         }
+        .LoadThemes => tell_themes(mut app)
+        .OpenThemes => open_themes(mut app)
         .ImportSettings => {
             if lurkn.host.original_settings() is .Some(settings) {
                 app.m.hear(.Imported { settings })

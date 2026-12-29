@@ -1,0 +1,49 @@
+/// Whether the desktop wants a light look, from the settings portal.
+namespace lurkn.tray
+
+const PORTAL: str = "org.freedesktop.portal.Desktop"
+const PORTAL_PATH: str = "/org/freedesktop/portal/desktop"
+const PORTAL_SETTINGS: str = "org.freedesktop.portal.Settings"
+const LOOKS: str = "org.freedesktop.appearance"
+const SCHEME: str = "color-scheme"
+const SCHEME_PAUSE_MS: i64 = 400
+
+/// Tells how the desktop looks now and whenever that changes, until the bus goes away.
+pub fn run_scheme(socket: str, say: std.sync.Sink<Said>)
+needs { std.sys.Clock, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    let fd = std.sys.Unix.connect(socket) ?? return
+    let b = Bus { fd: move fd, inbox: std.bytes.Bytes.new() }
+    let _ended: Option<()> = try follow_scheme(mut b, say)
+    let Bus { fd: open, .. } = move b
+    let _ = try std.sys.Net.close(move open)
+}
+
+priv fn follow_scheme(mut b: Bus, say: std.sync.Sink<Said>)
+needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, Broken } {
+    greet(b.fd)?
+    let _ = b.post(call("/org/freedesktop/DBus", BUS, BUS, "Hello", []))?
+    let rule = "type='signal',interface='$PORTAL_SETTINGS',member='SettingChanged',arg0='$LOOKS'"
+    let _ = b.post(call("/org/freedesktop/DBus", BUS, BUS, "AddMatch", [rule]))?
+    let asked = b.post(call(PORTAL_PATH, PORTAL, PORTAL_SETTINGS, "Read", [LOOKS.clone(), SCHEME.clone()]))?
+    while true {
+        while b.next()? is .Some(m) {
+            if wants_light(m, asked) is .Some(light) { let _ = say.send(.Scheme { light }) }
+        }
+        std.tasks.sleep(std.time.millis(SCHEME_PAUSE_MS)) ?? return
+    }
+}
+
+/// What a message says about light and dark, if that is what it is about.
+pub fn wants_light(m: Message, asked: u32) -> Option<bool> {
+    let r = In { b: m.body.clone() }
+    if m.kind == SIGNAL {
+        if m.interface != PORTAL_SETTINGS || m.member != "SettingChanged" { return .None }
+        if r.text() != .Some(LOOKS.clone()) || r.text() != .Some(SCHEME.clone()) { return .None }
+    } else if m.kind != ANSWER || m.reply_to != asked { return .None }
+    // `Read` wraps its answer twice.
+    let kind = r.signature() ?? return .None
+    if kind == "v" { kind = r.signature() ?? return .None }
+    if kind != "u" { return .None }
+    // 1 is dark, 2 is light. Whoever has no wish gets Lurkn as it is, dark.
+    .Some((r.u32() ?? return .None) == 2)
+}

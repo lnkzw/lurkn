@@ -706,3 +706,23 @@ test "a command from a message's menu is about that message, and its text gives 
     let ordered = m.take_jobs()
     assert ordered.len() == 1 && ordered[0] is .Moderate && m.error.is_empty()
 }
+
+test "the look follows the system, a choice, or a theme file" {
+    let m = ready()?
+    assert m.palette() == lurkn.core.DARK
+    m.hear(.Scheme { light: true })
+    assert m.palette() == lurkn.core.LIGHT
+    m.act(.UseTheme { theme: .Dark })
+    assert m.palette() == lurkn.core.DARK
+    m.act(.UseThemeFile { id: "mine" })
+    let mine = lurkn.core.parse_theme("mine", "[colors]\naccent = \"#00ff00\"")?.theme
+    m.hear(.Theme { id: "other", theme: .Some(mine.clone()), problems: [] })
+    assert m.palette() == lurkn.core.DARK
+    m.hear(.Theme { id: "mine", theme: .Some(mine.clone()), problems: [] })
+    assert m.palette() == mine.palette
+    // Half a line typed: the last good look stays, with a word about it.
+    m.hear(.Theme { id: "mine", theme: .None, problems: ["line 2 cannot be read"] })
+    assert m.palette() == mine.palette && m.theme_problems.len() == 1
+    m.act(.UseTheme { theme: .System })
+    assert m.palette() == lurkn.core.LIGHT && m.theme_problems.is_empty()
+}

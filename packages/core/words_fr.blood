@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const FRENCH: [(str, str); 263] = [
+const FRENCH: [(str, str); 276] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn ne tourne plus, cette fenêtre ne le suit donc plus. Le stream continue.")
     ("Dismiss", "Compris")
     ("Lurkn is reading", "Lurkn lit")
@@ -108,7 +108,6 @@ const FRENCH: [(str, str); 263] = [
     ("Nothing in the messages loaded here.", "Rien dans les messages chargés ici.")
     ("LANGUAGE", "LANGUE")
     ("CHAT", "CHAT")
-    ("Light theme", "Thème clair")
     ("small", "petites")
     ("medium", "moyennes")
     ("large", "grandes")
@@ -265,4 +264,18 @@ const FRENCH: [(str, str); 263] = [
     ("{} is live", "{} est en direct")
     ("{} in chat", "{} dans le chat")
     ("{} bits", "{} Bits")
+    ("APPEARANCE", "APPARENCE")
+    ("Like the system", "Comme le système")
+    ("Dark", "Sombre")
+    ("Light", "Clair")
+    ("Open themes folder", "Ouvrir le dossier des thèmes")
+    ("Could not open the themes folder", "Impossible d’ouvrir le dossier des thèmes")
+    ("variant: neither dark nor light, so dark is used", "variant: ni dark ni light, donc dark est utilisé")
+    ("ui.radius: not a whole number from 0 to 16", "ui.radius: pas un nombre entier de 0 à 16")
+    ("{}: this version takes no font from a theme", "{}: cette version ne prend pas de police dans un thème")
+    ("{}: not a setting Lurkn knows", "{}: Lurkn ne connaît pas ce réglage")
+    ("{}: not a colour Lurkn knows", "{}: Lurkn ne connaît pas cette couleur")
+    ("{}: not a colour; write it as #rrggbb", "{}: pas une couleur ; écrivez-la en #rrggbb")
+    ("not in the themes folder", "absent du dossier des thèmes")
+    ("line {} cannot be read", "la ligne {} est illisible")
 ]

@@ -149,3 +149,27 @@ test "every language has a name, a code the settings keep, and a word for Settin
     assert in_language(.It, "Emotes: large") == "Emote: grandi"
     assert in_language(.Ru, "7 new messages") == "Новых сообщений: 7"
 }
+
+test "a theme file: what it leaves out is the built-in palette's" {
+    let read = parse_theme("mine", "# a comment\nname = 'Mine' # why\nvariant = \"light\"\n[colors]\naccent = \"f00\"\ntext-dim = \"#11223344\"\n[ui]\nradius = 0\n")?
+    assert read.problems.is_empty() && read.theme.name == "Mine" && read.theme.radius == 0
+    let want = LIGHT
+    want.accent = Rgb { r: 255, g: 0, b: 0 }
+    want.text_dim = Rgb { r: 17, g: 34, b: 51 }
+    assert read.theme.palette == want
+    let example = parse_theme("example", EXAMPLE_THEME)?
+    assert example.problems.is_empty() && example.theme.palette == DARK
+}
+
+test "a bad value costs a theme that value, a broken line the whole file" {
+    let read = parse_theme("x", "variant = \"pink\"\nfoo = 1\n[colors]\naccent = \"red\"\nglow = \"#fff\"\n[ui]\nradius = 99")?
+    assert read.problems.len() == 5 && read.theme.palette == DARK && read.theme.radius == RADIUS
+    for bad in ["name = \"x", "colors", "[ui", "= 3", "a = ", "name = \"ä\" x"] {
+        assert (try parse_theme("x", "\n$bad")) == .Err(ThemeError { line: 2 })
+    }
+}
+
+test "a theme's name cannot leave its folder" {
+    for bad in ["", "..", "../x", "a/b", ".hidden", "a\\b"] { assert theme_id(bad) is .None }
+    assert theme_id(" Grün 2 ") == .Some("Grün 2")
+}

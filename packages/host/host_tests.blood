@@ -99,3 +99,15 @@ test "the folder of a profile is private and may exist already" {
         assert std.sys.Fs.exists("/d/browser/chromium")?
     }
 }
+
+test "the themes folder starts with an example, and lists what is broken too" {
+    provide { std.sys.MemFs } {
+        prepare_themes("/t/themes")?
+        assert list_themes("/t/themes") == [ThemeEntry { id: "example", name: "Example" }]
+        std.sys.Fs.write("/t/themes/bad.toml", std.bytes.of_str("name"))?
+        assert list_themes("/t/themes").len() == 2
+        assert load_theme("/t/themes", "bad").problems == ["line 1 cannot be read"]
+        assert load_theme("/t/themes", "../themes/bad").theme is .None
+        assert theme_stamp("/t/themes", "bad") is .Some && theme_stamp("/t/themes", "gone") is .None
+    }
+}

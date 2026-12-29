@@ -177,7 +177,7 @@ test "chat stays in use beside a panel, and the panel takes its own clicks" {
     click(mut w, mut app, field.x + 40.0, field.y + field.h / 2.0)
     assert w.focused() == composer_id() && app.m.panel is .Settings
     let inside = ui.key("root").child("over-chat").child("panel").child("inside")
-    let .Some(light) = w.rect_of(inside.child("body").child("light")) else { std.test.fail_msg("no switch"); return }
+    let .Some(light) = w.rect_of(inside.child("body").child("theme").child("light")) else { std.test.fail_msg("no switch"); return }
     click(mut w, mut app, light.x + 30.0, light.y + light.h / 2.0)
     assert app.m.settings.theme is .Light
     let .Some(close) = w.rect_of(inside.child("head").child("close")) else { std.test.fail_msg("no way out"); return }

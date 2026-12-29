@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const SPANISH: [(str, str); 263] = [
+const SPANISH: [(str, str); 276] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn ya no está abierto, así que esta ventana ha dejado de seguirlo. El stream continúa.")
     ("Dismiss", "Entendido")
     ("Lurkn is reading", "Lurkn lee")
@@ -108,7 +108,6 @@ const SPANISH: [(str, str); 263] = [
     ("Nothing in the messages loaded here.", "Nada en los mensajes cargados aquí.")
     ("LANGUAGE", "IDIOMA")
     ("CHAT", "CHAT")
-    ("Light theme", "Tema claro")
     ("small", "pequeños")
     ("medium", "medianos")
     ("large", "grandes")
@@ -265,4 +264,18 @@ const SPANISH: [(str, str); 263] = [
     ("{} is live", "{} está en directo")
     ("{} in chat", "{} en el chat")
     ("{} bits", "{} Bits")
+    ("APPEARANCE", "APARIENCIA")
+    ("Like the system", "Como el sistema")
+    ("Dark", "Oscuro")
+    ("Light", "Claro")
+    ("Open themes folder", "Abrir la carpeta de temas")
+    ("Could not open the themes folder", "No se pudo abrir la carpeta de temas")
+    ("variant: neither dark nor light, so dark is used", "variant: ni dark ni light, así que se usa dark")
+    ("ui.radius: not a whole number from 0 to 16", "ui.radius: no es un número entero de 0 a 16")
+    ("{}: this version takes no font from a theme", "{}: esta versión no toma fuentes de un tema")
+    ("{}: not a setting Lurkn knows", "{}: Lurkn no conoce este ajuste")
+    ("{}: not a colour Lurkn knows", "{}: Lurkn no conoce este color")
+    ("{}: not a colour; write it as #rrggbb", "{}: no es un color; escríbelo como #rrggbb")
+    ("not in the themes folder", "no está en la carpeta de temas")
+    ("line {} cannot be read", "no se puede leer la línea {}")
 ]

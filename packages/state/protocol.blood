@@ -16,7 +16,6 @@ pub enum Toggle {
     CommandButton
     SendButton
     StatusBar
-    LightTheme
     Timestamps
     Badges
     AlternateRows
@@ -49,6 +48,10 @@ pub enum Popup { None, App, Commands, Languages, Channel { login: str } }
 @derive(Eq, Show)
 pub struct Pin { pub message_id: str, pub login: str, pub name: str, pub text: str, pub starts_at: str }
 
+/// A theme file the reader can pick.
+@derive(Eq, Show)
+pub struct ThemeOption { pub id: str, pub name: str }
+
 /// A browser the reader can pick.
 @derive(Eq, Show)
 pub struct BrowserOption { pub id: str, pub name: str }
@@ -78,6 +81,10 @@ pub enum Msg {
     StatusBarAt { position: lurkn.core.StatusBarPosition }
     UseBrowser { choice: lurkn.core.BrowserChoice }
     Speak { language: lurkn.core.Language }
+    /// One of the built-in palettes, in place of a theme file.
+    UseTheme { theme: lurkn.core.ThemePreference }
+    UseThemeFile { id: str }
+    OpenThemes
     /// Opens Twitch's login in the browser profile that is Lurkn's.
     SignInBrowser
     UseMode { mode: lurkn.core.LaunchMode }
@@ -195,6 +202,11 @@ pub enum News {
     PageFont { bigger: bool }
     OverlayAt { url: str }
     Browsers { list: Vec<BrowserOption> }
+    Themes { list: Vec<ThemeOption> }
+    /// The chosen theme file was read. While it cannot be, the last good one stays.
+    Theme { id: str, theme: Option<lurkn.core.ThemeFile>, problems: Vec<str> }
+    /// Whether the desktop asks for a light look.
+    Scheme { light: bool }
     /// Whether the window is the one the reader is typing into.
     Focus { on: bool }
     Pinned { channel: lurkn.core.UserId, pin: Option<Pin> }
@@ -236,6 +248,8 @@ pub enum Job {
     ForgetAccount
     FocusComposer
     LoadBrowsers
+    LoadThemes
+    OpenThemes
     LoadPin { channel: lurkn.core.UserId }
     PinMessage { channel: lurkn.core.UserId, id: str }
     ImportSettings

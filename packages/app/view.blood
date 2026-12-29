@@ -86,6 +86,7 @@ struct Look {
     size: f32
     line: f32
     emote: f32
+    radius: f32
     /// Whether chat has a typeface of its own.
     own_face: bool
     language: lurkn.core.Language
@@ -116,15 +117,15 @@ pub fn chat_family(s: lurkn.core.ChatSettings) -> str {
 }
 
 fn look_of(m: lurkn.state.Model) -> Look {
-    let light = m.settings.theme is .Light
     let size = m.settings.chat.font_size.to_f32()
-    let p = if light { lurkn.core.LIGHT } else { lurkn.core.DARK }
+    let p = m.palette()
+    let light = p.light
     p.warn = lurkn.core.readable(p.warn, p.background)
     p.live = lurkn.core.readable(p.live, p.surface)
     Look {
         p, danger: lurkn.core.readable(lurkn.core.Rgb { r: 220, g: 40, b: 40 }, p.surface)
         theme: if light { .Light } else { .Dark }
-        size, line: size * 1.45, emote: size * m.settings.chat.emote_size.scale(), own_face: !chat_family(m.settings.chat).is_empty(), language: m.settings.language
+        size, line: size * 1.45, radius: m.radius().to_f32(), emote: size * m.settings.chat.emote_size.scale(), own_face: !chat_family(m.settings.chat).is_empty(), language: m.settings.language
     }
 }
 
@@ -152,17 +153,16 @@ enum Weight { Main, Plain, Quiet, Danger }
 
 /// A button in Lurkn's colours; the toolkit's own come in its house colours only.
 fn press(mut v: ui.View<Ui>, key: str, label: str, weight: Weight, l: Look, msg: lurkn.state.Msg, left: f32 = 9.0) {
-    let white = lurkn.core.Rgb { r: 255, g: 255, b: 255 }
     let base = ink(l.p.surface)
     let (bg, fg, edge) = match weight {
-        .Main => (ink(l.p.accent), lurkn.core.readable(white, l.p.accent), ink(l.p.accent))
+        .Main => (ink(l.p.accent), lurkn.core.readable(l.p.on_accent, l.p.accent), ink(l.p.accent))
         .Plain => (base, l.p.text, ui.Color.over_srgb(base, ink(l.p.text), 0.22))
         .Quiet => (base, l.p.text, base)
         .Danger => (base, l.danger, ink(l.danger))
     }
     let st = v.style(ui.Style {
         bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.12)), pressed_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.2))
-        color: .Some(ink(fg)), border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets { left, top: 5.0, right: 9.0, bottom: 5.0 }
+        color: .Some(ink(fg)), border_w: 1.0, border: .Some(edge), radius: l.radius, pad: ui.Insets { left, top: 5.0, right: 9.0, bottom: 5.0 }
         font: ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM, explicit_face: true }
     })
     v.button_styled(key, l.t(label), st, act(msg))
@@ -172,7 +172,7 @@ fn press(mut v: ui.View<Ui>, key: str, label: str, weight: Weight, l: Look, msg:
 /// `right` is what buttons inside the field need at its end.
 fn framed(mut v: ui.View<Ui>, l: Look, right: f32) -> ui.FieldSpec {
     let style = v.style(ui.Style {
-        bg: .Some(ink(l.p.background)), radius: 6.0, border_w: 1.0
+        bg: .Some(ink(l.p.background)), radius: l.radius, border_w: 1.0
         border: .Some(ui.Color.over_srgb(ink(l.p.border), ink(l.p.text), 0.08)), pressed_border: .Some(ink(l.p.accent))
         pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0 + right, bottom: 8.0 }
     })
@@ -193,6 +193,11 @@ fn button(mut v: ui.View<Ui>, key: str, label: str, l: Look, msg: lurkn.state.Ms
 
 fn chosen(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, msg: lurkn.state.Msg) {
     press(mut v, key, label, if on { .Main } else { .Quiet }, l, msg)
+}
+
+/// Like `chosen`, for a name the reader gave: it is never translated.
+fn own_choice(mut v: ui.View<Ui>, key: str, name: str, on: bool, l: Look, msg: lurkn.state.Msg) {
+    press(mut v, key, name, if on { .Main } else { .Quiet }, Look { language: .En, ..l }, msg)
 }
 
 fn picture(mut v: ui.View<Ui>, key: str, app: App, url: str, w: f32, h: f32, l: Look, radius: f32) {
@@ -381,7 +386,7 @@ fn follow_row(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: Lo
     let base = ink(l.p.surface)
     let bg = if is_open(app.m, f) { ui.Color.over_srgb(base, ink(l.p.accent), 0.25) } else { base }
     let st = v.style(ui.Style {
-        bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.06)), radius: 6.0
+        bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.06)), radius: l.radius
         opacity: if f.is_live() { 1.0 } else { 0.6 }
     })
     v.row(login, ui.Box { h: .Fixed { pt: 42.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(6.0, 0.0), style: st }) { mut v =>
@@ -449,7 +454,7 @@ fn glyph(mut v: ui.View<Ui>, key: str, sign: str, name: str, on: bool, l: Look, 
     let st = v.style(ui.Style {
         bg: .Some(if on { ui.Color.over_srgb(base, ink(l.p.accent), 0.4) } else { base })
         hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.14)), pressed_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.22))
-        color: .Some(ink(l.p.text)), radius: 6.0, pad: ui.Insets.xy(7.0, 4.0), font: ui.Font { size_pt: 14.0 }
+        color: .Some(ink(l.p.text)), radius: l.radius, pad: ui.Insets.xy(7.0, 4.0), font: ui.Font { size_pt: 14.0 }
     })
     v.button_styled(key, sign, st, act(msg))
     v.describe_label(l.t(name))

@@ -79,7 +79,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 263] = [
+const GERMAN: [(str, str); 276] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn läuft nicht mehr, dieses Fenster folgt ihm deshalb nicht länger. Der Stream läuft weiter.")
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
@@ -186,7 +186,6 @@ const GERMAN: [(str, str); 263] = [
     ("Nothing in the messages loaded here.", "Nichts in den hier geladenen Nachrichten.")
     ("LANGUAGE", "SPRACHE")
     ("CHAT", "CHAT")
-    ("Light theme", "Helles Design")
     ("small", "klein")
     ("medium", "mittel")
     ("large", "groß")
@@ -343,4 +342,18 @@ const GERMAN: [(str, str); 263] = [
     ("{} is live", "{} ist live")
     ("{} in chat", "{} im Chat")
     ("{} bits", "{} Bits")
+    ("APPEARANCE", "DARSTELLUNG")
+    ("Like the system", "Wie das System")
+    ("Dark", "Dunkel")
+    ("Light", "Hell")
+    ("Open themes folder", "Theme-Ordner öffnen")
+    ("Could not open the themes folder", "Der Theme-Ordner ließ sich nicht öffnen")
+    ("variant: neither dark nor light, so dark is used", "variant: weder dark noch light, daher gilt dark")
+    ("ui.radius: not a whole number from 0 to 16", "ui.radius: keine ganze Zahl von 0 bis 16")
+    ("{}: this version takes no font from a theme", "{}: diese Version übernimmt keine Schrift aus einem Theme")
+    ("{}: not a setting Lurkn knows", "{}: diese Einstellung kennt Lurkn nicht")
+    ("{}: not a colour Lurkn knows", "{}: diese Farbe kennt Lurkn nicht")
+    ("{}: not a colour; write it as #rrggbb", "{}: keine Farbe; schreibe sie als #rrggbb")
+    ("not in the themes folder", "nicht im Theme-Ordner")
+    ("line {} cannot be read", "Zeile {} ist nicht lesbar")
 ]

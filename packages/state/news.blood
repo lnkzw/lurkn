@@ -64,6 +64,14 @@ pub fn Model.hear(mut m: Model, news: News) {
         .Pinned { channel, pin } => if is_open(m, channel) { m.pin = pin.clone(); m.next_pin_ms = m.now_ms + PIN_POLL_MS }
         .PinFailed { channel } => if is_open(m, channel) { m.pin = .None; m.next_pin_ms = m.now_ms + PIN_RETRY_MS }
         .Browsers { list } => m.browsers = list.clone()
+        .Themes { list } => m.themes = list.clone()
+        .Theme { id, theme, problems } => {
+            if id != m.settings.custom_theme { return }
+            m.theme_problems = problems.clone()
+            let kept = if m.theme_file is .Some(f) { f.id == id } else { false }
+            if theme is .Some || !kept { m.theme_file = theme.clone() }
+        }
+        .Scheme { light } => m.system_light = light
         .Imported { settings } => take_over(mut m, settings)
     }
 }

@@ -100,6 +100,9 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             m.settings.ignores.users.push(who)
             settled(mut m)
         }
+        .UseTheme { theme } => { m.settings.theme = theme; use_theme_file(mut m, "") }
+        .UseThemeFile { id } => use_theme_file(mut m, id)
+        .OpenThemes => m.jobs.push(.OpenThemes)
         .Speak { language } => { m.settings.language = language; settled(mut m) }
         .SignInBrowser => m.jobs.push(.SignInBrowser { browser: m.settings.browser.clone() })
         .OpenUrl { url } => { m.menu = .None; m.jobs.push(.OpenUrl { url: url.clone() }) }
@@ -413,8 +416,16 @@ priv fn show(mut m: Model, panel: Panel) {
     m.asking = .None
     m.card = .None
     m.error = ""
-    if m.panel is .Settings { m.jobs.push(.LoadBrowsers) }
+    if m.panel is .Settings { m.jobs.push(.LoadBrowsers); m.jobs.push(.LoadThemes) }
     if m.panel is .Search && m.hits.is_empty() { m.jobs.push(.Suggest { follows: m.follows.clone() }) }
+}
+
+priv fn use_theme_file(mut m: Model, id: str) {
+    m.settings.custom_theme = lurkn.core.theme_id(id) ?? ""
+    m.theme_problems.clear()
+    // The one picked is on its way; until then the window keeps its look.
+    if m.settings.custom_theme.is_empty() { m.theme_file = .None }
+    settled(mut m)
 }
 
 priv fn flip(mut m: Model, which: Toggle) {
@@ -428,7 +439,6 @@ priv fn flip(mut m: Model, which: Toggle) {
         .CommandButton => m.settings.chat.show_command_button = !m.settings.chat.show_command_button
         .SendButton => m.settings.chat.show_send_button = !m.settings.chat.show_send_button
         .StatusBar => m.settings.chat.show_status_bar = !m.settings.chat.show_status_bar
-        .LightTheme => m.settings.theme = if m.settings.theme is .Light { .Dark } else { .Light }
         .Timestamps => m.settings.chat.show_timestamps = !m.settings.chat.show_timestamps
         .Badges => m.settings.chat.show_badges = !m.settings.chat.show_badges
         .AlternateRows => m.settings.chat.alternate_backgrounds = !m.settings.chat.alternate_backgrounds

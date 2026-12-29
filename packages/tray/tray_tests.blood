@@ -55,3 +55,21 @@ test "the menu speaks German, but leaves a channel's name alone" {
     assert label_of(ID_QUIT, l) == "Beenden" && label_of(ID_WHISPERS, l) == "Flüstern (2)"
     assert label_of(100, l) == "Amy__x — Chess"
 }
+
+test "the desktop's wish for light is read from the answer and from the signal" {
+    let o = Out {}
+    o.signature("v")
+    o.signature("u")
+    o.u32(2)
+    let answer = Message { kind: ANSWER, reply_to: 5, signature: "v", body: o.b }
+    assert wants_light(answer, 5) == .Some(true) && wants_light(answer, 6) is .None
+    let s = Out {}
+    s.text("org.freedesktop.appearance")
+    s.text("color-scheme")
+    s.signature("u")
+    s.u32(1)
+    let told = Message { kind: SIGNAL, interface: "org.freedesktop.portal.Settings", member: "SettingChanged", signature: "ssv", body: s.b }
+    assert wants_light(told, 5) == .Some(false)
+    told.body = told.body[0..20].to_vec()
+    assert wants_light(told, 5) is .None
+}

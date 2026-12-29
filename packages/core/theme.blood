@@ -1,0 +1,213 @@
+/// Theme files: a palette and a corner radius, in a TOML file the reader keeps in the config
+/// folder. The files are the original's, so one theme serves both.
+///
+/// Only the part of TOML such a file needs is read: sections, and keys with a text or a number.
+namespace lurkn.core
+
+pub const MAX_THEME_ID: u64 = 64
+pub const MAX_RADIUS: u8 = 16
+pub const RADIUS: u8 = 6
+
+@derive(Eq, Show)
+pub struct ThemeFile { pub id: str, pub name: str, pub palette: Palette, pub radius: u8 = RADIUS }
+
+/// A theme, and what in its file was skipped and why.
+@derive(Eq, Show)
+pub struct ParsedTheme { pub theme: ThemeFile, pub problems: Vec<str> }
+
+/// The line that is no TOML this program reads, counted from 1.
+@derive(Eq, Show)
+pub struct ThemeError { pub line: u64 }
+
+priv enum ThemeValue { Text(str), Bare(str) }
+priv struct ThemeLine { section: str, key: str, value: ThemeValue }
+
+/// Reads a theme. One bad value is skipped with a word about it; a line that is no TOML is an
+/// error, since a file is often in that state while somebody types in it.
+pub fn parse_theme(id: str, text: str) -> ParsedTheme fails { ThemeError } {
+    let lines = theme_lines(text)?
+    let problems: Vec<str> = []
+    let p = DARK
+    // First, wherever it stands: it decides what the other keys change.
+    for l in lines {
+        if !l.section.is_empty() || l.key != "variant" { continue }
+        match l.value {
+            .Text("light") => p = LIGHT
+            .Text("dark") => p = DARK
+            _ => problems.push("variant: neither dark nor light, so dark is used")
+        }
+    }
+    let theme = ThemeFile { id: id.clone(), name: id.clone(), palette: p }
+    for l in lines {
+        let full = if l.section.is_empty() { l.key.clone() } else { "${l.section}.${l.key}" }
+        match full {
+            "variant" => ()
+            "name" => if l.value is .Text(name) && !name.trim().is_empty() { theme.name = bounded(name.trim(), 100) }
+            "ui.radius" => {
+                let n: Option<i64> = if l.value is .Bare(raw) { try_number(raw) } else { .None }
+                if n is .Some(px) && px >= 0 && px <= MAX_RADIUS.to_i64() {
+                    theme.radius = px.to_u8()
+                } else {
+                    problems.push("ui.radius: not a whole number from 0 to 16")
+                }
+            }
+            "ui.font" | "ui.mono-font" => problems.push("$full: this version takes no font from a theme")
+            _ => {
+                if l.section != "colors" { problems.push("$full: not a setting Lurkn knows"); continue }
+                let c: Option<Rgb> = if l.value is .Text(raw) { parse_color(raw) } else { .None }
+                if !set_color(mut theme.palette, l.key, c) {
+                    problems.push("$full: not a colour Lurkn knows")
+                } else if c is .None {
+                    problems.push("$full: not a colour; write it as #rrggbb")
+                }
+            }
+        }
+    }
+    ParsedTheme { theme, problems }
+}
+
+priv fn try_number(raw: str) -> Option<i64> { .Some(std.text.parse_i64(raw) ?? return .None) }
+
+/// Answers whether there is such a colour; without a value it stays as it is.
+priv fn set_color(mut p: Palette, key: str, value: Option<Rgb>) -> bool {
+    match key {
+        "background" => p.background = value ?? p.background
+        "surface" => p.surface = value ?? p.surface
+        "border" => p.border = value ?? p.border
+        "text" => p.text = value ?? p.text
+        "text-dim" => p.text_dim = value ?? p.text_dim
+        "accent" => p.accent = value ?? p.accent
+        "on-accent" => p.on_accent = value ?? p.on_accent
+        "highlight" => p.highlight = value ?? p.highlight
+        "success" => p.ok = value ?? p.ok
+        "warning" => p.warn = value ?? p.warn
+        "danger" => p.danger = value ?? p.danger
+        "live" => p.live = value ?? p.live
+        "unread" => p.unread = value ?? p.unread
+        _ => return false
+    }
+    true
+}
+
+/// `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional: the templates of pywal, wallust and matugen
+/// come in both forms. Nothing here is drawn see-through, so the last two digits say nothing.
+pub fn parse_color(raw: str) -> Option<Rgb> {
+    let t = raw.trim()
+    let hex = if t.starts_with("#") { t[1..t.len()].clone() } else { t.clone() }
+    for i in 0..hex.len() { let _ = hex_value(hex.byte(i)) ?? return .None }
+    match hex.len() {
+        3 => {
+            let r = hex_value(hex.byte(0)) ?? return .None
+            let g = hex_value(hex.byte(1)) ?? return .None
+            let b = hex_value(hex.byte(2)) ?? return .None
+            .Some(Rgb { r: r * 17, g: g * 17, b: b * 17 })
+        }
+        6 | 8 => Rgb.parse("#${hex[0..6]}")
+        _ => .None
+    }
+}
+
+/// The id becomes a file name in the themes folder, so what could lead out of there is refused.
+pub fn theme_id(raw: str) -> Option<str> {
+    let id = raw.trim()
+    if id.is_empty() || id.len() > MAX_THEME_ID || id.starts_with(".") { return .None }
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        let plain = b >= 128 || b == ' ' || b == '-' || b == '_' || b == '.' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        if !plain { return .None }
+    }
+    .Some(id.clone())
+}
+
+priv fn theme_lines(text: str) -> Vec<ThemeLine> fails { ThemeError } {
+    let out: Vec<ThemeLine> = []
+    let section = ""
+    let n: u64 = 0
+    for raw in text.split("\n") {
+        n += 1
+        let line = raw.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        if line.starts_with("[") {
+            let end = line.find("]") ?? fail ThemeError { line: n }
+            if !is_rest(line[end + 1..line.len()]) { fail ThemeError { line: n } }
+            section = line[1..end].trim().clone()
+            continue
+        }
+        let at = line.find("=") ?? fail ThemeError { line: n }
+        let key = line[0..at].trim().clone()
+        if !is_key(key) { fail ThemeError { line: n } }
+        let value = theme_value(line[at + 1..line.len()].trim()) ?? fail ThemeError { line: n }
+        out.push(ThemeLine { section: section.clone(), key, value })
+    }
+    out
+}
+
+/// Nothing, or a comment.
+priv fn is_rest(text: str) -> bool { let t = text.trim(); t.is_empty() || t.starts_with("#") }
+
+priv fn is_key(key: str) -> bool {
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        if !(b == '-' || b == '_' || b == '.' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) { return false }
+    }
+    !key.is_empty()
+}
+
+priv fn theme_value(raw: str) -> Option<ThemeValue> {
+    if raw.is_empty() { return .None }
+    let quote = raw.byte(0)
+    if quote != '"' && quote != '\'' {
+        let end = raw.find("#") ?? raw.len()
+        let bare = raw[0..end].trim().clone()
+        return if bare.is_empty() || bare.contains(" ") { .None } else { .Some(.Bare(bare)) }
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 1
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b == quote {
+            if !is_rest(raw[i + 1..raw.len()]) { return .None }
+            return .Some(.Text(out.to_str() ?? return .None))
+        }
+        if b == '\\' && quote == '"' {
+            i += 1
+            // The other escapes have no place in a name or a colour.
+            if i >= raw.len() || (raw.byte(i) != '"' && raw.byte(i) != '\\') { return .None }
+        }
+        out.push_byte(raw.byte(i))
+        i += 1
+    }
+    .None
+}
+
+/// Every key, set to the dark palette, for somebody about to write a theme.
+pub const EXAMPLE_THEME: str = r##"# A Lurkn theme. Pick it in the settings, under Appearance.
+#
+# Lurkn rereads this file whenever it changes, so edits show up live, and pywal, wallust or
+# matugen can write it from a template.
+#
+# Every key is optional. What is left out comes from the built-in palette `variant` names.
+
+name = "Example"
+
+# "dark" or "light"
+variant = "dark"
+
+[colors]
+background = "#0e0e10"   # the window
+surface    = "#18181b"   # the bars, popups, the message box
+border     = "#2a2a2e"   # dividers and outlines
+text       = "#efeff1"
+text-dim   = "#adadb8"   # timestamps, hints, secondary labels
+accent     = "#9146ff"   # buttons, focus, links, selection
+on-accent  = "#ffffff"   # text on an accent-filled button
+highlight  = "#9146ff"   # mentions and highlighted messages
+success    = "#00c08b"   # connected, raids
+warning    = "#ffb020"   # errors, bits
+danger     = "#e81123"
+live       = "#eb0400"   # the live dot
+unread     = "#e5484d"   # the line above unread messages
+
+[ui]
+radius = 6               # corner rounding in pixels, 0 to 16
+"##

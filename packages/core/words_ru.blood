@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const RUSSIAN: [(str, str); 263] = [
+const RUSSIAN: [(str, str); 276] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn больше не запущен, поэтому это окно за ним не следует. Стрим продолжается.")
     ("Dismiss", "Понятно")
     ("Lurkn is reading", "Lurkn читает")
@@ -108,7 +108,6 @@ const RUSSIAN: [(str, str); 263] = [
     ("Nothing in the messages loaded here.", "В загруженных здесь сообщениях ничего нет.")
     ("LANGUAGE", "ЯЗЫК")
     ("CHAT", "ЧАТ")
-    ("Light theme", "Светлая тема")
     ("small", "маленькие")
     ("medium", "средние")
     ("large", "большие")
@@ -265,4 +264,18 @@ const RUSSIAN: [(str, str); 263] = [
     ("{} is live", "{} в эфире")
     ("{} in chat", "В чате: {}")
     ("{} bits", "{} Bits")
+    ("APPEARANCE", "ВНЕШНИЙ ВИД")
+    ("Like the system", "Как в системе")
+    ("Dark", "Тёмное")
+    ("Light", "Светлое")
+    ("Open themes folder", "Открыть папку тем")
+    ("Could not open the themes folder", "Не удалось открыть папку тем")
+    ("variant: neither dark nor light, so dark is used", "variant: не dark и не light, поэтому взято dark")
+    ("ui.radius: not a whole number from 0 to 16", "ui.radius: не целое число от 0 до 16")
+    ("{}: this version takes no font from a theme", "{}: эта версия не берёт шрифты из темы")
+    ("{}: not a setting Lurkn knows", "{}: Lurkn не знает такой настройки")
+    ("{}: not a colour Lurkn knows", "{}: Lurkn не знает такого цвета")
+    ("{}: not a colour; write it as #rrggbb", "{}: не цвет; запишите его как #rrggbb")
+    ("not in the themes folder", "нет в папке тем")
+    ("line {} cannot be read", "строка {} не читается")
 ]

@@ -10,15 +10,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "packages"
 FILES = """app/view app/panels app/signs app/marking app/loop app/work state/model state/reader
-state/news core/model core/filter host/browser host/secrets net/error net/chat net/helix tray/menu
+state/news core/model core/filter core/theme host/browser host/themes tray/scheme host/secrets net/error net/chat net/helix tray/menu
 pages/html""".split()
 # Names, keys, protocol and files.
 NOT_WORDS = {
     "Lurkn", "English", "Deutsch", "Tab", "Ctrl K", "Ctrl ,", "Ctrl C", "F5", "Lurkn card",
     "Lurkn settings", "Lurkn activity", "{} — Lurkn",
-    "Name", "Exec", "Hidden", "Terminal", "XDG_DATA_HOME", "XDG_DATA_DIRS", "client id",
+    "Name", "Exec", "Hidden", "Terminal", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "LURKN_CONFIG_DIR", "Read", "XDG_DATA_DIRS", "client id",
     "Category", "Title", "Status", "Version", "Communications", "Active", "Get", "Activate", "Scroll",
-    "Ping", "Event", "Whispers (99+)",  # the last one fits "Whispers ({})"
+    "Hello", "Ping", "Event", "Whispers (99+)",  # the last one fits "Whispers ({})"
 }
 SKIP = re.compile(r"^(https?:|/|--|\[|\{[^}]|<|#)|[<>=;]|^[A-Z][A-Za-z]*(-[A-Z]|$)|__|%")
 

@@ -28,6 +28,8 @@ pub enum Said {
     Whispers
     Settings
     Quit
+    /// The desktop asks for a light look, or no longer does.
+    Scheme { light: bool }
 }
 
 const ID_SHOW: i64 = 1

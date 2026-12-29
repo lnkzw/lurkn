@@ -90,7 +90,7 @@ fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     v.on_key(.Enter, ui.Mods {}, act(.Search))
     button(mut v, "go", if m.searching { "Searching…" } else { "Search" }, l, .Search)
     if m.search.trim().is_empty() && !m.hits.is_empty() { heading(mut v, "why", "Like what you follow", l) }
-    let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: 6.0 })
+    let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: l.radius })
     for h in m.hits {
         let login = h.login.as_str().to_owned()
         v.col(login, ui.Box { pad: ui.Insets.xy(6.0, 5.0), style: hover }) { mut v =>
@@ -107,7 +107,7 @@ fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
     let list = app.m.picker()
     if list.is_empty() { say(mut v, "none", l.t("No emote matches that."), l.p.text_dim, 13.0, 0) }
     let base = ink(l.p.surface)
-    let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
+    let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: l.radius })
     let at: u64 = 0
     while at < list.len() {
         v.row_ix(at, ui.Box { gap: 4.0 }) { mut v =>
@@ -145,7 +145,7 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
     let .Some(peer) = m.peer else {
         let list = m.conversations()
         if list.is_empty() { say(mut v, "empty", l.t("No whispers yet. Start one with /w name message."), l.p.text_dim, 13.0, 0) }
-        let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: 6.0 })
+        let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: l.radius })
         for w in list {
             let peer = lurkn.core.User { id: w.peer_id.clone(), login: w.peer_login.clone(), display_name: w.peer_name.clone() }
             v.col(w.peer_id.text, ui.Box { pad: ui.Insets.xy(6.0, 5.0), style: hover }) { mut v =>
@@ -249,7 +249,7 @@ fn chatter(
     if popped { list.reverse() }
     if list.is_empty() { say(mut v, "none", l.t("Nothing in the messages loaded here."), l.p.text_dim, 12.5, 0) }
     let base = ink(l.p.surface)
-    let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
+    let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: l.radius })
     for x in list {
         v.col(x.id.text, ui.Box { pad: ui.Insets.xy(6.0, 4.0), gap: 1.0, style: hover }) { mut v =>
             if jump_to(m, .Some(x.id.clone())) is .Some(there) { v.on_click(act(there)) }
@@ -266,7 +266,7 @@ fn chatter(
 fn switch(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, which: lurkn.state.Toggle) {
     let base = ink(l.p.surface)
     let clear = v.style(ui.Style {
-        bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.06)), radius: 6.0
+        bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.06)), radius: l.radius
         color: .Some(ink(l.p.text)), font: ui.Font { size_pt: 13.0 }, pad: ui.Insets { left: 6.0, top: 5.0, right: 48.0, bottom: 5.0 }
     })
     let track = v.style(ui.Style { radius: 8.0, pad: ui.Insets.all(2.0), bg: .Some(if on { ink(l.p.accent) } else { ui.Color.over_srgb(base, ink(l.p.text), 0.3) }) })
@@ -290,7 +290,7 @@ fn languages(mut v: ui.View<Ui>, now: lurkn.core.Language, open: bool, l: Look) 
     v.col("languages", ui.Box { gap: 4.0 }) { mut v =>
         language_row(mut v, "now", now, .Some(edge), if open { ui.EXPANDED } else { 0u8 }, l, .Open { popup: .Languages })
         if open {
-            let list = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(edge), pad: ui.Insets.all(4.0) })
+            let list = v.style(ui.Style { radius: l.radius, border_w: 1.0, border: .Some(edge), pad: ui.Insets.all(4.0) })
             v.col("list", ui.Box { gap: 2.0, style: list }) { mut v =>
                 for one in lurkn.core.LANGUAGES {
                     language_row(mut v, one.code(), one, .None, if one == now { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, l, .Speak { language: one })
@@ -305,7 +305,7 @@ fn language_row(mut v: ui.View<Ui>, key: str, one: lurkn.core.Language, edge: Op
     let base = ink(l.p.surface)
     let st = v.style(ui.Style {
         bg: .Some(if state & ui.SELECTED != 0 { ui.Color.over_srgb(base, ink(l.p.accent), 0.3) } else { base }), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.1))
-        color: .Some(ink(l.p.text)), font: ui.Font { size_pt: 13.0 }, radius: if edge is .Some { 6.0 } else { 4.0 }
+        color: .Some(ink(l.p.text)), font: ui.Font { size_pt: 13.0 }, radius: if edge is .Some { l.radius } else { std.num.min(l.radius, 4.0) }
         border_w: if edge is .Some { 1.0 } else { 0.0 }, border: edge, pad: ui.Insets { left: 40.0, top: 5.0, right: 28.0, bottom: 5.0 }
     })
     v.stack(key, ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
@@ -324,8 +324,9 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     let s = m.settings.clone()
     heading(mut v, "h-language", "LANGUAGE", l)
     languages(mut v, s.language, m.popup is .Languages, l)
+    heading(mut v, "h-look", "APPEARANCE", l)
+    themes(mut v, m, l)
     heading(mut v, "h-chat", "CHAT", l)
-    switch(mut v, "light", "Light theme", s.theme is .Light, l, .LightTheme)
     v.row("font", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         say_line(mut v, "label", l.t("Text size ${s.chat.font_size}"), l.p.text, 13.0, 0, .Fill)
         button(mut v, "smaller", "−", l, .FontStep { bigger: false })
@@ -414,6 +415,23 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     if m.me is .Some(me) { say(mut v, "me", l.t("Logged in as ${me.display_name}"), l.p.text, 13.0, 0) }
     if app.in_file { say(mut v, "place", l.t("No keyring was found, so your session is kept in a file only your account can read."), l.p.warn, 12.0, 0) }
     press(mut v, "logout", "Log out", .Danger, l, .Logout)
+}
+
+/// The built-in looks, and below them the reader's own theme files.
+fn themes(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    let used = m.settings.custom_theme.clone()
+    v.row("theme", ui.Box { gap: 6.0 }) { mut v =>
+        chosen(mut v, "system", "Like the system", used.is_empty() && m.settings.theme is .System, l, .UseTheme { theme: .System })
+        chosen(mut v, "dark", "Dark", used.is_empty() && m.settings.theme is .Dark, l, .UseTheme { theme: .Dark })
+        chosen(mut v, "light", "Light", used.is_empty() && m.settings.theme is .Light, l, .UseTheme { theme: .Light })
+    }
+    v.col("theme-files", ui.Box { gap: 4.0 }) { mut v =>
+        for t in m.themes { own_choice(mut v, t.id, t.name, t.id == used, l, .UseThemeFile { id: t.id.clone() }) }
+    }
+    for i in 0..std.num.min(m.theme_problems.len(), 5) {
+        say(mut v, "problem$i", "$used.toml: ${l.t(m.theme_problems[i])}", l.p.warn, 12.0, 0)
+    }
+    button(mut v, "theme-folder", "Open themes folder", l, .OpenThemes)
 }
 
 /// Which browser streams open in, and how.

@@ -10,6 +10,8 @@ pub struct Palette {
     pub text: Rgb
     pub text_dim: Rgb
     pub accent: Rgb
+    /// Text on something filled with the accent.
+    pub on_accent: Rgb
     pub highlight: Rgb
     pub ok: Rgb
     pub warn: Rgb
@@ -25,7 +27,7 @@ pub const DARK: Palette = Palette {
     light: false
     background: Rgb { r: 14, g: 14, b: 16 }, surface: Rgb { r: 24, g: 24, b: 27 }
     border: Rgb { r: 42, g: 42, b: 46 }, text: Rgb { r: 239, g: 239, b: 241 }
-    text_dim: Rgb { r: 173, g: 173, b: 184 }, accent: ACCENT, highlight: ACCENT
+    text_dim: Rgb { r: 173, g: 173, b: 184 }, accent: ACCENT, on_accent: Rgb { r: 255, g: 255, b: 255 }, highlight: ACCENT
     ok: Rgb { r: 0, g: 192, b: 139 }, warn: Rgb { r: 255, g: 176, b: 32 }
     danger: Rgb { r: 232, g: 17, b: 35 }, live: Rgb { r: 235, g: 4, b: 0 }
     unread: Rgb { r: 229, g: 72, b: 77 }
@@ -35,7 +37,7 @@ pub const LIGHT: Palette = Palette {
     light: true
     background: Rgb { r: 247, g: 247, b: 248 }, surface: Rgb { r: 255, g: 255, b: 255 }
     border: Rgb { r: 222, g: 222, b: 227 }, text: Rgb { r: 14, g: 14, b: 16 }
-    text_dim: Rgb { r: 83, g: 83, b: 95 }, accent: ACCENT, highlight: ACCENT
+    text_dim: Rgb { r: 83, g: 83, b: 95 }, accent: ACCENT, on_accent: Rgb { r: 255, g: 255, b: 255 }, highlight: ACCENT
     ok: Rgb { r: 0, g: 192, b: 139 }, warn: Rgb { r: 255, g: 176, b: 32 }
     danger: Rgb { r: 232, g: 17, b: 35 }, live: Rgb { r: 235, g: 4, b: 0 }
     unread: Rgb { r: 229, g: 72, b: 77 }
@@ -74,4 +76,11 @@ pub fn readable(color: Rgb, on: Rgb) -> Rgb {
 priv fn toward(v: u8, target: u8) -> u8 {
     let from = v.to_i64()
     (from + (target.to_i64() - from) / 5).to_u8()
+}
+
+/// The palette in effect. A theme file goes before the choice between dark and light.
+pub fn palette_for(want: ThemePreference, system_light: bool, file: Option<ThemeFile>) -> Palette {
+    if file is .Some(f) { return f.palette }
+    let light = match want { .Light => true, .Dark => false, .System => system_light }
+    if light { LIGHT } else { DARK }
 }

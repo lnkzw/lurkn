@@ -203,7 +203,9 @@ pub struct CustomCommand {
 pub struct Settings {
     /// Whether the settings of the original Lurkn were taken over, which happens once.
     pub imported: bool = false
-    pub theme: ThemePreference = .Dark
+    pub theme: ThemePreference = .System
+    /// The theme file in use, by its name without the ending; empty for none.
+    pub custom_theme: str = ""
     pub language: Language = .En
     pub window: WindowSettings = WindowSettings {}
     pub chat: ChatSettings = ChatSettings {}
@@ -225,6 +227,7 @@ pub const MAX_COMMAND_LINE: u64 = 512
 
 /// Every value inside its limits, whatever a hand-edited file said.
 pub fn Settings.sanitized(move s: Settings) -> Settings {
+    s.custom_theme = theme_id(s.custom_theme) ?? ""
     s.chat.font_size = std.num.clamp(s.chat.font_size, MIN_FONT_SIZE, MAX_FONT_SIZE)
     s.chat.custom_font = bounded(s.chat.custom_font.trim(), 100)
 

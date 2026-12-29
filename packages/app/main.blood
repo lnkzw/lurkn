@@ -56,6 +56,7 @@ pub fn main() -> u8 {
                     let t10 = fork { page_host(lines.watch, lines.watch_news, say_watch) }
                     let t11 = fork { page_host(lines.overlay, lines.overlay_news, say_overlay) }
                     let t12 = fork { tray_keeper(socket, lines.tray, say_tray) }
+                    let t13 = fork { lurkn.tray.run_scheme(socket, say_tray) }
                     // Only this thread may reach the window system, so only it is given one.
                     let result = provide { ui.WindowHost } { window_loop(mut app, dir, lines, wanted, round) }
 
@@ -83,6 +84,7 @@ pub fn main() -> u8 {
                     std.tasks.Task.cancel(move t10)
                     std.tasks.Task.cancel(move t11)
                     std.tasks.Task.cancel(move t12)
+                    std.tasks.Task.cancel(move t13)
                     result
                 }
                 to.release()

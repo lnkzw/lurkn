@@ -18,9 +18,9 @@ pub fn socket_path(address: str) -> Option<str> {
 @derive(Eq, Show)
 pub enum Broken { Bus }
 
-priv struct Bus { fd: std.os.Fd, inbox: std.bytes.Bytes, serial: u32 = 0 }
+struct Bus { fd: std.os.Fd, inbox: std.bytes.Bytes, serial: u32 = 0 }
 
-priv fn Bus.post(mut b: Bus, move m: Message) -> u32 needs { std.sys.Net } fails { std.sys.IoError } {
+fn Bus.post(mut b: Bus, move m: Message) -> u32 needs { std.sys.Net } fails { std.sys.IoError } {
     b.serial += 1
     m.serial = b.serial
     std.sys.Net.send(b.fd, m.encode())?
@@ -28,7 +28,7 @@ priv fn Bus.post(mut b: Bus, move m: Message) -> u32 needs { std.sys.Net } fails
 }
 
 /// The next whole message, or `None` when nothing waits.
-priv fn Bus.next(mut b: Bus) -> Option<Message> needs { std.sys.Net } fails { std.sys.IoError, Broken } {
+fn Bus.next(mut b: Bus) -> Option<Message> needs { std.sys.Net } fails { std.sys.IoError, Broken } {
     while true {
         let held = b.inbox.view_of().to_vec()
         let need = message_length(held) ?? fail Broken.Bus
@@ -45,7 +45,7 @@ priv fn Bus.next(mut b: Bus) -> Option<Message> needs { std.sys.Net } fails { st
 }
 
 /// Proves who we are by the user id the kernel vouches for.
-priv fn greet(fd: std.os.Fd) needs { std.sys.Net, std.sys.Unix } fails { std.sys.IoError, Broken } {
+fn greet(fd: std.os.Fd) needs { std.sys.Net, std.sys.Unix } fails { std.sys.IoError, Broken } {
     // The session bus runs as the reader, so its id is ours.
     let uid = "${std.sys.Unix.peer(fd)?.uid()}"
     let hex = std.bytes.Bytes.new()
@@ -68,7 +68,7 @@ priv fn greet(fd: std.os.Fd) needs { std.sys.Net, std.sys.Unix } fails { std.sys
     fail Broken.Bus
 }
 
-priv fn call(path: str, to: str, interface: str, member: str, args: Vec<str>) -> Message {
+fn call(path: str, to: str, interface: str, member: str, args: Vec<str>) -> Message {
     let o = Out {}
     let signature = ""
     for a in args { o.text(a); signature.push("s") }
