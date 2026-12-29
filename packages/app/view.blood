@@ -17,6 +17,10 @@ pub enum Ui {
 pub struct App {
     m: lurkn.state.Model
     pictures: Map<str, Picture>
+    /// The ones on the graphics card.
+    placed: Map<str, Placed> = Map.new()
+    /// The reader did something since the pictures were last looked through.
+    stirred: bool = false
     clock_ms: u64 = 0
     /// Whether anything in the open log moves.
     lively: bool = false
@@ -156,9 +160,9 @@ fn chosen(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, msg: lurk
 }
 
 fn picture(mut v: ui.View<Ui>, key: str, app: App, url: str, w: f32, h: f32, l: Look, radius: f32) {
-    if app.pictures.lookup(url) is .Some(p) && !p.frames.is_empty() {
+    if app.placed.lookup(url) is .Some(p) && !p.id.is_none() {
         let st = v.style(ui.Style { radius })
-        v.image_styled(key, ui.Size { w, h }, p.at(app.clock_ms), st)
+        v.image_styled(key, ui.Size { w, h }, p.id, st)
         return
     }
     let st = v.style(ui.Style { bg: .Some(ink(l.p.border)), radius })
@@ -669,7 +673,7 @@ fn body_into(mut v: ui.View<Ui>, mut out: Vec<Atom>, app: App, m: lurkn.core.Cha
                 if emote.zero_width && last_emote is .Some(at) { out[at].over.push(url); continue }
                 // The provider's size holds the place until the picture itself is here.
                 let shape = if emote.height == 0 { 1.0 } else { emote.width.to_f32() / emote.height.to_f32() }
-                if app.pictures.lookup(url) is .Some(p) && !p.frames.is_empty() { shape = p.aspect }
+                if app.pictures.get_view_str(url) is .Some(p) && p.is_here() { shape = p.aspect }
                 last_emote = .Some(out.len())
                 out.push(Atom { url, ink: l.p.text, w: l.emote * std.num.clamp(shape, 0.25, 6.0) + 2.0, h: l.emote + 2.0 })
             }
@@ -726,7 +730,7 @@ fn completions(mut v: ui.View<Ui>, app: App, l: Look) {
                     v.on_click(act(.Complete { value: name.clone() }))
                     if m.offers_emotes() && m.emotes.get(name) is .Some(e) {
                         let url = lurkn.state.emote_url(e)
-                        let shape: f32 = if app.pictures.lookup(url) is .Some(p) { p.aspect } else { 1.0 }
+                        let shape: f32 = if app.pictures.get_view_str(url) is .Some(p) { p.aspect } else { 1.0 }
                         picture(mut v, "art", app, url, std.num.clamp(20.0 * shape, 8.0, 60.0), 20.0, l, 0.0)
                     }
                     say_line(mut v, "name", name, l.p.text, 13.0, 0, .Fill)

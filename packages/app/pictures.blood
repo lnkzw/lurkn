@@ -4,10 +4,20 @@ namespace lurkn.app
 /// A decoded picture, ready to upload.
 pub struct Art { w: u32, h: u32, frames: Vec<Vec<u8>>, delays: Vec<u32> }
 
-/// A picture the window holds. No frames means it is on its way, or cannot be had.
-pub struct Picture { frames: Vec<ui.ImageId>, delays: Vec<u32>, length_ms: u64, aspect: f32 }
+/// A picture kept in memory. No frames means it is on its way, or cannot be had.
+pub struct Picture { art: Art, length_ms: u64 = 0, aspect: f32 = 1.0 }
+
+/// A picture the graphics card holds, with the frame that is on it right now.
+@derive(Copy)
+pub struct Placed { id: ui.ImageId, frame: u64, gray: bool }
+
+/// The toolkit has 256 places for pictures in a window and draws nothing for the ones beyond.
+/// So a moving picture gets one place, not one for every frame, and only what is near gets any.
+const PLACES: u64 = 250
 
 const MAX_SIDE: u32 = 96
+/// Moving pictures are kept smaller, for they are kept many times over.
+const MAX_MOVING_SIDE: u32 = 64
 const MAX_FRAMES: u64 = 40
 /// Frames read of one file at most.
 const MAX_STEPS: u64 = 600
@@ -15,16 +25,16 @@ const MAX_STEPS: u64 = 600
 const DECODE_CAPS: image.Caps = image.Caps { max_pixels: 4_000_000 }
 
 /// Fits a picture into the largest size the window draws. Wide emotes keep their shape.
-priv fn fitted(source: view image.Image) -> image.Image fails { image.Error } {
-    if source.h <= MAX_SIDE { return image.Image { w: source.w, h: source.h, pixels: source.pixels.clone() } }
-    let w = std.num.max(source.w * MAX_SIDE / source.h, 1)
-    image.resize(source, w, MAX_SIDE)?
+priv fn fitted(source: view image.Image, side: u32) -> image.Image fails { image.Error } {
+    if source.h <= side { return image.Image { w: source.w, h: source.h, pixels: source.pixels.clone() } }
+    let w = std.num.max(source.w * side / source.h, 1)
+    image.resize(source, w, side)?
 }
 
 pub fn decode_art(bytes: Vec<u8>) -> Art fails { image.Error } {
     if bytes.len() > 3 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' { return decode_gif(bytes)? }
     let one = image.decode(bytes, DECODE_CAPS)?
-    let small = fitted(one)?
+    let small = fitted(one, MAX_SIDE)?
     Art { w: small.w, h: small.h, frames: [small.pixels], delays: [0] }
 }
 
@@ -51,7 +61,7 @@ priv fn decode_gif(bytes: Vec<u8>) -> Art fails { image.Error } {
             out.frames.truncate(MAX_FRAMES / 2)
             out.delays.truncate(MAX_FRAMES / 2)
         }
-        let small = fitted(r.frame())?
+        let small = fitted(r.frame(), MAX_MOVING_SIDE)?
         out.w = small.w
         out.h = small.h
         out.frames.push(small.pixels)
@@ -77,15 +87,89 @@ pub fn round(mut a: Art) {
     }
 }
 
-/// The frame to show at `clock_ms`.
-pub fn Picture.at(p: Picture, clock_ms: u64) -> ui.ImageId {
-    if p.frames.is_empty() { return ui.ImageId.none() }
-    if p.frames.len() == 1 || p.length_ms == 0 { return p.frames[0] }
+pub fn waiting() -> Picture { Picture { art: Art { w: 0, h: 0, frames: [], delays: [] } } }
+
+pub fn Picture.of(move art: Art) -> Picture {
+    let length: u64 = 0
+    for d in art.delays { length += d.to_u64() }
+    let aspect: f32 = if art.h == 0 { 1.0 } else { art.w.to_f32() / art.h.to_f32() }
+    Picture { art, length_ms: length, aspect }
+}
+
+pub fn Picture.is_here(p: Picture) -> bool { !p.art.frames.is_empty() }
+
+/// Which frame shows at `clock_ms`.
+pub fn Picture.at(p: Picture, clock_ms: u64) -> u64 {
+    if p.art.frames.len() < 2 || p.length_ms == 0 { return 0 }
     let t = clock_ms % p.length_ms
-    for i in 0..p.frames.len() {
-        let d = p.delays[i].to_u64()
-        if t < d { return p.frames[i] }
+    for i in 0..p.art.frames.len() {
+        let d = p.art.delays[i].to_u64()
+        if t < d { return i }
         t -= d
     }
-    p.frames[0]
+    0
+}
+
+/// The first `limit` different ones, in their order.
+pub fn first_of(urls: Vec<str>, limit: u64, fits: |str| -> bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Map<str, bool> = Map.new()
+    for url in urls {
+        if out.len() == limit { break }
+        if seen.contains(url) || !fits(url) { continue }
+        seen.insert(url.clone(), true)
+        out.push(url.clone())
+    }
+    out
+}
+
+/// The same picture without its colours, as channels that are not live show.
+pub fn grayed(rgba: Vec<u8>) -> Vec<u8> {
+    let out = rgba.clone()
+    let i: u64 = 0
+    while i + 3 < out.len() {
+        let y = ((out[i].to_u32() * 54 + out[i + 1].to_u32() * 183 + out[i + 2].to_u32() * 19) / 256).to_u8()
+        out[i] = y
+        out[i + 1] = y
+        out[i + 2] = y
+        i += 4
+    }
+    out
+}
+
+/// Gives the graphics card what the window shows, nearest first, and takes back the rest.
+pub fn place(mut app: App, mut r: ui.app.Runner<Win, Ui>) needs { ui.WindowHost } {
+    let near = first_of(app.m.pictures(), PLACES, { url => if app.pictures.get_view_str(url) is .Some(p) { p.is_here() } else { false } })
+    let keep: Map<str, bool> = Map.new()
+    for url in near { keep.insert(url.clone(), true) }
+    for url in app.placed.keys() {
+        if keep.contains(url) { continue }
+        if app.placed.lookup(url) is .Some(old) { let _ = r.with_window(.Main) { mut w => w.release_image(old.id) } }
+        let _ = app.placed.remove(url)
+    }
+    for url in near { if !app.placed.contains(url) { app.placed.insert(url.clone(), Placed { id: ui.ImageId.none(), frame: 0, gray: false }) } }
+    let _ = advance(mut app, mut r)
+}
+
+/// Brings every placed picture to the frame of this moment. Answers whether any changed.
+pub fn advance(mut app: App, mut r: ui.app.Runner<Win, Ui>) -> bool needs { ui.WindowHost } {
+    let off: Map<str, bool> = Map.new()
+    for f in app.m.follows { if !f.is_live() && f.channel.user.avatar_url is .Some(u) { off.insert(u.clone(), true) } }
+    let changed = false
+    for url in app.placed.keys() {
+        let now = app.placed.lookup(url) ?? continue
+        let .Some(p) = app.pictures.get_view_str(url) else { continue }
+        if !p.is_here() { continue }
+        let frame = p.at(app.clock_ms)
+        let gray = off.contains(url)
+        if !now.id.is_none() && now.frame == frame && now.gray == gray { continue }
+        let (wide, high) = (p.art.w.to_u64(), p.art.h.to_u64())
+        let pixels = if gray { grayed(p.art.frames[frame]) } else { p.art.frames[frame].clone() }
+        let id = ui.ImageId.none()
+        let _ = r.with_window(.Main) { mut w => id = w.replace_image(now.id, pixels, wide, high) }
+        if id.is_none() { continue }
+        app.placed.insert(url.clone(), Placed { id, frame, gray })
+        changed = true
+    }
+    changed
 }

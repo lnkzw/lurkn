@@ -281,22 +281,40 @@ pub fn Model.activity(m: Model) -> Vec<lurkn.core.ChatMessage> {
     out
 }
 
-/// Every picture the state can ask the window to draw. What is not in here can be let go.
+/// Every picture the state can ask the window to draw, the ones in view first: there is not room
+/// for all of them.
 pub fn Model.pictures(m: Model) -> Vec<str> {
     let out: Vec<str> = []
-    for f in m.follows { if f.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     if m.channel is .Some(c) { if c.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     if m.profile is .Some(p) { if p.user.avatar_url is .Some(u) { out.push(u.clone()) } }
-    for message in m.log {
-        for b in message.author.badges {
-            let one = b.url_1x.clone() ?? continue
-            out.push(b.url_2x.clone() ?? one)
-        }
-        for t in message.tokens { if t is .Emote { emote } { out.push(emote_url(emote)) } }
-    }
     if m.offers_emotes() { for name in m.completions { if m.emotes.get(name) is .Some(e) { out.push(emote_url(e)) } } }
+    // Upwards from the last message in view, for more than a window holds.
+    let end = m.log.len()
+    if m.anchor is .Some(id) { for i in 0..m.log.len() { if m.log[i].id.text == id { end = i + 1 } } }
+    let i = end
+    let near: u64 = 0
+    while i > 0 && near < NEAR {
+        i -= 1
+        if !m.shows(m.log[i]) { continue }
+        near += 1
+        pictures_of(m.log[i], mut out)
+    }
     if m.panel is .Emotes { for e in m.picker() { out.push(emote_url(e)) } }
+    for f in m.follows { if f.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
+    while i > 0 { i -= 1; pictures_of(m.log[i], mut out) }
+    for later in end..m.log.len() { pictures_of(m.log[later], mut out) }
     out
+}
+
+/// Messages that surely cover a window from top to bottom.
+priv const NEAR: u64 = 80
+
+priv fn pictures_of(message: lurkn.core.ChatMessage, mut out: Vec<str>) {
+    for b in message.author.badges {
+        let one = b.url_1x.clone() ?? continue
+        out.push(b.url_2x.clone() ?? one)
+    }
+    for t in message.tokens { if t is .Emote { emote } { out.push(emote_url(emote)) } }
 }
 
 /// Whether the list of completions holds emotes, which have pictures.

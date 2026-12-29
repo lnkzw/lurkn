@@ -31,6 +31,7 @@ fn window_loop(
     if app.hidden { app.m.hear(.Focus { on: false }) }
     let _ = lines.work.send(.Restore)
     let seen = false
+    let clock = app.clock_ms
     while r.next(
         mut app,
         { a, mut sh => declare(a, mut sh) },
@@ -47,7 +48,8 @@ fn window_loop(
         if tray_said(mut app, lines, mut r) { changed = true }
         let jobs = app.m.take_jobs()
         for job in jobs { hand_out(mut app, job, lines, mut pages, wanted, round, mut r) }
-        if changed || !jobs.is_empty() {
+        if app.stirred || changed || !jobs.is_empty() {
+            app.stirred = false
             app.in_file = lurkn.host.secret_place(dir) is .File
             overlay_follows_settings(app, mut pages, lines)
             family = set_font(app, family, mut r)
@@ -57,6 +59,10 @@ fn window_loop(
                 order_pictures(mut app, lines, mut r)
                 r.invalidate(.Main)
             }
+        }
+        if clock != app.clock_ms {
+            clock = app.clock_ms
+            if !app.hidden && advance(mut app, mut r) { r.invalidate(.Main) }
         }
     }
     0
@@ -92,6 +98,8 @@ fn hide(mut app: App) {
     app.lively = false
     app.typing = false
     app.pictures = Map.new()
+    // Their places went with the window.
+    app.placed = Map.new()
 }
 
 fn tray_said(mut app: App, lines: Lines, mut r: ui.app.Runner<Win, Ui>) -> bool {
@@ -125,8 +133,9 @@ fn update(mut app: App, msg: Ui, mut cmds: ui.Cmds<Ui>) needs { std.sys.Clock } 
         .Typing { on } => app.typing = on
         .Focused { on } => app.m.hear(.Focus { on })
         .CloseWindow => if app.tray { hide(mut app) } else { cmds.quit() }
-        .At { msg: what, x, y } => { app.at_x = x; app.at_y = y; app.m.act(what) }
+        .At { msg: what, x, y } => { app.at_x = x; app.at_y = y; app.stirred = true; app.m.act(what) }
         .Act(what) => {
+            app.stirred = true
             let before = app.m.draft.clone()
             app.m.act(what)
             // Whatever put words into the composer wants the reader to go on typing.
@@ -152,7 +161,7 @@ fn take_news(
     for item in items {
         match item {
             .News { news } => app.m.hear(news)
-            .Drawn { url, art } => hang(mut app, url, art, mut r)
+            .Drawn { url, art } => hang(mut app, url, art)
             .Page => ()
         }
     }
@@ -316,27 +325,19 @@ fn hand_out(
 
 // ---- Pictures ----
 
-/// Asks for every picture the state shows and the window does not have, and lets go of the
-/// ones nobody shows any more.
+/// Asks for the pictures the state shows, nearest first, and lets go of the ones too far away.
 fn order_pictures(mut app: App, lines: Lines, mut r: ui.app.Runner<Win, Ui>) needs { ui.WindowHost } {
-    let urls = app.m.pictures()
-    for url in urls {
+    let near = first_of(app.m.pictures(), PICTURE_LIMIT, { _url => true })
+    let keep: Map<str, bool> = Map.new()
+    for url in near {
+        keep.insert(url.clone(), true)
         if app.pictures.contains(url) { continue }
-        app.pictures.insert(url.clone(), Picture { frames: [], delays: [], length_ms: 0, aspect: 1.0 })
+        app.pictures.insert(url.clone(), waiting())
         let _ = lines.art.send(url.clone())
     }
+    for url in app.pictures.keys() { if !keep.contains(url) { let _ = app.pictures.remove(url) } }
     app.lively = moves(app)
-    if app.pictures.len() <= PICTURE_LIMIT { return }
-    let used: Map<str, bool> = Map.new()
-    for url in urls { used.insert(url.clone(), true) }
-    let gone: Vec<str> = [url.clone() for (url, _p) in app.pictures.entries() if !used.contains(url)]
-    for url in gone {
-        if app.pictures.lookup(url) is .Some(p) {
-            let ids = p.frames.clone()
-            let _ = r.with_window(.Main) { mut w => for id in ids { w.release_image(id) } }
-        }
-        let _ = app.pictures.remove(url)
-    }
+    place(mut app, mut r)
 }
 
 /// Whether one of the latest messages holds a picture that moves.
@@ -348,23 +349,15 @@ fn moves(app: App) -> bool {
         looked += 1
         for t in app.m.log[i].tokens {
             if t is .Emote { emote } {
-                if app.pictures.lookup(lurkn.state.emote_url(emote)) is .Some(p) && p.frames.len() > 1 { return true }
+                if app.pictures.get_view_str(lurkn.state.emote_url(emote)) is .Some(p) && p.art.frames.len() > 1 { return true }
             }
         }
     }
     false
 }
 
-fn hang(mut app: App, url: str, art: Option<Art>, mut r: ui.app.Runner<Win, Ui>) needs { ui.WindowHost } {
+fn hang(mut app: App, url: str, art: Option<Art>) {
     let .Some(a) = art else { return }
-    // Ordered for a window that has closed since.
-    if !app.pictures.contains(url) { return }
-    let ids: Vec<ui.ImageId> = []
-    let _ = r.with_window(.Main) { mut w =>
-        for f in a.frames { ids.push(w.upload_image(f, a.w.to_u64(), a.h.to_u64())) }
-    }
-    if ids.is_empty() { return }
-    let length: u64 = 0
-    for d in a.delays { length += d.to_u64() }
-    app.pictures.insert(url.clone(), Picture { frames: ids, delays: a.delays.clone(), length_ms: length, aspect: a.w.to_f32() / a.h.to_f32() })
+    // Ordered for a window that has closed since, or no longer near.
+    if app.pictures.contains(url) { app.pictures.insert(url.clone(), Picture.of(a.clone())) }
 }

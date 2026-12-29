@@ -518,3 +518,19 @@ test "hints name only what works here, and only for an empty field in a focused 
     m.hear(.Focus { on: false })
     assert m.hints().is_empty()
 }
+
+test "the pictures in view come before all others" {
+    let m = ready()?
+    for i in 0..100 {
+        let one = line("m$i", "10", "5", "carol", "hi")?
+        one.author.badges = [lurkn.core.Badge { set_id: "s", version: "1", url_1x: .Some("b$i") }]
+        say_in(mut m, one)
+    }
+    let far = followed("30", "dora")?
+    far.channel.user.avatar_url = .Some("avatar")
+    m.hear(.Follows { list: [far] })
+    let list = m.pictures()
+    assert list[0] == "b99" && list[79] == "b20" && list[80] == "avatar" && list[81] == "b19"
+    m.act(.Scroll { by: 10 })
+    assert m.pictures()[0] == "b89"
+}

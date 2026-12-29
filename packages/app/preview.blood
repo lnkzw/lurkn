@@ -107,9 +107,10 @@ pub fn main() -> u8 {
             {
                 for url in app.m.pictures() {
                     if app.pictures.contains(url) { continue }
-                    app.pictures.insert(url.clone(), lurkn.app.Picture { frames: [], delays: [], length_ms: 0, aspect: 1.0 })
-                    lurkn.app.hang(mut app, url, lurkn.app.fetch_art(url), mut r)
+                    app.pictures.insert(url.clone(), lurkn.app.waiting())
+                    lurkn.app.hang(mut app, url, lurkn.app.fetch_art(url))
                 }
+                lurkn.app.place(mut app, mut r)
             }
             frames += 1
             if frames < 4 || frames % 4 != 0 { continue }

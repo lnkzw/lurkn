@@ -7,8 +7,8 @@ enum Win { Main }
 const BEAT_S: i64 = 5
 /// How long the loop may sleep before it looks into the inbox. Chat is drawn in batches of this.
 const BATCH_MS: u64 = 60
-/// Pictures beyond this many are checked for ones nobody can see any more.
-const PICTURE_LIMIT: u64 = 1200
+/// How many pictures are kept in memory: the nearest ones.
+const PICTURE_LIMIT: u64 = 500
 
 pub fn main() -> u8 {
     provide { http.Client.Host } {

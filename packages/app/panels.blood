@@ -70,7 +70,7 @@ fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
                 v.col("e$i", ui.Box { w: .Fixed { pt: 74.0 }, gap: 2.0, align: .Center, pad: ui.Insets.all(4.0), style: hover }) { mut v =>
                     v.on_click(act(.Insert { word: e.name.clone() }))
                     let url = lurkn.state.emote_url(e)
-                    let shape: f32 = if app.pictures.lookup(url) is .Some(p) { p.aspect } else { 1.0 }
+                    let shape: f32 = if app.pictures.get_view_str(url) is .Some(p) { p.aspect } else { 1.0 }
                     picture(mut v, "art", app, url, std.num.clamp(28.0 * shape, 8.0, 66.0), 28.0, l, 4.0)
                     say_line(mut v, "name", e.name, l.p.text_dim, 11.0, 0, .Fill)
                 }

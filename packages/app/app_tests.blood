@@ -38,11 +38,20 @@ test "an emote makes its row taller, and only its own" {
 }
 
 test "a picture plays its frames by their own time" {
-    let ids = [ui.ImageId.external(ui.ExternalSlot { raw: 1 }), ui.ImageId.external(ui.ExternalSlot { raw: 2 })]
-    let p = Picture { frames: ids.to_vec(), delays: [100, 50], length_ms: 150, aspect: 1.0 }
-    assert p.at(0) == ids[0]
-    assert p.at(120) == ids[1]
-    assert p.at(150) == ids[0]
+    let p = Picture.of(Art { w: 2, h: 1, frames: [[0], [1]], delays: [100, 50] })
+    assert p.at(0) == 0 && p.at(120) == 1 && p.at(150) == 0
+    assert p.aspect == 2.0
+}
+
+test "places go to the nearest pictures, each once" {
+    let urls: Vec<str> = ["a".clone(), "b".clone(), "a".clone(), "late".clone(), "c".clone(), "d".clone()]
+    assert first_of(urls, 3, { url => url != "late" }) == ["a", "b", "c"]
+}
+
+test "a gray picture keeps its shape" {
+    let out = grayed([255, 0, 0, 7, 255, 255, 255, 255])
+    assert out[0] == out[1] && out[1] == out[2] && out[3] == 7
+    assert out[4] == 255 && out[7] == 255
 }
 
 test "bytes that are no picture are refused" {
