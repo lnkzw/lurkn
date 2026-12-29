@@ -34,6 +34,17 @@ pub struct Stream {
     pub category: Option<Category> = .None
     pub viewer_count: u32
     pub started_at_ms: i64
+    /// With `{width}` and `{height}` in it, as Twitch sends it.
+    pub thumbnail: str = ""
+}
+
+/// The picture of the stream as of `now_ms`. Twitch makes a new one every few minutes under the
+/// same address, so the minute goes with it.
+pub fn Stream.picture(s: Stream, wide: u32, high: u32, now_ms: i64) -> Option<str> {
+    if s.thumbnail.is_empty() { return .None }
+    let filled = s.thumbnail.replace("{width}", "$wide").replace("{height}", "$high")
+    if !filled.starts_with("https://static-cdn.jtvnw.net/") { return .None }
+    image_url("$filled?t=${now_ms / 60_000}")
 }
 
 @derive(Eq, Show, std.Json)

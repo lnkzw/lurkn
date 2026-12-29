@@ -39,6 +39,9 @@ pub struct App {
     /// The window is up. Its first title becomes its class, which has to stay the same.
     opened: bool = false
     card_opened: bool = false
+    settings_opened: bool = false
+    activity_opened: bool = false
+    resting: Option<Resting> = .None
     /// The caret is in the message field.
     typing: bool = false
 }
@@ -218,6 +221,7 @@ pub fn draw(app: App, mut v: ui.View<Ui>) {
         }
         if app.m.phase is .Ready {
             panel(mut v, app, l)
+            tile(mut v, app, l)
             if app.m.card is .Some(a) { card(mut v, app, a, l) }
             popups(mut v, app, l)
         }
@@ -400,6 +404,7 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
     let ground = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
     v.col("chat", ui.Box { h: .Fill, style: ground }) { mut v =>
         if m.settings.window.show_header { header(mut v, app, l) }
+        title_bar(mut v, m, l)
         let bar = m.settings.chat.show_status_bar
         if bar && m.settings.chat.status_bar_position is .Top { status_bar(mut v, app, l) }
         pinned(mut v, app, l)
@@ -446,8 +451,7 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
     v.row("header", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 0.0), style: st }) { mut v =>
         if m.channel is .Some(c) {
             say(mut v, "name", c.channel.user.display_name, l.p.text, 14.0, l.chat(ui.FACE_SEMIBOLD))
-            let about = if c.stream is .Some(s) { s.title.clone() } else { "Offline" }
-            say_line(mut v, "about", about, l.p.text_dim, 12.0, l.chat(0), .Fill)
+            say_line(mut v, "about", if c.stream is .Some { "" } else { "Offline" }, l.p.text_dim, 12.0, l.chat(0), .Fill)
             if c.stream is .Some(s) { say(mut v, "viewers", "● ${viewers_text(s.viewer_count)}", l.p.live, 12.0, 0) }
             sign_button(mut v, "watch", .Tv, "Watch the stream", false, l, .Watch { login: c.channel.user.login.as_str().to_owned() })
         } else {
@@ -458,6 +462,14 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
         sign_button(mut v, "more", .Dots, "Menu", m.popup is .App, l, .Open { popup: .App })
     }
     rule_across(mut v, "under-header", l)
+}
+
+/// The whole title of the stream, over as many lines as it takes.
+fn title_bar(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    let title = m.stream_title()
+    if title.is_empty() { return }
+    v.col("title", ui.Box { pad: ui.Insets.xy(PAD, 6.0) }) { mut v => say(mut v, "text", title, l.p.text_dim, 12.5, l.chat(0)) }
+    rule_across(mut v, "under-title", l)
 }
 
 /// One small label of the status bar.
@@ -543,6 +555,7 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
     let height = v.height() - (if m.settings.window.show_header { HEADER_H } else { 0.0 }) - (if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }) - COMPOSER_H - 12.0
     let clip = v.style(ui.Style { clip_children: true })
     v.col("log", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(0.0, 6.0), style: clip }) { mut v =>
+        still(mut v)
         v.on_input({ move e => match e.kind {
             .Wheel { dy, .. } => {
                 // Whole messages: up is towards the older ones.
@@ -732,6 +745,7 @@ fn message(mut v: ui.View<Ui>, app: App, at: u64, rows: Vec<FlowRow>, l: Look) {
     if app.m.menu is .Some(id) && id == m.id.text { bg = ui.Color.over_srgb(base, ink(l.p.text), 0.12) }
     let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.04)) })
     v.stack(m.id.text, ui.Box { style: st }) { mut v =>
+        still(mut v)
         if !(m.kind is .System) { menu_on(mut v, .Menu { id: m.id.text.clone() }) }
         v.col("rows", ui.Box { pad: ui.Insets.xy(PAD, 3.0) }) { mut v =>
             for r in 0..rows.len() {
@@ -853,6 +867,7 @@ fn app_entries(m: lurkn.state.Model) -> Vec<Entry> {
     }
     out.push(Entry { label: "Pictures only in the list", on: .Some(m.settings.sidebar.collapsed), msg: .Flip { which: .ListCollapsed } })
     out.push(Entry { label: "Show header", on: .Some(m.settings.window.show_header), msg: .Flip { which: .Header } })
+    out.push(Entry { label: "Show stream title", on: .Some(m.settings.window.show_title), msg: .Flip { which: .StreamTitle } })
     out.push(Entry { label: "Refresh", hint: "F5", msg: .Refresh })
     out.push(Entry { label: "Settings", hint: "Ctrl ,", msg: .Show { panel: .Settings } })
     out
@@ -890,6 +905,7 @@ fn menu(mut v: ui.View<Ui>, list: Vec<Entry>, x: f32, y: f32, l: Look) {
     })
     v.col("popup", ui.Box { h: .Fill, style: back }) { mut v =>
         v.on_click(act(.Dismiss))
+        still(mut v)
         v.col("menu", ui.Box { w: .Fixed { pt: MENU_W }, h: .Fixed { pt: tall }, style: sheet }) { mut v =>
             for i in 0..list.len() {
                 let e = list[i]

@@ -116,3 +116,14 @@ test "a room's modes are named in short, and only those that are on" {
     assert RoomState { follower_minutes: .Some(60) }.labels() == ["Followers 1h+"]
     assert RoomState { follower_minutes: .Some(90) }.labels() == ["Followers 90m+"]
 }
+
+test "a stream's picture: sized, fresh every minute, only from Twitch" {
+    let s = Stream { channel_id: UserId { text: "1" }, title: "t", viewer_count: 1, started_at_ms: 0, thumbnail: "https://static-cdn.jtvnw.net/previews-ttv/live_user_foo-{width}x{height}.jpg" }
+    assert s.picture(440, 248, 0) == .Some("https://static-cdn.jtvnw.net/previews-ttv/live_user_foo-440x248.jpg?t=0")
+    assert s.picture(440, 248, 60_000) == s.picture(440, 248, 119_999)
+    assert s.picture(440, 248, 60_000) != s.picture(440, 248, 120_000)
+    s.thumbnail = "https://evil.example/{width}x{height}.jpg"
+    assert s.picture(440, 248, 0) is .None
+    s.thumbnail = ""
+    assert s.picture(440, 248, 0) is .None
+}

@@ -12,16 +12,17 @@ fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
     })
     sh.on_close(.CloseWindow)
     sh.on_change({ info => .Focused { on: info.focused } })
-    if app.m.popout is .Some(p) {
-        // Its first title names its class, so that a window manager can tell it from the chat.
-        let title = if app.card_opened { "${p.who.display_name} — Lurkn" } else { "Lurkn card" }
-        sh.window_with(.Card, title, ui.app.WindowSpec {
-            kind: .Standard { initial_size: ui.Size { w: 380.0, h: 560.0 }, min: .Some(ui.Size { w: 320.0, h: 240.0 }) }
-            theme: look_of(app.m).theme, capacity: 2048
-        })
-        sh.on_close(act(.PopIn))
-    }
     if app.lively { sh.every("frame", std.time.millis(100), .Frame) }
+    if !(app.m.phase is .Ready) { return }
+    if app.m.popout is .Some(p) {
+        beside(app, mut sh, .Card, if app.card_opened { "${p.who.display_name} — Lurkn" } else { "Lurkn card" }, 380.0, 560.0, .PopIn)
+    }
+    if app.m.is_out(.Settings) {
+        beside(app, mut sh, .Settings, if app.settings_opened { "Settings — Lurkn" } else { "Lurkn settings" }, 440.0, 680.0, .Shut { panel: .Settings })
+    }
+    if app.m.is_out(.Activity) {
+        beside(app, mut sh, .Activity, if app.activity_opened { "Activity — Lurkn" } else { "Lurkn activity" }, 380.0, 560.0, .Shut { panel: .Activity })
+    }
 }
 
 fn window_loop(
@@ -52,17 +53,12 @@ fn window_loop(
             seen = r.is_open(.Main)
         }
         if r.is_open(.Main) != app.opened { app.opened = !app.opened; r.invalidate(.Main) }
-        if r.is_open(.Card) != app.card_opened {
-            app.card_opened = !app.card_opened
-            // Its pictures went with it, or are still to come.
-            app.card_placed = Map.new()
-            app.stirred = true
-        }
-        if app.m.popout is .Some && !app.card_opened && r.has_open_error(.Card) {
-            app.m.act(.PopIn)
-            app.m.hear(.Failed { why: "Could not open a window for the card" })
-            app.stirred = true
-        }
+        let card = keep_up(mut app, r, .Card, app.m.popout is .Some, app.card_opened, .PopIn)
+        // Its pictures went with it, or are still to come.
+        if card != app.card_opened { app.card_opened = card; app.card_placed = Map.new() }
+        app.settings_opened = keep_up(mut app, r, .Settings, app.m.is_out(.Settings), app.settings_opened, .Shut { panel: .Settings })
+        app.activity_opened = keep_up(mut app, r, .Activity, app.m.is_out(.Activity), app.activity_opened, .Shut { panel: .Activity })
+        if follow_pointer(mut app, mut r, std.sys.Clock.wall().ns / 1_000_000) { app.stirred = true }
         if r.quit_requested() { break }
         let changed = take_news(mut app, mut pages, lines, mut r)
         if tray_said(mut app, lines, mut r) { changed = true }
@@ -95,10 +91,34 @@ fn window_loop(
     0
 }
 
+/// A window beside the main one. Its first title names its class, so that a window manager can
+/// tell it from the chat.
+fn beside(app: App, mut sh: ui.app.Shell<Win, Ui>, win: Win, title: str, w: f32, h: f32, close: lurkn.state.Msg) {
+    sh.window_with(win, title, ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.Size { w, h }, min: .Some(ui.Size { w: 320.0, h: 240.0 }) }
+        theme: look_of(app.m).theme, capacity: 2048
+    })
+    sh.on_close(act(close))
+}
+
+/// Notices that such a window opened, closed or could not open. Answers whether it is open.
+fn keep_up(mut app: App, r: ui.app.Runner<Win, Ui>, win: Win, wanted: bool, was: bool, close: lurkn.state.Msg) -> bool {
+    let open = r.is_open(win)
+    if open != was { app.stirred = true }
+    if wanted && !open && r.has_open_error(win) {
+        app.m.act(close)
+        app.m.hear(.Failed { why: "Could not open another window" })
+        app.stirred = true
+    }
+    open
+}
+
 fn draw_window(win: Win, app: App, mut v: ui.View<Ui>) {
     match win {
         .Main => draw(app, mut v)
         .Card => draw_card(app, mut v)
+        .Settings => draw_out(app, mut v, .Settings)
+        .Activity => draw_out(app, mut v, .Activity)
     }
 }
 
@@ -131,6 +151,8 @@ fn hide(mut app: App) {
     app.hidden = true
     app.lively = false
     app.typing = false
+    app.resting = .None
+    app.m.act(.Unpeek)
     app.pictures = Map.new()
     // Their places went with the window.
     app.placed = Map.new()

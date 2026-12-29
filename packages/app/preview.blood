@@ -26,7 +26,7 @@ priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.Login
             stream: if live { .Some(lurkn.core.Stream {
                 channel_id: user.id.clone(), title: "Blind playthrough, day ${i + 1} — no spoilers please"
                 category: .Some(lurkn.core.Category { id: "1", name: "Hollow Knight: Silksong" })
-                viewer_count: (12480 / (i + 1)).to_u32(), started_at_ms: NOW - 7_000_000 * (i.to_i64() + 1)
+                viewer_count: (12480 / (i + 1)).to_u32(), thumbnail: "https://static-cdn.jtvnw.net/ttv-static/404_preview-{width}x{height}.jpg", started_at_ms: NOW - 7_000_000 * (i.to_i64() + 1)
             }) } else { .None }
         })
     }
@@ -83,6 +83,9 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "top", act: [.Dismiss, .Dismiss, .ListAt { position: .Top }, .StatusBarAt { position: .Top }, .Open { popup: .Channel { login: "cozycorner" } }] }
         Shot { name: "reading", act: [.Dismiss, .Dismiss, .ListAt { position: .Left }, .Card { user: kai }, .Jump { id: "m1" }] }
         Shot { name: "card", act: [.PopOut], win: .Card }
+        Shot { name: "tile", act: [.PopIn, .Peek { login: "pixelforge" }] }
+        Shot { name: "settings-out", act: [.Unpeek, .Detach { panel: .Settings }], win: .Settings }
+        Shot { name: "activity-out", act: [.Detach { panel: .Activity }], win: .Activity }
         Shot { name: "login", act: [.Logout] }
     ]
 }
@@ -124,6 +127,7 @@ pub fn main() -> u8 {
                 if at == list.len() { return 0 }
             }
             for msg in list[at].act { app.m.act(msg) }
+            app.resting = .Some(lurkn.app.Resting { login: "pixelforge", since_ms: 0, row: ui.Rect { x: 0.0, y: 90.0, w: 48.0, h: 36.0 } })
             // For the card, with an emote for a face.
             let faces = app.m.picker()
             if !faces.is_empty() {

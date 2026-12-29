@@ -1,0 +1,128 @@
+/// What lies under the pointer: its shape, and the channel whose tile opens.
+namespace lurkn.app
+
+/// Long enough that running down the list opens nothing, short enough to feel prompt.
+const PEEK_AFTER_MS: i64 = 350
+
+/// The channel the pointer rests on, and since when.
+struct Resting { login: str, since_ms: i64, row: ui.Rect }
+
+/// Marks a container that takes clicks or the wheel without being something to click on.
+fn still(mut v: ui.View<Ui>) { v.rect("still", ui.Box { w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } }) }
+
+/// Every text field, by the places it can be in.
+priv fn is_field(id: ui.Id) -> bool {
+    if id == composer_id() { return true }
+    let root = ui.key("root")
+    let bodies = [
+        root.child("body")
+        root.child("over-chat").child("panel").child("inside").child("body")
+        root.child("over-emotes").child("sheet").child("body")
+    ]
+    for body in bodies {
+        if id == body.child("query") || id == body.child("draft") || id == body.child("face").child("name") { return true }
+        if id == body.child("browsers").child("own").child("line") { return true }
+        for list in ["highlights", "users", "phrases", "filters", "commands"] {
+            if id == body.child(list).child("add").child("text") { return true }
+        }
+    }
+    false
+}
+
+/// The shape of the pointer: the toolkit knows what is under it, but leaves the arrow as it is.
+pub fn shape_at(w: ui.Scene<Ui>) -> ui.PointerCursor {
+    let id = w.hovered()
+    if id.is_none() || w.rect_of(id.child("still")) is .Some { return .Default }
+    if is_field(id) { .Text } else { .Pointer }
+}
+
+/// The live channel of the list under the pointer, with where its row is.
+pub fn channel_at(w: ui.Scene<Ui>, m: lurkn.state.Model) -> Option<(str, ui.Rect)> {
+    let id = w.hovered()
+    if id.is_none() { return .None }
+    let main = ui.key("root").child("main")
+    let list = if m.settings.sidebar.position is .Top { main.child("strip") } else { main.child("body").child("sidebar").child("list") }
+    for f in m.follows {
+        if !f.is_live() { continue }
+        let login = f.channel.user.login.as_str().to_owned()
+        let row = list.child(login)
+        if id != row && id != row.child("watch").child("press") { continue }
+        if w.rect_of(row) is .Some(r) { return .Some((login, r)) }
+    }
+    .None
+}
+
+/// Follows the pointer in every window. Answers whether the tile opened or closed.
+fn follow_pointer(mut app: App, mut r: ui.app.Runner<Win, Ui>, now_ms: i64) -> bool needs { ui.WindowHost } {
+    let at: Option<(str, ui.Rect)> = .None
+    for win in [Win.Main, Win.Card, Win.Settings, Win.Activity] {
+        let ix = r.find_slot(win) ?? continue
+        let leased = r.take_slot(ix)
+        if move leased is .Some(lw) {
+            let shape = shape_at(lw.session.scene)
+            let _ = lw.sh.set_cursor(shape)
+            if win == .Main { at = channel_at(lw.session.scene, app.m) }
+            r.restore_slot(ix, move lw)
+        }
+    }
+    rest(mut app, at, now_ms)
+}
+
+/// The pointer is on this channel's row now, or on none.
+pub fn rest(mut app: App, at: Option<(str, ui.Rect)>, now_ms: i64) -> bool {
+    let open = app.m.peek is .Some
+    let .Some((login, row)) = at else {
+        app.resting = .None
+        if open { app.m.act(.Unpeek) }
+        return open
+    }
+    let since = if app.resting is .Some(x) && x.login == login { x.since_ms } else { now_ms }
+    let moved = since == now_ms
+    app.resting = .Some(Resting { login: login.clone(), since_ms: since, row })
+    if moved && open { app.m.act(.Unpeek); return true }
+    if open || now_ms - since < PEEK_AFTER_MS { return false }
+    app.m.act(.Peek { login: login.clone() })
+    true
+}
+
+const TILE_W: f32 = 320.0
+const SHOT_H: f32 = 180.0
+
+/// What a channel streams, beside its row: picture, whole title, game, viewers and uptime.
+fn tile(mut v: ui.View<Ui>, app: App, l: Look) {
+    let .Some(f) = app.m.peeked() else { return }
+    let .Some(s) = f.stream else { return }
+    let .Some(at) = app.resting else { return }
+    let font = ui.Font { size_pt: 13.0, face: 0, explicit_face: true }
+    let lines = (v.measure_text(s.title, font) / (TILE_W - 40.0)).ceil()
+    // The words under the picture: name, title, one line of numbers, and the room around them.
+    let h = SHOT_H + 66.0 + lines * 18.5
+    let (x, y) = match app.m.settings.sidebar.position {
+        .Left => (at.row.right() + 8.0, at.row.y)
+        .Right => (at.row.x - 8.0 - TILE_W, at.row.y)
+        .Top => (at.row.x, at.row.bottom() + 8.0)
+    }
+    let left = std.num.clamp(x, 4.0, std.num.max(v.width() - TILE_W - 4.0, 4.0))
+    let top = std.num.clamp(y, 4.0, std.num.max(v.height() - h - 4.0, 4.0))
+    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
+    let base = ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.04)
+    // Never in the pointer's way: it would take the row it tells about from under it.
+    let frame = v.style(ui.Style {
+        overlay: true, blocks_input: false, bg: .Some(base), radius: 9.0, border_w: 1.0, clip_children: true
+        border: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.2)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45
+    })
+    v.col("over-list", ui.Box { h: .Fill, style: place }) { mut v =>
+        v.col("tile", ui.Box { w: .Fixed { pt: TILE_W }, style: frame }) { mut v =>
+            picture(mut v, "shot", app, app.m.peek_shot() ?? "", TILE_W, SHOT_H, l, 0.0)
+            v.col("words", ui.Box { gap: 4.0, pad: ui.Insets.xy(12.0, 9.0) }) { mut v =>
+                say(mut v, "name", f.channel.user.display_name, l.p.text, 14.0, ui.FACE_SEMIBOLD)
+                say(mut v, "title", s.title, l.p.text, 13.0, 0)
+                v.row("meta", ui.Box { gap: 10.0 }) { mut v =>
+                    say_line(mut v, "game", if s.category is .Some(c) { c.name.clone() } else { "" }, l.p.text_dim, 12.0, 0, .Fill)
+                    say(mut v, "viewers", "● ${viewers_text(s.viewer_count)}", l.p.live, 12.0, 0)
+                    say(mut v, "uptime", uptime_text(s.started_at_ms, app.m.now_ms), l.p.text_dim, 12.0, 0)
+                }
+            }
+        }
+    }
+}

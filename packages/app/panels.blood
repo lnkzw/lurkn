@@ -30,9 +30,13 @@ fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
     v.row("over-chat", ui.Box { h: .Fill, style: place }) { mut v =>
         v.row("panel", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: ground }) { mut v =>
             v.on_click(act(.Rest))
+            still(mut v)
             rule_down(mut v, "edge", l)
             v.col("inside", ui.Box { h: .Fill }) { mut v =>
-                titled(mut v, title, l, .Dismiss) { mut v =>
+                let way: Option<Way> = if m.panel is .Settings || m.panel is .Activity {
+                    .Some(Way { sign: .Out, name: "Open in its own window", msg: .Detach { panel: m.panel } })
+                } else { .None }
+                titled(mut v, title, l, .Dismiss, way) { mut v =>
                     match m.panel {
                         .Settings => settings(mut v, app, l)
                         .Search => search(mut v, m, l)
@@ -46,10 +50,14 @@ fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
     }
 }
 
+/// A button that moves a panel out of the window or back into it.
+struct Way { sign: Sign, name: str, msg: lurkn.state.Msg }
+
 /// A title with the way out, and under it what scrolls.
-fn titled(mut v: ui.View<Ui>, title: str, l: Look, close: lurkn.state.Msg, body: |mut ui.View<Ui>| -> ()) {
-    v.row("head", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+fn titled(mut v: ui.View<Ui>, title: str, l: Look, close: lurkn.state.Msg, way: Option<Way>, body: |mut ui.View<Ui>| -> ()) {
+    v.row("head", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, gap: 6.0, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
         say_line(mut v, "title", title, l.p.text, 14.0, ui.FACE_SEMIBOLD, .Fill)
+        if way is .Some(w) { sign_button(mut v, "way", w.sign, w.name, false, l, w.msg) }
         button(mut v, "close", "Close", l, close)
     }
     v.scroll("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v => body(mut v) }
@@ -64,9 +72,11 @@ fn sheet(mut v: ui.View<Ui>, key: str, title: str, w: f32, h: f32, place: ui.Ins
     })
     v.col("over-$key", ui.Box { h: .Fill, style: back }) { mut v =>
         v.on_click(act(close))
+        still(mut v)
         v.col("sheet", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: frame }) { mut v =>
             v.on_click(act(.Rest))
-            titled(mut v, title, l, close, body)
+            still(mut v)
+            titled(mut v, title, l, close, .None, body)
         }
     }
 }
@@ -183,9 +193,22 @@ pub fn draw_card(app: App, mut v: ui.View<Ui>) {
     let root = v.style(ui.Style { bg: .Some(ink(l.p.surface)), color: .Some(ink(l.p.text)) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         let .Some(p) = app.m.popout else { return }
-        titled(mut v, p.who.display_name, l, .PopIn) { mut v => chatter(mut v, app, p.who, p.profile, app.card_placed, true, l) }
+        titled(mut v, p.who.display_name, l, .PopIn, .None) { mut v => chatter(mut v, app, p.who, p.profile, app.card_placed, true, l) }
     }
     v.key(.Escape, ui.Mods {}, act(.PopIn))
+}
+
+/// Settings or activity in a window of its own.
+pub fn draw_out(app: App, mut v: ui.View<Ui>, panel: lurkn.state.Panel) {
+    let l = look_of(app.m)
+    let root = v.style(ui.Style { bg: .Some(ink(l.p.surface)), color: .Some(ink(l.p.text)) })
+    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        let back = Way { sign: .In, name: "Back over the chat", msg: .Show { panel } }
+        titled(mut v, if panel is .Settings { "Settings" } else { "Activity" }, l, .Shut { panel }, .Some(back)) { mut v =>
+            if panel is .Settings { settings(mut v, app, l) } else { activity(mut v, app, l) }
+        }
+    }
+    v.key(.Escape, ui.Mods {}, act(.Shut { panel }))
 }
 
 /// Who somebody is, what can be done about them, and what they said here.
@@ -276,6 +299,7 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     switch(mut v, "reply", "Show what a reply answers", s.chat.show_reply_preview, l, .ReplyPreview)
     switch(mut v, "unread", "Line above unread messages", s.chat.show_unread_divider, l, .UnreadDivider)
     switch(mut v, "header", "Header", s.window.show_header, l, .Header)
+    switch(mut v, "stream-title", "Stream title in a bar of its own", s.window.show_title, l, .StreamTitle)
     v.row("face", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         v.field("name", "Chat font, such as Inter", m.font_name, framed(mut v, l, 0.0), { move text => act(.FontDraft { text }) })
         v.on_key(.Enter, ui.Mods {}, act(.UseFont))

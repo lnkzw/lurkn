@@ -15,7 +15,8 @@ channel list left, right or on top, with names or pictures only · hints, comman
 button and sent-message history at the message field · chat font · import of the original's
 settings · line above unread messages · pinned message, for moderators · jump to the message a reply
 answers · conversation around a chatter in their card · status bar with room modes, active filters and connection,
-above or below the chat.
+above or below the chat · settings and activity in windows of their own · tile with a
+picture of the stream for a channel of the list.
 
 ## Missing because of the platform
 

@@ -9,6 +9,7 @@ pub enum Panel { None, Settings, Search, Whispers, Activity, Emotes }
 pub enum Toggle {
     ListCollapsed
     Header
+    StreamTitle
     ReplyPreview
     UnreadDivider
     ComposerHints
@@ -101,6 +102,13 @@ pub enum Msg {
     PopOut
     /// Closes that window.
     PopIn
+    /// Moves settings or activity into a window of its own. `Show` brings it back over the chat.
+    Detach { panel: Panel }
+    /// Closes that window.
+    Shut { panel: Panel }
+    /// The pointer rests on a channel of the list.
+    Peek { login: str }
+    Unpeek
     /// Nothing: a click on something that lies over other things ends there.
     Rest
     /// Closes whatever lies on top: a menu, a card, a reply, a panel.
@@ -133,6 +141,10 @@ pub struct BadgeArt { pub set_id: str, pub version: str, pub url: str, pub title
 
 @derive(Eq, Show)
 pub struct ProfileCard { pub user: lurkn.core.User, pub description: str, pub created_at_ms: Option<i64> }
+
+/// The channel whose tile is open, and since when.
+@derive(Eq, Show)
+pub struct Peeking { pub login: str, pub at_ms: i64 }
 
 /// A chatter's card in a window of its own.
 @derive(Eq, Show)

@@ -593,3 +593,33 @@ test "a second start is answered with a notification" {
     let jobs = m.take_jobs()
     assert jobs.len() == 1 && jobs[0] is .Notify
 }
+
+test "settings and activity move into their own windows and back over the chat" {
+    let m = ready()?
+    let _ = m.take_jobs()
+    m.act(.Show { panel: .Settings })
+    m.act(.Detach { panel: .Settings })
+    assert m.is_out(.Settings) && m.panel is .None
+    m.act(.Show { panel: .Settings })
+    assert !m.is_out(.Settings) && m.panel is .Settings
+    let _ = m.take_jobs()
+    m.act(.Detach { panel: .Activity })
+    let saved = false
+    for j in m.take_jobs() { if j is .SaveSettings { settings } { saved = settings.window.activity_out } }
+    assert saved && m.is_out(.Activity) && m.panel is .Settings
+    m.act(.Shut { panel: .Activity })
+    assert !m.is_out(.Activity)
+    m.act(.Detach { panel: .Search })
+    assert !m.is_out(.Search)
+}
+
+test "the stream's title shows whole until it is switched off" {
+    let m = ready()?
+    let .Some(open) = m.channel else { std.test.fail_msg("no channel"); return }
+    let c = open.clone()
+    c.stream = .Some(lurkn.core.Stream { channel_id: c.channel.user.id.clone(), title: " A long title ", viewer_count: 1, started_at_ms: 0 })
+    m.channel = .Some(c)
+    assert m.stream_title() == "A long title"
+    m.act(.Flip { which: .StreamTitle })
+    assert m.stream_title() == ""
+}

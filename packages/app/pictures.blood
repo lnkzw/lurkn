@@ -16,6 +16,8 @@ pub struct Placed { id: ui.ImageId, frame: u64, gray: bool }
 const PLACES: u64 = 250
 
 const MAX_SIDE: u32 = 96
+/// The picture of a stream, on the tile of its channel.
+const MAX_SHOT_SIDE: u32 = 248
 /// Moving pictures are kept smaller, for they are kept many times over.
 const MAX_MOVING_SIDE: u32 = 64
 const MAX_FRAMES: u64 = 40
@@ -31,10 +33,10 @@ priv fn fitted(source: view image.Image, side: u32) -> image.Image fails { image
     image.resize(source, w, side)?
 }
 
-pub fn decode_art(bytes: Vec<u8>) -> Art fails { image.Error } {
+pub fn decode_art(bytes: Vec<u8>, side: u32 = MAX_SIDE) -> Art fails { image.Error } {
     if bytes.len() > 3 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' { return decode_gif(bytes)? }
     let one = image.decode(bytes, DECODE_CAPS)?
-    let small = fitted(one, MAX_SIDE)?
+    let small = fitted(one, side)?
     Art { w: small.w, h: small.h, frames: [small.pixels], delays: [0] }
 }
 

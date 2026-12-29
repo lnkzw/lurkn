@@ -261,7 +261,8 @@ pub fn painter(orders: std.sync.Channel<str>, to: std.sync.Sink<Inbox>) needs { 
 /// `None` for whatever reason: the window keeps the empty frame in the picture's place.
 pub fn fetch_art(url: str) -> Option<Art> needs { http.Client } {
     let bytes = lurkn.net.image(url) ?? return .None
-    let art = decode_art(bytes) ?? return .None
+    let shot = url.contains("/previews-ttv/") || url.contains("/ttv-static/")
+    let art = decode_art(bytes, if shot { MAX_SHOT_SIDE } else { MAX_SIDE }) ?? return .None
     if url.contains("/jtv_user_pictures/") { round(mut art) }
     .Some(art)
 }

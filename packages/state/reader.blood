@@ -76,6 +76,10 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             m.card = .None
         }
         .PopIn => m.popout = .None
+        .Detach { panel } => if move_out(mut m, panel, true) { if m.panel == panel { m.panel = .None } }
+        .Shut { panel } => { let _ = move_out(mut m, panel, false) }
+        .Peek { login } => m.peek = .Some(Peeking { login: login.clone(), at_ms: m.now_ms })
+        .Unpeek => m.peek = .None
         .Dismiss => dismiss(mut m)
         .Rest => ()
         .Copy { text } => { m.menu = .None; m.jobs.push(.Copy { text: text.clone() }) }
@@ -149,6 +153,8 @@ priv fn log_out(mut m: Model) {
     m.panel = .None
     m.card = .None
     m.popout = .None
+    m.settings_out = false
+    m.peek = .None
     m.me = .None
     m.draft = ""
     m.joined = false
@@ -339,7 +345,20 @@ priv fn dismiss(mut m: Model) {
     if m.panel is .None { m.anchor = .None; m.unseen = 0 } else { m.panel = .None }
 }
 
+/// Opens or closes a panel's own window. Answers whether it can have one.
+priv fn move_out(mut m: Model, panel: Panel, out: bool) -> bool {
+    if panel is .Settings { m.settings_out = out; return true }
+    if !(panel is .Activity) { return false }
+    if m.settings.window.activity_out != out {
+        // This one stays where it was put, over the next start too.
+        m.settings.window.activity_out = out
+        settled(mut m)
+    }
+    true
+}
+
 priv fn show(mut m: Model, panel: Panel) {
+    if m.is_out(panel) { let _ = move_out(mut m, panel, false) }
     m.panel = if m.panel == panel { .None } else { panel }
     m.menu = .None
     m.card = .None
@@ -351,6 +370,7 @@ priv fn show(mut m: Model, panel: Panel) {
 priv fn flip(mut m: Model, which: Toggle) {
     match which {
         .ListCollapsed => m.settings.sidebar.collapsed = !m.settings.sidebar.collapsed
+        .StreamTitle => m.settings.window.show_title = !m.settings.window.show_title
         .Header => m.settings.window.show_header = !m.settings.window.show_header
         .UnreadDivider => m.settings.chat.show_unread_divider = !m.settings.chat.show_unread_divider
         .ReplyPreview => m.settings.chat.show_reply_preview = !m.settings.chat.show_reply_preview

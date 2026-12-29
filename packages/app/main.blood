@@ -2,7 +2,7 @@
 namespace lurkn.app
 
 @derive(Copy, Eq)
-enum Win { Main, Card }
+enum Win { Main, Card, Settings, Activity }
 
 const BEAT_S: i64 = 5
 /// How long the loop may sleep before it looks into the inbox. Chat is drawn in batches of this.

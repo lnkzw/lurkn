@@ -85,7 +85,7 @@ priv struct FollowDto { broadcaster_id: str, broadcaster_login: str, broadcaster
 @derive(std.Json)
 priv struct StreamDto {
     user_id: str, user_login: str, user_name: str, game_id: str = "", game_name: str = "", title: str = ""
-    viewer_count: u32 = 0, started_at: str
+    viewer_count: u32 = 0, started_at: str, thumbnail_url: str = ""
 }
 @derive(std.Json)
 priv struct ChannelDto {
@@ -114,7 +114,7 @@ priv fn stream_of(d: StreamDto) -> Option<lurkn.core.Stream> {
     .Some(lurkn.core.Stream {
         channel_id: lurkn.core.UserId { text: d.user_id.clone() }, title: d.title.clone()
         category: category_of(d.game_id, d.game_name), viewer_count: d.viewer_count
-        started_at_ms: lurkn.core.parse_time_ms(d.started_at) ?? return .None
+        started_at_ms: lurkn.core.parse_time_ms(d.started_at) ?? return .None, thumbnail: d.thumbnail_url.clone()
     })
 }
 

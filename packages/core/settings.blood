@@ -81,7 +81,13 @@ pub struct ChatSettings {
 
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
-pub struct WindowSettings { pub show_header: bool = true }
+pub struct WindowSettings {
+    pub show_header: bool = true
+    /// The whole title of the stream, in a bar of its own.
+    pub show_title: bool = true
+    /// The activity list has a window of its own.
+    pub activity_out: bool = false
+}
 
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")

@@ -220,3 +220,55 @@ test "a card in its own window has the newest message on top and closes by its b
     }
     assert app.m.popout is .None
 }
+
+priv fn moved(mut w: ui.Scene<Ui>, mut app: App, x: f32, y: f32) {
+    w.input_with(mut app, ui.Input.Move { x, y }, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => { let _ = a; let _ = msg; cmds } })
+}
+
+test "the pointer is a hand over what can be clicked, a bar in fields, an arrow elsewhere" {
+    let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
+    let settings = lurkn.core.Settings { chat: lurkn.core.ChatSettings { show_timestamps: false } }
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
+    m.hear(.LoggedIn { me: me.clone() })
+    let star = lurkn.core.User { id: lurkn.core.UserId { text: "9" }, login: lurkn.core.Login.parse("star")?, display_name: "Star" }
+    m.hear(.Follows { list: [lurkn.core.FollowedChannel {
+        channel: lurkn.core.TwitchChannel { user: star.clone() }
+        stream: .Some(lurkn.core.Stream { channel_id: star.id.clone(), title: "t", viewer_count: 1, started_at_ms: 0 })
+    }] })
+    let author = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "5" }, login: lurkn.core.Login.parse("carol")?, display_name: "Carolina" }
+    m.hear(.Chat { event: .Message { message: lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: "m1" }, channel_id: me.id.clone(), author, tokens: [.Text { text: "hi" }], raw_text: "hi", sent_at_ms: 1
+    } } })
+    let app = App { m, pictures: Map.new() }
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let body = ui.key("root").child("main").child("body")
+    let .Some(row) = w.rect_of(body.child("chat").child("log").child("m1")) else { std.test.fail_msg("no message"); return }
+    moved(mut w, mut app, row.x + PAD + 8.0, row.y + row.h / 2.0)
+    assert shape_at(w) == .Pointer
+    moved(mut w, mut app, row.right() - 20.0, row.y + row.h / 2.0)
+    assert shape_at(w) == .Default
+    let .Some(field) = w.rect_of(composer_id()) else { std.test.fail_msg("no field"); return }
+    moved(mut w, mut app, field.x + 40.0, field.y + field.h / 2.0)
+    assert shape_at(w) == .Text && channel_at(w, app.m) is .None
+    let .Some(list) = w.rect_of(body.child("sidebar").child("list").child("star")) else { std.test.fail_msg("no channel"); return }
+    moved(mut w, mut app, list.x + 60.0, list.y + list.h / 2.0)
+    assert shape_at(w) == .Pointer
+    let .Some((login, _)) = channel_at(w, app.m) else { std.test.fail_msg("no channel under the pointer"); return }
+    assert login == "star"
+    moved(mut w, mut app, list.right() - 14.0, list.y + list.h / 2.0)
+    assert channel_at(w, app.m) is .Some
+}
+
+test "a tile opens after a moment's rest, and closes with the pointer gone" {
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .None, [])
+    let app = App { m, pictures: Map.new() }
+    let row = ui.Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }
+    assert !rest(mut app, .Some(("amy", row)), 1000)
+    assert !rest(mut app, .Some(("amy", row)), 1300)
+    assert rest(mut app, .Some(("amy", row)), 1350) && app.m.peek is .Some
+    assert !rest(mut app, .Some(("amy", row)), 1400)
+    assert rest(mut app, .Some(("bob", row)), 1450) && app.m.peek is .None
+    assert rest(mut app, .Some(("bob", row)), 1900)
+    assert rest(mut app, .None, 1950) && app.m.peek is .None
+}

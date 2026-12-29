@@ -101,6 +101,9 @@ pub struct Model {
     pub profile: Option<ProfileCard>
     /// The card that has a window of its own.
     pub popout: Option<Popout>
+    /// Settings have a window of their own.
+    pub settings_out: bool
+    pub peek: Option<Peeking>
 
     pub search: str
     pub searching: bool
@@ -146,7 +149,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
         typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], font_name: settings.chat.custom_font.clone()
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
-        panel: .None, menu: .None, card: .None, profile: .None, popout: .None, search: "", searching: false, hits: []
+        panel: .None, menu: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: []
         whispers, peer: .None, whisper_draft: "", drafts: RuleDrafts {}, rule_error: "", overlay_url: "", key
         rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
         global_sets: [], channel_sets: [], own_sets: []
@@ -289,6 +292,7 @@ pub fn Model.activity(m: Model) -> Vec<lurkn.core.ChatMessage> {
 /// for all of them.
 pub fn Model.pictures(m: Model) -> Vec<str> {
     let out: Vec<str> = []
+    if m.peek_shot() is .Some(u) { out.push(u) }
     if m.channel is .Some(c) { if c.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     if m.profile is .Some(p) { if p.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     for u in m.popout_pictures() { out.push(u.clone()) }
@@ -309,6 +313,36 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
     while i > 0 { i -= 1; pictures_of(m.log[i], mut out) }
     for later in end..m.log.len() { pictures_of(m.log[later], mut out) }
     out
+}
+
+/// The channel whose tile is open. One that went offline has none.
+pub fn Model.peeked(m: Model) -> Option<lurkn.core.FollowedChannel> {
+    let .Some(p) = m.peek else { return .None }
+    for f in m.follows { if f.channel.user.login.as_str() == p.login && f.is_live() { return .Some(f.clone()) } }
+    .None
+}
+
+/// The picture on that tile, twice as fine as it is drawn.
+pub fn Model.peek_shot(m: Model) -> Option<str> {
+    let .Some(p) = m.peek else { return .None }
+    let .Some(f) = m.peeked() else { return .None }
+    if f.stream is .Some(s) { s.picture(440, 248, p.at_ms) } else { .None }
+}
+
+/// Whether a panel has a window of its own.
+pub fn Model.is_out(m: Model, panel: Panel) -> bool {
+    match panel {
+        .Settings => m.settings_out
+        .Activity => m.settings.window.activity_out
+        _ => false
+    }
+}
+
+/// The whole title of the open channel's stream, or the one it had last. Empty when it is not to show.
+pub fn Model.stream_title(m: Model) -> str {
+    if !m.settings.window.show_title { return "" }
+    let .Some(c) = m.channel else { return "" }
+    if c.stream is .Some(s) { s.title.trim().clone() } else { (c.channel.title.clone() ?? "").trim().clone() }
 }
 
 /// What the card's own window draws.
