@@ -1,0 +1,69 @@
+/// What Lurkn knows about YouTube: links to streams, and how its people are told from Twitch's.
+namespace lurkn.core
+
+/// Where a chat message was written.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum Platform { Twitch, YouTube }
+
+pub const YOUTUBE_KEYS_URL: str = "https://console.cloud.google.com/apis/credentials"
+
+const VIDEO_ID: u64 = 11
+
+/// The video a link to YouTube names, or an id by itself.
+pub fn youtube_video(text: str) -> Option<str> {
+    let word = text.trim().clone()
+    if is_video_id(word) { return .Some(word) }
+    let full = if std.text.ascii_lower_str(word).starts_with("http") { word } else { "https://$word" }
+    let u = std.url.parse(full) ?? return .None
+    let host = std.text.ascii_lower_str(u.host)
+    let rest = u.text.clone()
+    if host == "youtu.be" { return after(rest, "youtu.be/") }
+    if host != "youtube.com" && !host.ends_with(".youtube.com") { return .None }
+    for mark in ["?v=", "&v=", "/live/", "/live_chat?v=", "/embed/"] { if after(rest, mark) is .Some(id) { return .Some(id) } }
+    .None
+}
+
+priv fn after(text: str, mark: str) -> Option<str> {
+    let at = text.find(mark) ?? return .None
+    let from = at + mark.len()
+    let end = from
+    while end < text.len() && is_id_byte(text.byte(end)) { end += 1 }
+    let id = text[from..end].clone()
+    if is_video_id(id) { .Some(id) } else { .None }
+}
+
+priv fn is_id_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+priv fn is_video_id(text: str) -> bool { text.len() == VIDEO_ID && is_youtube_id(text) }
+
+/// Made of what YouTube makes its ids of, so that it can stand in an address.
+pub fn is_youtube_id(text: str) -> bool {
+    for i in 0..text.len() { if !is_id_byte(text.byte(i)) { return false } }
+    !text.is_empty()
+}
+
+/// Someone on YouTube. Their login gets a prefix, so that a rule about a name on Twitch never
+/// meets a stranger of the same name.
+pub fn youtube_author(channel: str, name: str) -> ChatAuthor {
+    let plain = normalize_login(name)
+    // Nothing is left of a name in another script.
+    let login = Login.parse("yt_${if plain.is_empty() { "viewer" } else { plain[0..std.num.min(plain.len(), 22)].clone() }}") ?? youtube_nobody()
+    ChatAuthor { id: UserId { text: "youtube:$channel" }, login, display_name: name.clone() }
+}
+
+/// The page of someone on YouTube; `None` for people of Twitch.
+pub fn ChatAuthor.youtube_url(a: ChatAuthor) -> Option<str> {
+    if !a.id.text.starts_with("youtube:") { return .None }
+    let id = a.id.text[8..a.id.text.len()].clone()
+    if is_youtube_id(id) { .Some("https://www.youtube.com/channel/$id") } else { .None }
+}
+
+/// Whether `text` could be a key of Google's: one word of plain signs.
+pub fn is_youtube_key(text: str) -> bool {
+    if text.len() < 20 || text.len() > 200 { return false }
+    for i in 0..text.len() { if !is_id_byte(text.byte(i)) && text.byte(i) != '.' { return false } }
+    true
+}

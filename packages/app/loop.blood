@@ -236,7 +236,7 @@ pub fn next_field(m: lurkn.state.Model, what: lurkn.state.Msg, before: (lurkn.st
     if m.panel is .Whispers && what is .WhisperTo { return .Some(in_panel.child("write").child("draft")) }
     // Whatever closed a panel or put words into the message field wants the reader to go on typing.
     let closed = m.panel is .None && !(panel is .None)
-    let picked = what is .Pick || what is .Reply || what is .Insert || what is .Complete || what is .AcceptCompletion || what is .GoBack
+    let picked = what is .Pick || what is .Reply || what is .Insert || what is .Complete || what is .AcceptCompletion || what is .GoBack || what is .AddYouTube
     if closed || picked || (what is .Submit && draft != m.draft) { .Some(composer_id()) } else { .None }
 }
 
@@ -257,6 +257,7 @@ fn take_news(
         match item {
             .News { news } => app.m.hear(news)
             .Drawn { url, art } => hang(mut app, url, art)
+            .YouTubeKey { key } => { app.youtube_key = key.clone(); app.m.hear(.YouTubeKey { there: !key.is_empty() }) }
             .Emojis { field } => {
                 app.m.hear(.Emojis)
                 if field is .Some(path) { r.font(FIELD_FACE, path); app.field_face = true }
@@ -484,7 +485,8 @@ fn hand_out(
             let list = [lurkn.state.BrowserOption { id: b.id.clone(), name: b.name.clone() } for b in lurkn.host.installed_browsers()]
             app.m.hear(.Browsers { list })
         }
-        .LoadFonts | .Log | .LoadLog | .OpenLog => { let _ = lines.files.send(job.clone()) }
+        .FindYouTube | .ReadYouTube => { let _ = lines.work.send(.YouTube { key: app.youtube_key.clone(), job: job.clone() }) }
+        .LoadFonts | .Log | .LoadLog | .OpenLog | .KeepYouTubeKey | .LoadYouTubeKey => { let _ = lines.files.send(job.clone()) }
         .TestOverlay { name } => if pages.overlay {
             if test_line(name, std.sys.Clock.wall().ns / 1_000_000) is .Some(line) { let _ = lines.overlay_news.send(.Messages([line.clone()])) }
         }

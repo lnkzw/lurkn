@@ -44,6 +44,10 @@ pub struct Model {
     pub me: Option<lurkn.core.User>
     /// Whispers and moderation are allowed as well.
     pub rights: bool
+    /// There is a key for YouTube.
+    pub youtube_key: bool
+    pub youtube_draft: str
+    priv tied: Vec<Tied>
     pub grant: Grant
     pub now_ms: i64
     pub settings: lurkn.core.Settings
@@ -181,7 +185,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         flash: .None, flash_ms: 0, pin: .None, unfolded_pin: "", title_open: false, next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, sending_to: .None, error: "", error_seen: ("", 0)
         shelf: [], came_from: .None, startled: false
-        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], emojis: false, rights: false, grant: .No, theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", agent_changes: [], rule_kind: .Highlights
+        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], emojis: false, rights: false, youtube_key: false, youtube_draft: "", tied: [], grant: .No, theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", agent_changes: [], rule_kind: .Highlights
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, menu_part: .Main, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, found_at: 0
         whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, log_lines: .None, rule_error: "", overlay_url: "", key
@@ -562,6 +566,7 @@ priv fn open_channel(mut m: Model, target: lurkn.core.FollowedChannel, follow: b
     unshelve(mut m)
     listen(mut m)
     m.jobs.push(.LoadChannel { channel: target.channel.clone(), history: m.settings.chat.history_on_join })
+    ask_youtube(mut m)
     m.jobs.push(.SaveCache { follows: m.follows.clone(), last: .Some(target.channel.user.clone()) })
     if follow { m.jobs.push(.PageChannel { channel: target.channel.user.clone() }) }
     m.jobs.push(.FocusComposer)

@@ -1,0 +1,77 @@
+/// YouTube's live chat, read with the reader's own API key.
+///
+/// Asked again and again rather than held open: YouTube closes a stream of messages after ten
+/// seconds and counts it like one question, so a stream would only cost the same.
+namespace lurkn.net
+
+const YOUTUBE: str = "https://www.googleapis.com/youtube/v3"
+
+@derive(std.Eq, std.Show)
+pub enum YouTubeError {
+    BadKey
+    /// The key's allowance for today is used up.
+    Quota
+    Ended
+    NoChat
+    NoVideo
+    /// The place in the chat is no longer known: start over.
+    Lost
+    Unreachable
+    Refused { status: u16 }
+}
+
+pub fn YouTubeError.describe(e: YouTubeError) -> str {
+    match e {
+        .BadKey => "YouTube does not accept the API key. Check it in the settings, and that YouTube Data API v3 is enabled."
+        .Quota => "The YouTube API key has reached its limit for today."
+        .Ended => "The YouTube chat has ended."
+        .NoChat => "That YouTube video has no live chat."
+        .NoVideo => "There is no such YouTube video."
+        .Lost | .Unreachable => "Could not reach YouTube. Check your connection."
+        .Refused(status) => "YouTube refused ($status)."
+    }
+}
+
+/// Worth asking again a little later.
+pub fn YouTubeError.is_transient(e: YouTubeError) -> bool {
+    match e {
+        .Lost | .Unreachable => true
+        .Refused(status) => status == 429 || status >= 500
+        _ => false
+    }
+}
+
+/// The key goes in a header: addresses end up in logs.
+priv fn ask(path: str, query: [(str, str)], key: str) -> str needs { http.Client } fails { YouTubeError } {
+    let req = http.ClientRequest.get("$YOUTUBE/$path?${form_of(query)}").with_timeout(QUICK).with_max_response_bytes(MAX_JSON_BYTES)
+        .with_header("x-goog-api-key", key) ?? fail YouTubeError.BadKey
+    let r = http.Client.execute(req) ?? fail YouTubeError.Unreachable
+    let text = r.text() ?? fail YouTubeError.Unreachable
+    if r.is_ok() { return text }
+    fail reason(r.status, text)
+}
+
+/// Google names the reason somewhere in the answer; its place differs from error to error.
+priv fn reason(status: u16, body: str) -> YouTubeError {
+    for (word, e) in [
+        ("rateLimitExceeded", YouTubeError.Refused(429)), ("RATE_LIMIT_EXCEEDED", .Refused(429)), ("quotaExceeded", .Quota), ("dailyLimitExceeded", .Quota)
+        ("API_KEY_", .BadKey), ("keyInvalid", .BadKey), ("accessNotConfigured", .BadKey), ("SERVICE_DISABLED", .BadKey)
+        ("liveChatEnded", .Ended), ("liveChatDisabled", .NoChat), ("liveChatNotFound", .Ended), ("pageTokenInvalid", .Lost)
+    ] { if body.contains("\"$word") { return e } }
+    .Refused(status)
+}
+
+pub fn youtube_stream(video: str, key: str) -> lurkn.wire.YouTubeStream needs { http.Client } fails { YouTubeError } {
+    let body = ask("videos", [("part", "snippet,liveStreamingDetails"), ("id", video.clone())], key)?
+    let found = lurkn.wire.parse_youtube_stream(body) ?? fail YouTubeError.Refused(200)
+    let s = found ?? fail YouTubeError.NoVideo
+    if s.chat.is_empty() { fail .NoChat }
+    s
+}
+
+/// What was written since `token`; with an empty one, the latest messages.
+pub fn youtube_chat(chat: str, token: str, channel: lurkn.core.UserId, key: str) -> lurkn.wire.YouTubePage needs { http.Client } fails { YouTubeError } {
+    let query: Vec<(str, str)> = [("liveChatId", chat.clone()), ("part", "snippet,authorDetails"), ("maxResults", "2000")]
+    if !token.is_empty() { query.push(("pageToken", token.clone())) }
+    lurkn.wire.parse_youtube_page(ask("liveChat/messages", query, key)?, channel) ?? fail YouTubeError.Refused(200)
+}

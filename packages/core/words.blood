@@ -80,7 +80,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 412] = [
+const GERMAN: [(str, str); 434] = [
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
     (", not this stream.", ", nicht diesen Stream.")
@@ -493,4 +493,26 @@ const GERMAN: [(str, str); 412] = [
     ("Preview", "Vorschau")
     ("This is how your chat looks.", "So sieht dein Chat aus.")
     ("and this is a message that names you.", "und das ist eine Nachricht, die dich nennt.")
+    ("The YouTube chat of {} runs here too", "Der YouTube-Chat von {} läuft hier mit")
+    ("The YouTube chat has ended.", "Der YouTube-Chat ist zu Ende.")
+    ("Paste the link of the YouTube stream after /youtube and press Enter", "Füge den Link des YouTube-Streams hinter /youtube ein und drücke Enter")
+    ("Reading YouTube needs an API key of your own. Settings, Streams, YouTube chat.", "Für YouTube brauchst du einen eigenen API-Schlüssel. Einstellungen, Streams, YouTube-Chat.")
+    ("That does not look like an API key", "Das sieht nicht wie ein API-Schlüssel aus")
+    ("Could not save the YouTube key", "Der YouTube-Schlüssel konnte nicht gespeichert werden")
+    ("YouTube does not accept the API key. Check it in the settings, and that YouTube Data API v3 is enabled.", "YouTube nimmt den API-Schlüssel nicht an. Prüfe ihn in den Einstellungen und ob YouTube Data API v3 aktiviert ist.")
+    ("The YouTube API key has reached its limit for today.", "Der YouTube-Schlüssel hat sein Limit für heute erreicht.")
+    ("That YouTube video has no live chat.", "Dieses YouTube-Video hat keinen Livechat.")
+    ("There is no such YouTube video.", "Dieses YouTube-Video gibt es nicht.")
+    ("Could not reach YouTube. Check your connection.", "YouTube ist nicht erreichbar. Prüfe deine Verbindung.")
+    ("YouTube refused ({}).", "YouTube hat abgelehnt ({}).")
+    ("Open channel on YouTube", "Kanal auf YouTube öffnen")
+    ("Remove YouTube chat", "YouTube-Chat entfernen")
+    ("Add YouTube chat…", "YouTube-Chat dazu…")
+    ("YouTube: connecting…", "YouTube: verbinde…")
+    ("YOUTUBE CHAT", "YOUTUBE-CHAT")
+    ("Your API key is saved. Type /youtube and the link of a stream in a chat to read both there.", "Dein API-Schlüssel ist gespeichert. Schreib /youtube und den Link eines Streams in einen Chat, um dort beide zu lesen.")
+    ("Remove the key", "Schlüssel entfernen")
+    ("Reads the live chat of a YouTube stream beside the one of a channel. It needs a free API key of your own for YouTube Data API v3, which lasts for about five hours a day.", "Zeigt den Livechat eines YouTube-Streams im Chat eines Kanals mit an. Dafür brauchst du einen eigenen, kostenlosen API-Schlüssel für YouTube Data API v3. Er reicht für etwa fünf Stunden am Tag.")
+    ("API key", "API-Schlüssel")
+    ("Create a key at Google", "Schlüssel bei Google erstellen")
 ]

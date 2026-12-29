@@ -1,0 +1,22 @@
+namespace lurkn.net
+
+test "the key travels in a header, never in the address" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/youtube/v3/videos", 200, r#"{"items":[{"snippet":{"channelTitle":"Lofi"},"liveStreamingDetails":{"activeLiveChatId":"C1"}}]}"#)
+        http.ClientStubCtrl.on_get("/youtube/v3/liveChat/messages", 200, r#"{"nextPageToken":"N","items":[]}"#)
+        assert youtube_stream("rFZHOHl-L8A", "SECRET")?.chat == "C1"
+        assert youtube_chat("C1", "T0", lurkn.core.UserId { text: "1" }, "SECRET")?.next == "N"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 2 && sent[1].url.contains("pageToken=T0")
+        for r in sent { assert !r.url.contains("SECRET") && r.headers.get("x-goog-api-key") == .Some("SECRET") }
+    }
+}
+
+test "Google's reasons are told apart" {
+    assert reason(403, r#"{"error":{"errors":[{"reason":"quotaExceeded"}]}}"#) == .Quota
+    assert reason(400, r#"{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}"#) == .BadKey
+    assert reason(403, r#"{"error":{"errors":[{"reason":"accessNotConfigured"}]}}"#) == .BadKey
+    assert reason(403, r#"{"error":{"errors":[{"reason":"liveChatEnded"}]}}"#) == .Ended
+    assert reason(403, r#"{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}"#).is_transient()
+    assert reason(503, "<html>") == .Refused(503) && reason(503, "").is_transient() && !YouTubeError.Quota.is_transient()
+}

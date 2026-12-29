@@ -45,6 +45,10 @@ pub fn Model.hear(mut m: Model, news: News) {
         .Room { channel, state } => if is_open(m, channel) { m.room = state.clone() }
         .Moderates { channels } => m.moderates = channels.clone()
         .Chat { event } => chat(mut m, event)
+        .YouTubeKey { there } => { m.youtube_key = there; ask_youtube(mut m) }
+        .YouTubeFound { video, name, chat: id } => youtube_found(mut m, video, name, id)
+        .YouTubeRead { video, channel, page } => youtube_read(mut m, video, channel, page)
+        .YouTubeFailed { video, why, again, lost } => youtube_failed(mut m, video, why, again, lost)
         .Link { state } => m.link = state.clone()
         .NotJoined { channel, why } => if is_open(m, channel) { say(mut m, "join", m.t("Could not join this chat: $why"), .Other) }
         .Sent => m.sending = false
@@ -165,6 +169,7 @@ priv fn tick(mut m: Model, now_ms: i64) {
     if m.flash is .Some && now_ms - m.flash_ms > FLASH_MS { m.flash = .None }
     if m.error != m.error_seen.0 { m.error_seen = (m.error.clone(), now_ms) } else if now_ms - m.error_seen.1 > ERROR_MS { m.error = "" }
     if !(m.phase is .Ready) { return }
+    ask_youtube(mut m)
     if m.joined && m.can_moderate() && now_ms >= m.next_pin_ms {
         if m.channel is .Some(c) { m.jobs.push(.LoadPin { channel: c.channel.user.id.clone() }) }
         m.next_pin_ms = now_ms + PIN_POLL_MS
@@ -232,7 +237,8 @@ priv fn chat(mut m: Model, event: lurkn.wire.ChatEvent) {
         .Cleared { channel } => {
             m.jobs.push(.PageClear { channel: channel.clone() })
             if is_open(m, channel) {
-                m.log.clear()
+                // Twitch's moderators have no say about YouTube.
+                m.log = [x.clone() for x in m.log if x.platform is .YouTube]
                 m.last_seen = .None
                 m.anchor = .None
                 m.unseen = 0
@@ -289,6 +295,13 @@ priv fn heard(mut m: Model, raw: lurkn.core.ChatMessage) {
     let message = dress(m, raw, !here) ?? return
     m.jobs.push(.PageMessages { channel: message.channel_id.clone(), list: [message.clone()] })
     if !here { return }
+    show_line(mut m, message)
+}
+
+/// A message of the open chat from elsewhere. The pages in the browser do not have it yet.
+fn take(mut m: Model, raw: lurkn.core.ChatMessage) { if dress(m, raw, false) is .Some(message) { show_line(mut m, message) } }
+
+priv fn show_line(mut m: Model, message: lurkn.core.ChatMessage) {
     append(mut m, message)
     // A rule can ask for word of its own hits; the switch asks for all of them.
     let asked = if m.rules.highlight(message) is .Some(mark) { mark.notify } else { false }

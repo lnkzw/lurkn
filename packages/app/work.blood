@@ -8,6 +8,8 @@ pub enum Inbox {
     /// Emoji can be drawn from now on. `field` is the font for text fields, if one could be made.
     Emojis { field: Option<str> }
     Page { watch: bool, report: lurkn.pages.PageReport }
+    /// The key for YouTube, empty without one. It stays out of the state.
+    YouTubeKey { key: str }
 }
 
 pub enum Work {
@@ -16,6 +18,7 @@ pub enum Work {
     Login { round: u64, more: bool, only: Option<lurkn.core.UserId> }
     /// `me` is the account the job runs as.
     Do { me: lurkn.core.UserId, job: lurkn.state.Job }
+    YouTube { key: str, job: lurkn.state.Job }
 }
 
 pub struct ChatOrder { me: lurkn.core.UserId }
@@ -33,6 +36,7 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process, std.task
             .Restore => restore(to)
             .Login { round: mine, more, only } => log_in(mine, more, only, round, to)
             .Do { me, job } => run(me, job, to)
+            .YouTube { key, job } => youtube(key, job, to)
         }
     }
 }
@@ -105,6 +109,24 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock } {
     if history {
         if (try lurkn.net.history(c, 100)) is .Ok(list) { tell(to, .History { channel: id, list }) }
     }
+}
+
+priv fn youtube(key: str, job: lurkn.state.Job, to: std.sync.Sink<Inbox>) needs { http.Client } {
+    match job {
+        .FindYouTube { video } => match try lurkn.net.youtube_stream(video, key) {
+            .Ok(s) => tell(to, .YouTubeFound { video: video.clone(), name: s.name, chat: s.chat })
+            .Err(e) => youtube_failed(video, e, to)
+        }
+        .ReadYouTube { video, chat, token, channel } => match try lurkn.net.youtube_chat(chat, token, channel, key) {
+            .Ok(page) => tell(to, .YouTubeRead { video: video.clone(), channel: channel.clone(), page })
+            .Err(e) => youtube_failed(video, e, to)
+        }
+        _ => ()
+    }
+}
+
+priv fn youtube_failed(video: str, e: lurkn.net.YouTubeError, to: std.sync.Sink<Inbox>) {
+    tell(to, .YouTubeFailed { video: video.clone(), why: e.describe(), again: e.is_transient(), lost: e is .Lost })
 }
 
 /// The account behind a login, or the reason to tell the reader.
@@ -264,6 +286,11 @@ pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.
                     tell(to, .Log { lines: [l.clone() for l in lines[from..lines.len()]] })
                 }
                 .OpenLog => if (try lurkn.host.open_folder(dir)) is .Err { tell(to, .Failed { why: "Could not open the folder" }) }
+                .KeepYouTubeKey { key } => {
+                    let kept = if key.is_empty() { try lurkn.host.clear_youtube_key(dir) } else { try lurkn.host.save_youtube_key(dir, key) }
+                    if kept is .Err { tell(to, .Failed { why: "Could not save the YouTube key" }) } else { let _ = to.send(.YouTubeKey { key: key.clone() }) }
+                }
+                .LoadYouTubeKey => { let _ = to.send(.YouTubeKey { key: lurkn.host.load_youtube_key(dir) ?? "" }) }
                 .LoadFonts => tell(to, .Fonts { list: lurkn.host.installed_fonts() })
                 .ForgetAccount => lurkn.host.forget_account(dir)
                 _ => ()

@@ -1,0 +1,144 @@
+/// The chat of a YouTube stream inside that of a Twitch channel.
+namespace lurkn.state
+
+/// A YouTube stream the reader tied to a channel.
+pub struct Tied {
+    pub channel: lurkn.core.UserId
+    pub video: str
+    pub name: str = ""
+    /// Empty until YouTube has told it.
+    priv chat: str = ""
+    priv token: str = ""
+    /// A question is on its way since then.
+    priv asked_ms: Option<i64> = .None
+    priv next_ms: i64 = 0
+}
+
+/// Each question costs 5 of the 10,000 units a key has for a day: at this pace they last for
+/// more than five hours, and longer where little is written.
+const YOUTUBE_MS: i64 = 10_000
+const YOUTUBE_QUIET_MS: i64 = 15_000
+/// An answer that takes longer than this is lost.
+const YOUTUBE_LOST_MS: i64 = 60_000
+/// How much of what was written before the reader sees.
+const YOUTUBE_BEFORE: u64 = 10
+
+const YOUTUBE_USAGE: str = "/youtube link, or /youtube off"
+
+/// The YouTube stream whose chat runs in the open one.
+pub fn Model.youtube(m: Model) -> Option<Tied> {
+    let i = tied_at(m)?
+    .Some(m.tied[i].clone())
+}
+
+priv fn tied_at(m: Model) -> Option<u64> {
+    let .Some(c) = m.channel else { return .None }
+    for i in 0..m.tied.len() { if m.tied[i].channel == c.channel.user.id { return .Some(i) } }
+    .None
+}
+
+/// Carries out `/youtube …`. Answers whether it did.
+fn tie(mut m: Model, given: str) -> bool {
+    let .Some(c) = m.channel else { return false }
+    if given == "off" { untie(mut m); return true }
+    let .Some(video) = lurkn.core.youtube_video(given) else { m.error = "Usage: $YOUTUBE_USAGE"; return false }
+    if !m.youtube_key { want_key(mut m); return false }
+    untie(mut m)
+    m.tied.push(Tied { channel: c.channel.user.id.clone(), video, next_ms: m.now_ms })
+    ask_youtube(mut m)
+    true
+}
+
+fn untie(mut m: Model) { if tied_at(m) is .Some(i) { let _ = try m.tied.remove(i) } }
+
+/// The menu's way in: the command is written, the link is the reader's to paste.
+fn start_tie(mut m: Model) {
+    m.popup = .None
+    if !m.youtube_key { want_key(mut m); return }
+    if m.draft.trim().is_empty() { m.draft = "/youtube " }
+    m.error = "Paste the link of the YouTube stream after /youtube and press Enter"
+    m.jobs.push(.FocusComposer)
+}
+
+priv fn want_key(mut m: Model) {
+    m.act(.Manage { section: .Streams })
+    m.error = "Reading YouTube needs an API key of your own. Settings, Streams, YouTube chat."
+}
+
+/// Asks for what is new, if it is time. Only for the open channel: the others cost as much.
+fn ask_youtube(mut m: Model) {
+    if !m.youtube_key { return }
+    let .Some(i) = tied_at(m) else { return }
+    let t = m.tied[i].clone()
+    if t.asked_ms is .Some(at) && m.now_ms - at < YOUTUBE_LOST_MS { return }
+    if m.now_ms < t.next_ms { return }
+    m.tied[i].asked_ms = .Some(m.now_ms)
+    m.jobs.push(if t.chat.is_empty() { .FindYouTube { video: t.video } } else { .ReadYouTube { video: t.video, chat: t.chat, token: t.token, channel: t.channel } })
+}
+
+fn youtube_found(mut m: Model, video: str, name: str, chat: str) {
+    for i in 0..m.tied.len() {
+        if m.tied[i].video != video { continue }
+        m.tied[i].name = name.clone()
+        m.tied[i].chat = chat.clone()
+        m.tied[i].asked_ms = .None
+        m.tied[i].next_ms = m.now_ms
+    }
+    if m.youtube() is .Some(t) && t.video == video { say(mut m, "youtube", m.t("The YouTube chat of $name runs here too"), .Other) }
+    ask_youtube(mut m)
+}
+
+fn youtube_read(mut m: Model, video: str, channel: lurkn.core.UserId, page: lurkn.wire.YouTubePage) {
+    let first = false
+    let found = false
+    for i in 0..m.tied.len() {
+        if m.tied[i].video != video || m.tied[i].channel != channel { continue }
+        m.tied[i].asked_ms = .None
+        // The reader is elsewhere: it is read again from the same place when they are back.
+        if !is_open(m, channel) { return }
+        found = true
+        first = m.tied[i].token.is_empty()
+        m.tied[i].token = page.next.clone()
+        m.tied[i].next_ms = m.now_ms + std.num.max(page.wait_ms, if page.events.is_empty() { YOUTUBE_QUIET_MS } else { YOUTUBE_MS })
+    }
+    if !found { return }
+    let from = if first && page.events.len() > YOUTUBE_BEFORE { page.events.len() - YOUTUBE_BEFORE } else { 0 }
+    for i in from..page.events.len() {
+        match page.events[i] {
+            .Message { message } => take(mut m, message)
+            .Deleted { id } => { for k in 0..m.log.len() { if m.log[k].id == id { m.log[k].state = .Deleted } } }
+            .Banned { user } => { for k in 0..m.log.len() { if m.log[k].author.id == user { m.log[k].state = .Deleted } } }
+        }
+    }
+    if page.ended { youtube_over(mut m, m.t("The YouTube chat has ended.")) }
+}
+
+/// `again`: worth another try. `lost`: only from the latest messages on.
+fn youtube_failed(mut m: Model, video: str, why: str, again: bool, lost: bool) {
+    let here = if m.youtube() is .Some(t) { t.video == video } else { false }
+    if again {
+        for i in 0..m.tied.len() {
+            if m.tied[i].video != video { continue }
+            m.tied[i].asked_ms = .None
+            if lost { m.tied[i].token = "" }
+            m.tied[i].next_ms = m.now_ms + 2 * YOUTUBE_QUIET_MS
+        }
+        if here && !lost { m.error = why.clone() }
+        return
+    }
+    if here { youtube_over(mut m, m.t(why)) } else { m.tied = [t.clone() for t in m.tied if t.video != video] }
+}
+
+priv fn youtube_over(mut m: Model, why: str) {
+    untie(mut m)
+    say(mut m, "youtube", why, .Other)
+}
+
+fn save_youtube_key(mut m: Model) {
+    let key = m.youtube_draft.trim().clone()
+    if key.is_empty() { return }
+    if !lurkn.core.is_youtube_key(key) { m.error = "That does not look like an API key"; return }
+    m.youtube_draft = ""
+    m.error = ""
+    m.jobs.push(.KeepYouTubeKey { key })
+}

@@ -53,3 +53,9 @@
     reads the PNG out of the font, and the window draws it like an emote, so nothing is fetched. A
     text field draws its own text: it gets a copy of the window's font, made at every start, in
     which each emoji is a wide gap, and the pictures lie over the gaps.
+19. **YouTube is asked every ten seconds, with the reader's own key.** YouTube closes a stream of
+    messages after about ten seconds and counts it like one question (measured 2026-12-29), so a
+    stream would cost the same. At 5 units a question the 10,000 a key has for a day last for more
+    than five hours, for one reader: a key of Lurkn's could not serve everybody. The key stays in
+    `app` and the keyring; `state` only knows whether there is one. People from YouTube get logins
+    that begin with `yt_`, so that no rule or command about a name on Twitch meets them.

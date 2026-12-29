@@ -72,7 +72,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             m.menu = .None
             m.jobs.push(.FocusComposer)
         }
-        .Reply { id } => { m.reply_to = .Some(id.clone()); m.menu = .None; m.jobs.push(.FocusComposer) }
+        .Reply { id } => if !from_youtube(m, id) { m.reply_to = .Some(id.clone()); m.menu = .None; m.jobs.push(.FocusComposer) }
         .Scroll { by } => scroll(mut m, by)
         .Jump { id } => jump(mut m, id)
         .Revisit { login, id } => {
@@ -93,7 +93,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             m.settings_query = ""
             if !(m.panel is .Settings) && !m.settings_out { show(mut m, .Settings) }
         }
-        .Card { user } => {
+        .Card { user } => if user.youtube_url() is .Some(url) { m.menu = .None; m.jobs.push(.OpenUrl { url }) } else {
             m.card = .Some(user.clone())
             m.profile = .None
             m.menu = .None
@@ -191,6 +191,11 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .EditText { part, text } => edit_text(mut m, part, text)
         .SaveRule => save_rule(mut m)
         .RunOn { template, id } => run_on(mut m, template, id)
+        .AddYouTube => start_tie(mut m)
+        .DropYouTube => { m.popup = .None; untie(mut m) }
+        .YouTubeKeyDraft { text } => m.youtube_draft = text.clone()
+        .SaveYouTubeKey => save_youtube_key(mut m)
+        .ForgetYouTubeKey => { m.tied.clear(); m.jobs.push(.KeepYouTubeKey { key: "" }) }
     }
 }
 
@@ -199,6 +204,7 @@ priv fn log_out(mut m: Model) {
     m.jobs.push(.Logout)
     m.jobs.push(.ForgetAccount)
     m.follows.clear()
+    m.tied.clear()
     m.whispers.clear()
     m.log.clear()
     m.hits.clear()
@@ -274,6 +280,7 @@ priv fn submit(mut m: Model) {
 
 /// Carries out what a finished text says: a command of Lurkn's, or a message. Answers whether it did.
 priv fn dispatch(mut m: Model, text: str, reply_to: Option<lurkn.core.MessageId>) -> bool {
+    if text == "/youtube" || text.starts_with("/youtube ") { return tie(mut m, text[8..text.len()].trim().clone()) }
     match lurkn.core.parse_slash(text) {
         .Usage(how) => { m.error = "Usage: $how"; return false }
         .Run(.Whisper { login, body }) => {
@@ -296,11 +303,15 @@ priv fn dispatch(mut m: Model, text: str, reply_to: Option<lurkn.core.MessageId>
 
 const UNKNOWN_SLASH: str = "Twitch drops slash commands that apps send. Lurkn does not know this one."
 
+priv fn from_youtube(m: Model, id: str) -> bool { if m.find(id) is .Some(x) { x.platform is .YouTube } else { false } }
+
 /// One of the reader's commands, about the message `id`. The draft stays as it is.
 priv fn run_on(mut m: Model, template: str, id: str) {
     m.menu = .None
     if m.sending || !(m.phase is .Ready) || m.channel is .None { return }
     let .Some(message) = m.find(id) else { return }
+    // Its author is nobody on Twitch, where the command would go.
+    if message.platform is .YouTube { return }
     let known = vars(m)
     known.user_name = message.author.login.as_str().to_owned()
     known.user_id = message.author.id.text.clone()
@@ -373,7 +384,7 @@ priv fn suggest(mut m: Model) {
             while i > 0 {
                 i -= 1
                 let a = m.log[i].author.clone()
-                if !a.id.text.is_empty() && !items.contains(a.display_name) { items.push(a.display_name) }
+                if m.log[i].platform is .Twitch && !a.id.text.is_empty() && !items.contains(a.display_name) { items.push(a.display_name) }
             }
         }
         .Command => {
@@ -382,6 +393,7 @@ priv fn suggest(mut m: Model) {
         }
         .Slash => {
             items.push("w")
+            items.push("youtube")
             if m.can_moderate() { for name in lurkn.core.MODERATOR_COMMANDS { items.push(name.clone()) } }
             for c in m.settings.commands { if c.trigger.starts_with("/") { items.push(c.trigger[1..c.trigger.len()].clone()) } }
         }

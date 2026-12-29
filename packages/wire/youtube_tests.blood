@@ -1,0 +1,30 @@
+namespace lurkn.wire
+
+const PAGE: str = r#"{"kind":"youtube#liveChatMessageListResponse","pollingIntervalMillis":5150,"nextPageToken":"N1","pageInfo":{"totalResults":5},"items":[
+{"id":"A","snippet":{"type":"textMessageEvent","liveChatId":"C","publishedAt":"2026-12-29T19:00:00.123456+00:00","hasDisplayContent":true,"displayMessage":"hi https://a.example/x","textMessageDetails":{"messageText":"hi"}},"authorDetails":{"channelId":"UC1","displayName":"@Kai","isChatOwner":false}},
+{"id":"B","snippet":{"type":"superChatEvent","publishedAt":"2026-12-29T19:00:01Z","displayMessage":"5 from Kai: wow","superChatDetails":{"amountMicros":"5000000","amountDisplayString":"€5.00","userComment":"wow"}},"authorDetails":{"channelId":"UC1","displayName":"@Kai"}},
+{"id":"C","snippet":{"type":"messageDeletedEvent","messageDeletedDetails":{"deletedMessageId":"A"}}},
+{"id":"D","snippet":{"type":"userBannedEvent","userBannedDetails":{"bannedUserDetails":{"channelId":"UC1"},"banType":"permanent"}}},
+{"id":"E","snippet":{"type":"somethingNew","displayMessage":"?"}}]}"#
+
+test "a page of YouTube chat" {
+    let p = parse_youtube_page(PAGE, user_id("10"))?
+    assert p.next == "N1" && p.wait_ms == 5150 && !p.ended && p.events.len() == 4
+    assert p.events[0] is .Message(m) && m.platform is .YouTube && m.id.text == "youtube:A" && m.channel_id.text == "10"
+    assert p.events[0] is .Message(m) && m.author.display_name == "@Kai" && m.sent_at_ms > 1_700_000_000_000 && m.tokens.len() == 2 && m.tokens[1] is .Link
+    assert p.events[1] is .Message(m) && m.raw_text == "wow" && m.event is .Some(e) && e.text == "Super Chat €5.00"
+    assert p.events[2] is .Deleted(id) && id.text == "youtube:A"
+    assert p.events[3] is .Banned(u) && u.text == "youtube:UC1"
+}
+
+test "the end of a stream, and answers that are none" {
+    assert parse_youtube_page(r#"{"offlineAt":"2026-12-29T19:00:00Z","items":[]}"#, user_id("1"))?.ended
+    assert parse_youtube_page(r#"{"items":[{"id":"x","snippet":{"type":"chatEndedEvent"}}]}"#, user_id("1"))?.ended
+    assert (try parse_youtube_page("<html>", user_id("1"))) is .Err(_)
+}
+
+test "a stream by its video" {
+    assert parse_youtube_stream(r#"{"items":[{"id":"v","snippet":{"channelTitle":"Lofi"},"liveStreamingDetails":{"activeLiveChatId":"Cg0K","concurrentViewers":"5"}}]}"#)? == .Some(YouTubeStream { name: "Lofi", chat: "Cg0K" })
+    assert parse_youtube_stream(r#"{"items":[{"id":"v","snippet":{"channelTitle":"Old"}}]}"#)? is .Some(s) && s.chat.is_empty()
+    assert parse_youtube_stream(r#"{"items":[]}"#)? is .None
+}

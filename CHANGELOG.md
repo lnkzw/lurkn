@@ -19,6 +19,8 @@ been audited. The first start takes over the settings of an earlier Lurkn.
 - Settings in six parts, with a search and a preview of the chat.
 - Emoji in colour, in chat and where you type.
 - Whispers and moderation can be allowed later, without logging out.
+- The live chat of a YouTube stream beside the one of a channel, for reading: type `/youtube` and the
+  link. It needs a free API key of your own, and new messages come about every ten seconds.
 - Activity of every channel you read lately in one list.
 - Chat beside the player in the browser has its own font, size, width and side, set right there. It
   connects again by itself after Lurkn restarts.
@@ -34,6 +36,7 @@ been audited. The first start takes over the settings of an earlier Lurkn.
 ### Known gaps
 
 - Emoji need a font with pictures, such as Noto Color Emoji. Without one they show as a box.
+- YouTube chat shows in the window only, not yet in the browser or the OBS overlay.
 - No screen reader support, and no input methods on Wayland.
 
 ## [0.1.2] and earlier

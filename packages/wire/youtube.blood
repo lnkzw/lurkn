@@ -1,0 +1,107 @@
+/// YouTube's live chat, as its Data API sends it.
+namespace lurkn.wire
+
+@derive(std.Eq, std.Show)
+pub enum YouTubeEvent {
+    Message { message: lurkn.core.ChatMessage }
+    Deleted { id: lurkn.core.MessageId }
+    Banned { user: lurkn.core.UserId }
+}
+
+/// One answer: what happened, and how to ask for what happens next.
+@derive(std.Eq, std.Show)
+pub struct YouTubePage { pub events: Vec<YouTubeEvent>, pub next: str, pub wait_ms: i64, pub ended: bool }
+
+/// A stream by its link. `chat` is empty when it has no live chat.
+@derive(std.Eq, std.Show)
+pub struct YouTubeStream { pub name: str, pub chat: str }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Page { next_page_token: str = "", polling_interval_millis: i64 = 0, offline_at: str = "", items: Vec<Item> = [] }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Item { id: str = "", snippet: Snippet = Snippet {}, author_details: Author = Author {} }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Snippet {
+    @std.Json(rename: "type")
+    kind: str = ""
+    published_at: str = "", display_message: str = ""
+    super_chat_details: Paid = Paid {}, super_sticker_details: Paid = Paid {}
+    message_deleted_details: Gone = Gone {}, user_banned_details: Ban = Ban {}
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Author { channel_id: str = "", display_name: str = "" }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Paid { amount_display_string: str = "", user_comment: str = "" }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Gone { deleted_message_id: str = "" }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Ban { banned_user_details: Author = Author {} }
+
+pub fn parse_youtube_page(body: str, channel: lurkn.core.UserId) -> YouTubePage fails { Unreadable } {
+    let p = std.json.decode<Page>(body) ?? fail Unreadable {}
+    let out = YouTubePage { events: [], next: p.next_page_token.clone(), wait_ms: p.polling_interval_millis, ended: !p.offline_at.is_empty() }
+    for i in p.items {
+        if i.snippet.kind == "chatEndedEvent" { out.ended = true; continue }
+        if event_of(i, channel) is .Some(e) { out.events.push(e) }
+    }
+    out
+}
+
+priv fn event_of(i: Item, channel: lurkn.core.UserId) -> Option<YouTubeEvent> {
+    let s = i.snippet
+    match s.kind {
+        "messageDeletedEvent" => return .Some(.Deleted(message_id(s.message_deleted_details.deleted_message_id)))
+        "userBannedEvent" => return .Some(.Banned(lurkn.core.youtube_author(s.user_banned_details.banned_user_details.channel_id, "").id))
+        _ => ()
+    }
+    if i.id.is_empty() { return .None }
+    let text = s.display_message.clone()
+    let event: Option<lurkn.core.ChannelEvent> = .None
+    match s.kind {
+        "textMessageEvent" => ()
+        "superChatEvent" => {
+            text = s.super_chat_details.user_comment.clone()
+            event = .Some(lurkn.core.ChannelEvent { kind: .Cheer, text: "Super Chat ${s.super_chat_details.amount_display_string}" })
+        }
+        "superStickerEvent" => { text = ""; event = .Some(lurkn.core.ChannelEvent { kind: .Cheer, text: "Super Sticker ${s.super_sticker_details.amount_display_string}" }) }
+        "newSponsorEvent" | "memberMilestoneChatEvent" => { text = ""; event = .Some(lurkn.core.ChannelEvent { kind: .Sub, text: s.display_message.clone() }) }
+        "membershipGiftingEvent" => { text = ""; event = .Some(lurkn.core.ChannelEvent { kind: .CommunityGift, text: s.display_message.clone() }) }
+        "giftEvent" => { text = ""; event = .Some(lurkn.core.ChannelEvent { kind: .Cheer, text: s.display_message.clone() }) }
+        // What each member hears of a gift, polls, and whatever comes later.
+        _ => return .None
+    }
+    if text.trim().is_empty() && event is .None { return .None }
+    if event is .Some(e) && e.text.trim().is_empty() { return .None }
+    .Some(.Message(lurkn.core.ChatMessage {
+        id: message_id(i.id), channel_id: channel.clone(), author: lurkn.core.youtube_author(i.author_details.channel_id, i.author_details.display_name)
+        tokens: split_links(text), raw_text: text, sent_at_ms: lurkn.core.parse_time_ms(s.published_at) ?? 0, event, platform: .YouTube
+    }))
+}
+
+priv fn message_id(id: str) -> lurkn.core.MessageId { lurkn.core.MessageId { text: "youtube:$id" } }
+
+@derive(std.Json)
+priv struct Videos { items: Vec<Video> = [] }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Video { snippet: VideoSnippet = VideoSnippet {}, live_streaming_details: Live = Live {} }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct VideoSnippet { channel_title: str = "" }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Live { active_live_chat_id: str = "" }
+
+/// `None` when there is no such video.
+pub fn parse_youtube_stream(body: str) -> Option<YouTubeStream> fails { Unreadable } {
+    let v = std.json.decode<Videos>(body) ?? fail Unreadable {}
+    if v.items.is_empty() { return .None }
+    .Some(YouTubeStream { name: v.items[0].snippet.channel_title.clone(), chat: v.items[0].live_streaming_details.active_live_chat_id.clone() })
+}

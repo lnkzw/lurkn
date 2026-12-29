@@ -1,0 +1,22 @@
+namespace lurkn.core
+
+test "a stream is known by any of its links" {
+    for link in ["https://www.youtube.com/watch?v=rFZHOHl-L8A", "https://youtube.com/watch?app=desktop&v=rFZHOHl-L8A&t=5", "youtu.be/rFZHOHl-L8A?si=x"
+        "https://m.youtube.com/live/rFZHOHl-L8A", "https://studio.youtube.com/live_chat?v=rFZHOHl-L8A", " rFZHOHl-L8A "] {
+        assert youtube_video(link) == .Some("rFZHOHl-L8A")
+    }
+    for link in ["", "https://evil.example/watch?v=rFZHOHl-L8A", "https://notyoutube.com/watch?v=rFZHOHl-L8A", "https://youtube.com/watch?v=short", "https://youtube.com/@name/live", "schöööön"] {
+        assert youtube_video(link) is .None
+    }
+}
+
+test "people on YouTube are never mistaken for people on Twitch" {
+    let kai = youtube_author("UC123", "@Kai-Müller")
+    assert kai.login.as_str() == "yt_kaimller" && kai.display_name == "@Kai-Müller"
+    assert kai.youtube_url() == .Some("https://www.youtube.com/channel/UC123")
+    assert youtube_author("UC1", "@abcdefghijklmnopqrstuvwxyz0123").login.as_str() == "yt_abcdefghijklmnopqrstuv"
+    assert youtube_author("UC1", "Привет").login.as_str() == "yt_viewer"
+    assert youtube_author("UC1/../x", "@a").youtube_url() is .None
+    let twitch = ChatAuthor { id: UserId { text: "12" }, login: Login.parse("kai") ?? return, display_name: "Kai" }
+    assert twitch.youtube_url() is .None
+}

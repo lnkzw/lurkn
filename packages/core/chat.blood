@@ -100,6 +100,7 @@ pub struct ChatMessage {
     pub event: Option<ChannelEvent> = .None
     pub highlighted: bool = false
     pub highlight_color: Option<Rgb> = .None
+    pub platform: Platform = .Twitch
 }
 
 /// Milliseconds since the epoch for an RFC 3339 stamp, `None` when it is not one.

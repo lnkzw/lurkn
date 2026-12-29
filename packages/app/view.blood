@@ -37,6 +37,8 @@ pub struct App {
     zone_s: i64 = 0
     /// The session is in a file, for want of a keyring. The settings say so.
     in_file: bool = false
+    /// The key for YouTube, for the tasks that ask there.
+    youtube_key: str = ""
     /// Where the pointer opened a menu.
     at_x: f32 = 0.0
     at_y: f32 = 0.0
@@ -470,6 +472,7 @@ fn notes(m: lurkn.state.Model, l: Look) -> Vec<Note> {
         .Waiting { attempt } => out.push(Note { text: l.t("Reconnecting… ($attempt)"), ink: l.p.warn })
         .Stopped { why } => out.push(Note { text: l.t(why), ink: l.p.warn })
     }
+    if m.youtube() is .Some(t) { out.push(Note { text: if t.name.is_empty() { l.t("YouTube: connecting…") } else { "+ YouTube: ${t.name}" }, ink: l.p.text_dim }) }
     for name in m.room.labels() { out.push(Note { text: l.t(name), ink: l.p.text_dim }) }
     let filters = m.filter_names()
     // A filtered chat that goes quiet looks like a broken one.
@@ -651,6 +654,8 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
         words_into(mut v, mut out, "${e.text} ", Atom { ink: l.p.text, face: ui.FACE_SEMIBOLD }, l)
     }
     if !(m.kind is .System) && (!m.tokens.is_empty() || m.event is .None) {
+        // Google asks that each piece from YouTube is marked as such.
+        if m.platform is .YouTube { words_into(mut v, mut out, "YouTube ", Atom { ink: l.danger, face: ui.FACE_SEMIBOLD, scale: SMALL }, l) }
         if s.show_badges {
             for b in m.author.badges {
                 let small = b.url_1x.clone() ?? continue
@@ -786,8 +791,10 @@ fn reactions(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, l: Look) {
     let id = m.id.text.clone()
     v.row("reactions", ui.Box { justify: .End, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
         v.row("bar", ui.Box { w: .Hug, h: .Fixed { pt: SIGN_SIDE }, style: st }) { mut v =>
-            sign_button(mut v, "reply", .Reply, "Reply", false, l, .Reply { id: id.clone() })
-            sign_button(mut v, "mention", .At, "Mention", false, l, .Insert { word: "@${m.author.display_name}" })
+            if m.platform is .Twitch {
+                sign_button(mut v, "reply", .Reply, "Reply", false, l, .Reply { id: id.clone() })
+                sign_button(mut v, "mention", .At, "Mention", false, l, .Insert { word: "@${m.author.display_name}" })
+            }
             opener(mut v, "more", .Dots, "Menu", l, .Menu { id: id.clone() })
         }
     }
@@ -914,6 +921,7 @@ pub fn app_entries(m: lurkn.state.Model) -> Vec<Entry> {
         let login = c.channel.user.login.clone()
         if !m.settings.window.show_header { out.push(Entry { label: "Watch the stream", hint: "Ctrl O", msg: .Watch { login: login.as_str().to_owned() } }) }
         out.push(Entry { label: "Open channel on Twitch", msg: .OpenUrl { url: lurkn.core.twitch_channel_url(login) } })
+        out.push(if m.youtube() is .Some { Entry { label: "Remove YouTube chat", msg: .DropYouTube } } else { Entry { label: "Add YouTube chat…", msg: .AddYouTube } })
     }
     for i in 0..m.settings.filters.len() {
         let f = m.settings.filters[i].clone()
@@ -965,6 +973,13 @@ pub fn message_entries(m: lurkn.state.Model, id: str, marked: str) -> Vec<Entry>
             out.push(Entry { label: "Copy link", msg: .Copy { text: url.clone() } })
             break
         }
+    }
+    if message.platform is .YouTube {
+        // Lurkn only reads there, and Twitch does not know these people.
+        out.push(Entry { label: "Copy message", msg: .Copy { text: message.raw_text.clone() } })
+        if who.youtube_url() is .Some(url) { out.push(Entry { label: "Open channel on YouTube", group: true, msg: .OpenUrl { url } }) }
+        out.push(Entry { label: "Ignore $name", msg: .Ignore { login } })
+        return out
     }
     let peer = lurkn.core.User { id: who.id.clone(), login: who.login.clone(), display_name: name.clone() }
     out.push(Entry { label: "Reply to $name", msg: .Reply { id: id.clone() } })

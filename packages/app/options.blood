@@ -193,7 +193,7 @@ fn chips(mut v: ui.View<Ui>, key: str, list: Vec<Chip>, room: f32, l: Look) {
 }
 
 /// Where each setting is, by the words on it.
-const WHERE: [(str, lurkn.state.Section); 52] = [
+const WHERE: [(str, lurkn.state.Section); 53] = [
     ("Like the system", .Look), ("Open themes folder", .Look), ("Pictures only", .Look), ("Show offline channels", .Look)
     ("Emotes", .Look), ("Another font, such as Inter", .Look), ("Show header", .Look), ("Show stream title", .Look)
     ("Timestamps", .Chat), ("Badges", .Chat), ("Alternating rows", .Chat), ("Subs, raids and announcements", .Chat)
@@ -205,7 +205,7 @@ const WHERE: [(str, lurkn.state.Section); 52] = [
     ("Highlight a badge", .Rules), ("Never highlight a user", .Rules), ("Ignore a user", .Rules), ("Ignore a phrase", .Rules)
     ("Filter", .Rules), ("Command", .Rules), ("System default", .Streams), ("Own command, %u is the address", .Streams)
     ("A profile of its own for streams", .Streams), ("One window that follows the channel", .Streams), ("Player only", .Streams), ("New browser window", .Streams)
-    ("Watching opens the chat too", .Streams), ("Serve my chat to OBS", .Streams), ("Hide a user", .Streams), ("Log out", .Account)
+    ("Watching opens the chat too", .Streams), ("Serve my chat to OBS", .Streams), ("Hide a user", .Streams), ("API key", .Streams), ("Log out", .Account)
     ("Read and configure", .Account), ("Take over its settings", .Account), ("Add its whispers", .Account), ("Show log", .Account)
 ]
 
@@ -261,11 +261,29 @@ priv fn open_part(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
             switch(mut v, "player", "Player only", s.browser.page is .Player, l, .PlayerPage)
             switch(mut v, "window", "New browser window", s.browser.new_window, l, .NewWindow)
             switch(mut v, "follow", "Watching opens the chat too", s.browser.follow_chat, l, .FollowChat)
+            heading(mut v, "h-youtube", "YOUTUBE CHAT", l)
+            youtube_part(mut v, m, l)
             heading(mut v, "h-obs", "OBS OVERLAY", l)
             overlay_part(mut v, m, l)
         }
         .Account => account_part(mut v, app, l)
     }
+}
+
+/// The reader's own key: one key's allowance would not do for everybody.
+fn youtube_part(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    if m.youtube_key {
+        say(mut v, "youtube-on", l.t("Your API key is saved. Type /youtube and the link of a stream in a chat to read both there."), l.p.text_dim, 12.0, 0)
+        v.row("youtube-drop", ui.Box {}) { mut v => press(mut v, "forget", "Remove the key", .Danger, l, .ForgetYouTubeKey) }
+        return
+    }
+    say(mut v, "youtube-why", l.t("Reads the live chat of a YouTube stream beside the one of a channel. It needs a free API key of your own for YouTube Data API v3, which lasts for about five hours a day."), l.p.text_dim, 12.0, 0)
+    v.row("youtube-key", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        v.field("text", l.t("API key"), m.youtube_draft, framed(mut v, l, 0.0), { move text => act(.YouTubeKeyDraft { text }) })
+        v.on_key(.Enter, ui.Mods {}, act(.SaveYouTubeKey))
+        press(mut v, "save", "Save", .Main, l, .SaveYouTubeKey)
+    }
+    v.row("youtube-make", ui.Box {}) { mut v => button(mut v, "make", "Create a key at Google", l, .OpenUrl { url: lurkn.core.YOUTUBE_KEYS_URL.clone() }) }
 }
 
 /// What a kind of rule is called, what its field asks for, and what it does.

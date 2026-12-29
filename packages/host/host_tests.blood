@@ -65,6 +65,17 @@ test "without a keyring the session goes to a file, and leaves with a logout" {
     }
 }
 
+test "a key for YouTube is kept and removed like the session" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/d")?
+        assert load_youtube_key("/d") is .None
+        save_youtube_key("/d", "K")?
+        assert load_youtube_key("/d") == .Some("K") && secret_place("/d") == .Keyring
+        clear_youtube_key("/d")?
+        assert load_youtube_key("/d") is .None
+    }
+}
+
 test "notification text cannot carry markup" {
     assert escape_markup("<b>&") == "&lt;b&gt;&amp;"
 }

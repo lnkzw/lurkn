@@ -54,6 +54,7 @@ pub fn main() -> u8 {
                 let socket = lurkn.tray.socket_path(std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "") ?? ""
                 app.hidden = start_hidden
                 let _ = lines.files.send(.Log { at_ms: std.sys.Clock.wall().ns / 1_000_000, text: "Lurkn started" })
+                let _ = lines.files.send(.LoadYouTubeKey)
 
                 let code: u8 = scope {
                     let t1 = fork { worker(lines.work, round, to) }

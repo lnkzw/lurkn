@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const FRENCH: [(str, str); 412] = [
+const FRENCH: [(str, str); 434] = [
     ("Dismiss", "Compris")
     ("Lurkn is reading", "Lurkn lit")
     (", not this stream.", ", pas ce stream.")
@@ -414,4 +414,26 @@ const FRENCH: [(str, str); 412] = [
     ("Preview", "Aperçu")
     ("This is how your chat looks.", "Voici à quoi ressemble votre chat.")
     ("and this is a message that names you.", "et voici un message qui vous mentionne.")
+    ("The YouTube chat of {} runs here too", "Le chat YouTube de {} s'affiche aussi ici")
+    ("The YouTube chat has ended.", "Le chat YouTube est terminé.")
+    ("Paste the link of the YouTube stream after /youtube and press Enter", "Collez le lien du stream YouTube après /youtube et appuyez sur Entrée")
+    ("Reading YouTube needs an API key of your own. Settings, Streams, YouTube chat.", "Lire YouTube demande votre propre clé API. Réglages, Streams, Chat YouTube.")
+    ("That does not look like an API key", "Cela ne ressemble pas à une clé API")
+    ("Could not save the YouTube key", "Impossible d'enregistrer la clé YouTube")
+    ("YouTube does not accept the API key. Check it in the settings, and that YouTube Data API v3 is enabled.", "YouTube refuse la clé API. Vérifiez-la dans les réglages, et que YouTube Data API v3 est activée.")
+    ("The YouTube API key has reached its limit for today.", "La clé API YouTube a atteint sa limite du jour.")
+    ("That YouTube video has no live chat.", "Cette vidéo YouTube n'a pas de chat en direct.")
+    ("There is no such YouTube video.", "Cette vidéo YouTube n'existe pas.")
+    ("Could not reach YouTube. Check your connection.", "YouTube est injoignable. Vérifiez votre connexion.")
+    ("YouTube refused ({}).", "YouTube a refusé ({}).")
+    ("Open channel on YouTube", "Ouvrir la chaîne sur YouTube")
+    ("Remove YouTube chat", "Retirer le chat YouTube")
+    ("Add YouTube chat…", "Ajouter un chat YouTube…")
+    ("YouTube: connecting…", "YouTube : connexion…")
+    ("YOUTUBE CHAT", "CHAT YOUTUBE")
+    ("Your API key is saved. Type /youtube and the link of a stream in a chat to read both there.", "Votre clé API est enregistrée. Tapez /youtube et le lien d'un stream dans un chat pour y lire les deux.")
+    ("Remove the key", "Supprimer la clé")
+    ("Reads the live chat of a YouTube stream beside the one of a channel. It needs a free API key of your own for YouTube Data API v3, which lasts for about five hours a day.", "Affiche le chat en direct d'un stream YouTube avec celui d'une chaîne. Il faut votre propre clé API gratuite pour YouTube Data API v3, qui suffit pour environ cinq heures par jour.")
+    ("API key", "Clé API")
+    ("Create a key at Google", "Créer une clé chez Google")
 ]

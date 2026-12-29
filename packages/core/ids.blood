@@ -47,3 +47,6 @@ pub fn normalize_login(raw: str) -> str {
     }
     out
 }
+
+/// Who has a name without one letter a login could hold.
+fn youtube_nobody() -> Login { Login { text: "yt_viewer" } }
