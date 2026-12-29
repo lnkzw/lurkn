@@ -16,6 +16,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .Recall { older } => recall(mut m, older)
         .EmoteQuery { text } => m.emote_query = text.clone()
         .ListAt { position } => { m.settings.sidebar.position = position; settled(mut m) }
+        .StatusBarAt { position } => { m.settings.chat.status_bar_position = position; settled(mut m) }
         .UseBrowser { choice } => { m.settings.browser.choice = choice.clone(); settled(mut m) }
         .UseMode { mode } => { m.settings.browser.mode = mode; settled(mut m) }
         .CommandDraft { text } => m.browser_line = text.clone()
@@ -346,6 +347,7 @@ priv fn flip(mut m: Model, which: Toggle) {
         .ComposerHints => m.settings.chat.show_composer_hints = !m.settings.chat.show_composer_hints
         .CommandButton => m.settings.chat.show_command_button = !m.settings.chat.show_command_button
         .SendButton => m.settings.chat.show_send_button = !m.settings.chat.show_send_button
+        .StatusBar => m.settings.chat.show_status_bar = !m.settings.chat.show_status_bar
         .LightTheme => m.settings.theme = if m.settings.theme is .Light { .Dark } else { .Light }
         .Timestamps => m.settings.chat.show_timestamps = !m.settings.chat.show_timestamps
         .Badges => m.settings.chat.show_badges = !m.settings.chat.show_badges

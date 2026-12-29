@@ -16,6 +16,10 @@ pub enum ListPosition { Left, Right, Top }
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
+pub enum StatusBarPosition { Top, Bottom }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
 pub enum EmoteSize { Small, Medium, Large }
 
 pub fn EmoteSize.scale(s: EmoteSize) -> f32 {
@@ -67,6 +71,9 @@ pub struct ChatSettings {
     pub show_composer_hints: bool = true
     pub show_command_button: bool = true
     pub show_send_button: bool = false
+    /// Room modes, active filters and the connection, while there is any of it to tell.
+    pub show_status_bar: bool = true
+    pub status_bar_position: StatusBarPosition = .Bottom
     pub font: ChatFont = .System
     /// A family name, used when `font` is `Custom`.
     pub custom_font: str = ""

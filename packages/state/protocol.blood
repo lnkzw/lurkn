@@ -14,6 +14,7 @@ pub enum Toggle {
     ComposerHints
     CommandButton
     SendButton
+    StatusBar
     LightTheme
     Timestamps
     Badges
@@ -72,6 +73,7 @@ pub enum Msg {
     Recall { older: bool }
     EmoteQuery { text: str }
     ListAt { position: lurkn.core.ListPosition }
+    StatusBarAt { position: lurkn.core.StatusBarPosition }
     UseBrowser { choice: lurkn.core.BrowserChoice }
     UseMode { mode: lurkn.core.LaunchMode }
     CommandDraft { text: str }

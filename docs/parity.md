@@ -14,7 +14,8 @@ dark and light theme · tray icon with menu, which keeps the program when the wi
 channel list left, right or on top, with names or pictures only · hints, command menu, emote
 button and sent-message history at the message field · chat font · import of the original's
 settings · line above unread messages · pinned message, for moderators · jump to the message a reply
-answers · conversation around a chatter in their card.
+answers · conversation around a chatter in their card · status bar with room modes, active filters and connection,
+above or below the chat.
 
 ## Missing because of the platform
 
@@ -29,7 +30,7 @@ answers · conversation around a chatter in their card.
 
 - German translation; the window is in English only
 - Update check and packages for distributions
-- Following the system theme (`system` shows dark), theme files, header font, status bar and its position
+- Following the system theme (`system` shows dark), theme files, header font
 - Settings and activity in windows of their own, hiding the title bar or scrollbars
 - Channel preview, keyboard settings
 - A log file and its view

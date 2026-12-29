@@ -40,7 +40,7 @@ fn heading(mut v: ui.View<Ui>, key: str, text: str, l: Look) {
 }
 
 fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
-    v.field("query", "Channel name", m.search, ui.FieldSpec {}, { move text => act(.SearchDraft { text }) })
+    v.field("query", "Channel name", m.search, framed(mut v, l, 0.0), { move text => act(.SearchDraft { text }) })
     v.on_key(.Enter, ui.Mods {}, act(.Search))
     button(mut v, "go", if m.searching { "Searching…" } else { "Search" }, l, .Search)
     if m.search.trim().is_empty() && !m.hits.is_empty() { heading(mut v, "why", "Like what you follow", l) }
@@ -57,7 +57,7 @@ fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
 }
 
 fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
-    v.field("query", "Search emotes", app.m.emote_query, ui.FieldSpec {}, { move text => act(.EmoteQuery { text }) })
+    v.field("query", "Search emotes", app.m.emote_query, framed(mut v, l, 0.0), { move text => act(.EmoteQuery { text }) })
     let list = app.m.picker()
     if list.is_empty() { say(mut v, "none", "No emote matches that.", l.p.text_dim, 13.0, 0) }
     let base = ink(l.p.surface)
@@ -112,7 +112,7 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
     }
     button(mut v, "back", "All whispers", l, .WhisperList)
     say(mut v, "with", peer.display_name, l.p.text, 14.0, ui.FACE_SEMIBOLD)
-    v.field("draft", "Whisper", m.whisper_draft, ui.FieldSpec {}, { move text => act(.WhisperDraft { text }) })
+    v.field("draft", "Whisper", m.whisper_draft, framed(mut v, l, 0.0), { move text => act(.WhisperDraft { text }) })
     v.on_key(.Enter, ui.Mods {}, act(.WhisperSend))
     // The newest on top, next to where one types.
     let i = m.whispers.len()
@@ -214,7 +214,7 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     switch(mut v, "unread", "Line above unread messages", s.chat.show_unread_divider, l, .UnreadDivider)
     switch(mut v, "header", "Header", s.window.show_header, l, .Header)
     v.row("face", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-        v.field("name", "Chat font, such as Inter", m.font_name, ui.FieldSpec {}, { move text => act(.FontDraft { text }) })
+        v.field("name", "Chat font, such as Inter", m.font_name, framed(mut v, l, 0.0), { move text => act(.FontDraft { text }) })
         v.on_key(.Enter, ui.Mods {}, act(.UseFont))
         button(mut v, "use", "Use", l, .UseFont)
     }
@@ -222,6 +222,14 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     switch(mut v, "hints", "Hints below it", s.chat.show_composer_hints, l, .ComposerHints)
     switch(mut v, "commands-button", "Button for channel commands", s.chat.show_command_button, l, .CommandButton)
     switch(mut v, "send-button", "Send button", s.chat.show_send_button, l, .SendButton)
+    heading(mut v, "h-status", "STATUS BAR", l)
+    switch(mut v, "status", "Show room modes and connection", s.chat.show_status_bar, l, .StatusBar)
+    if s.chat.show_status_bar {
+        v.row("status-at", ui.Box { gap: 6.0 }) { mut v =>
+            chosen(mut v, "top", "Top", s.chat.status_bar_position is .Top, l, .StatusBarAt { position: .Top })
+            chosen(mut v, "bottom", "Bottom", s.chat.status_bar_position is .Bottom, l, .StatusBarAt { position: .Bottom })
+        }
+    }
     heading(mut v, "h-history", "HISTORY", l)
     switch(mut v, "history", "Load recent messages", s.chat.history_on_join, l, .History)
     say(mut v, "history-note", "Recent messages come from recent-messages.robotty.de, which then learns the channel you open.", l.p.text_dim, 11.5, 0)
@@ -287,7 +295,7 @@ fn browsers(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
             chosen(mut v, "b$i", one.name, on, l, .UseBrowser { choice: .Installed { id: one.id.clone() } })
         }
         v.row("own", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.field("line", "Own command, %u is the address", m.browser_line, ui.FieldSpec {}, { move text => act(.CommandDraft { text }) })
+            v.field("line", "Own command, %u is the address", m.browser_line, framed(mut v, l, 0.0), { move text => act(.CommandDraft { text }) })
             let mine: lurkn.state.Msg = .UseBrowser { choice: .Command { line: m.browser_line.trim().clone() } }
             if !m.browser_line.trim().is_empty() {
                 v.on_key(.Enter, ui.Mods {}, act(mine))
@@ -306,7 +314,7 @@ fn browsers(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
 fn rules(mut v: ui.View<Ui>, m: lurkn.state.Model, key: str, label: str, list: lurkn.state.RuleList, l: Look) {
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
         v.row("add", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.field("text", label, m.rule_draft(list), ui.FieldSpec {}, { move text => act(.RuleDraft { list, text }) })
+            v.field("text", label, m.rule_draft(list), framed(mut v, l, 0.0), { move text => act(.RuleDraft { list, text }) })
             v.on_key(.Enter, ui.Mods {}, act(.AddRule { list }))
             button(mut v, "go", "Add", l, .AddRule { list })
         }

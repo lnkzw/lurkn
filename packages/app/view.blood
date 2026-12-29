@@ -44,6 +44,9 @@ const NOTE_H: f32 = 22.0
 const MENU_W: f32 = 236.0
 const MENU_ROW: f32 = 28.0
 const PAD: f32 = 12.0
+/// Between two labels of the status bar, and inside one, both sides together.
+const PILL_GAP: f32 = 5.0
+const PILL_PAD: f32 = 15.0
 
 /// The palette and measures of this frame.
 @derive(Copy)
@@ -130,6 +133,17 @@ fn press(mut v: ui.View<Ui>, key: str, label: str, weight: Weight, l: Look, msg:
         font: ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM, explicit_face: true }
     })
     v.button_styled(key, label, st, act(msg))
+}
+
+/// The look of a text field: a frame that takes the accent colour while one types in it.
+/// `right` is what buttons inside the field need at its end.
+fn framed(mut v: ui.View<Ui>, l: Look, right: f32) -> ui.FieldSpec {
+    let style = v.style(ui.Style {
+        bg: .Some(ink(l.p.background)), radius: 6.0, border_w: 1.0
+        border: .Some(ui.Color.over_srgb(ink(l.p.border), ink(l.p.text), 0.08)), pressed_border: .Some(ink(l.p.accent))
+        pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0 + right, bottom: 0.0 }
+    })
+    ui.FieldSpec { style }
 }
 
 fn button(mut v: ui.View<Ui>, key: str, label: str, l: Look, msg: lurkn.state.Msg) { press(mut v, key, label, .Plain, l, msg) }
@@ -224,6 +238,10 @@ pub fn uptime_text(started_ms: i64, now_ms: i64) -> str {
 /// How much of the window's width the list of channels takes.
 fn list_width(m: lurkn.state.Model) -> f32 {
     if m.settings.sidebar.position is .Top { 0.0 } else if m.settings.sidebar.collapsed { RAIL_W } else { LIST_W }
+}
+
+fn chat_width(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 {
+    v.width() - list_width(m) - (if m.panel is .None && m.card is .None { 0.0 } else { PANEL_W })
 }
 
 /// Opens a menu at the pointer on a right click.
@@ -342,9 +360,11 @@ fn chat(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     v.col("chat", ui.Box { h: .Fill }) { mut v =>
         if m.settings.window.show_header { header(mut v, app, l) }
-        status(mut v, app, l)
+        let bar = m.settings.chat.show_status_bar
+        if bar && m.settings.chat.status_bar_position is .Top { status_bar(mut v, app, l) }
         pinned(mut v, app, l)
         log(mut v, app, l)
+        if bar && m.settings.chat.status_bar_position is .Bottom { status_bar(mut v, app, l) }
         if m.anchor is .Some {
             v.row("jump", ui.Box { h: .Fixed { pt: 32.0 }, justify: .Center }) { mut v =>
                 button(mut v, "newest", if m.unseen > 0 { "${m.unseen} new messages" } else { "Jump to newest" }, l, .Newest)
@@ -396,27 +416,57 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
     }
 }
 
-/// The room's modes and the state of the connection, in words.
-pub fn status_text(m: lurkn.state.Model) -> str {
-    let out: Vec<str> = []
+/// One small label of the status bar.
+struct Pill { text: str, ink: lurkn.core.Rgb }
+
+fn pills(m: lurkn.state.Model, l: Look) -> Vec<Pill> {
+    let out: Vec<Pill> = [Pill { text: std.text.upper(name), ink: l.p.text_dim } for name in m.room.labels()]
+    let accent = lurkn.core.readable(l.p.accent, l.p.surface)
+    let filters = m.filter_names()
+    // A filtered chat that goes quiet looks like a broken one.
+    if !filters.is_empty() { out.push(Pill { text: "FILTERED: ${std.text.join(filters, ", ")}", ink: accent }) }
     match m.link {
         .Idle | .Connected => ()
-        .Connecting => out.push("Connecting to chat…")
-        .Waiting { attempt } => out.push("Chat connection lost, trying again ($attempt)")
-        .Stopped { why } => out.push("Chat stopped: $why")
+        .Connecting => out.push(Pill { text: "CONNECTING…", ink: accent })
+        .Waiting { attempt } => out.push(Pill { text: "RECONNECTING… ($attempt)", ink: accent })
+        .Stopped { why } => out.push(Pill { text: why.clone(), ink: l.p.warn })
     }
-    if m.room.emote_only { out.push("Emotes only") }
-    if m.room.subscriber_only { out.push("Subscribers only") }
-    if m.room.unique_only { out.push("Unique messages") }
-    if m.room.slow_seconds is .Some(s) { out.push("Slow mode ${s}s") }
-    if m.room.follower_minutes is .Some(f) { out.push(if f == 0 { "Followers only" } else { "Followers of $f min" }) }
-    std.text.join(out, " · ")
+    out
 }
 
-fn status(mut v: ui.View<Ui>, app: App, l: Look) {
-    let text = status_text(app.m)
-    if text.is_empty() { return }
-    v.row("status", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "text", text, l.p.warn, 12.0, 0) }
+/// Room modes, active filters and the connection. Not there while there is nothing to tell.
+fn status_bar(mut v: ui.View<Ui>, app: App, l: Look) {
+    let list = pills(app.m, l)
+    if list.is_empty() { return }
+    let font = ui.Font { size_pt: 10.5, face: 0, explicit_face: true }
+    let room = chat_width(mut v, app.m) - 2.0 * PAD
+    // As many to a row as fit.
+    let rows: Vec<Vec<Pill>> = []
+    let used: f32 = 0.0
+    for p in list {
+        let w = std.num.min(v.measure_text(p.text, font) + PILL_PAD, room)
+        if rows.is_empty() || used + PILL_GAP + w > room { rows.push([]); used = w } else { used += PILL_GAP + w }
+        rows[rows.len() - 1].push(p.clone())
+    }
+    let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(ink(l.p.background), ink(l.p.text), 0.04)) })
+    let edge = v.style(ui.Style { bg: .Some(ink(l.p.border)) })
+    v.col("status", ui.Box { style: st }) { mut v =>
+        v.rect("over", ui.Box { h: .Fixed { pt: 1.0 }, style: edge })
+        v.col("rows", ui.Box { gap: PILL_GAP, pad: ui.Insets.xy(PAD, 5.0) }) { mut v =>
+            for r in 0..rows.len() {
+                v.row_ix(r, ui.Box { gap: PILL_GAP }) { mut v =>
+                    for i in 0..rows[r].len() {
+                        let p = rows[r][i]
+                        let dim = p.ink == l.p.text_dim
+                        let line = if dim { ink(l.p.border) } else { ui.Color.over_srgb(ink(l.p.background), ink(p.ink), 0.55) }
+                        let shape = v.style(ui.Style { border_w: 1.0, border: .Some(line), radius: 9.0, pad: ui.Insets.xy(PILL_PAD / 2.0, 1.5) })
+                        v.col_ix(i, ui.Box { w: .Hug, max_w: room, style: shape }) { mut v => say(mut v, "text", p.text, p.ink, 10.5, 0) }
+                    }
+                }
+            }
+        }
+        v.rect("under", ui.Box { h: .Fixed { pt: 1.0 }, style: edge })
+    }
 }
 
 /// What a moderator pinned, above the chat.
@@ -445,7 +495,7 @@ fn unread_line(mut v: ui.View<Ui>, l: Look) {
 
 fn log(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
-    let width = v.width() - list_width(m) - (if m.panel is .None && m.card is .None { 0.0 } else { PANEL_W }) - 2.0 * PAD
+    let width = chat_width(mut v, m) - 2.0 * PAD
     let height = v.height() - (if m.settings.window.show_header { HEADER_H } else { 0.0 }) - (if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }) - COMPOSER_H - 20.0
     let clip = v.style(ui.Style { clip_children: true })
     v.col("log", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(0.0, 6.0), style: clip }) { mut v =>
@@ -783,29 +833,36 @@ fn menu(mut v: ui.View<Ui>, list: Vec<Entry>, x: f32, y: f32, l: Look) {
 
 // ---- Composer ----
 
-pub fn composer_id() -> ui.Id { ui.key("root").child("main").child("body").child("chat").child("composer").child("draft") }
+pub fn composer_id() -> ui.Id { ui.key("root").child("main").child("body").child("chat").child("composer").child("box").child("draft") }
 
 fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     let s = m.settings.chat.clone()
     v.row("composer", ui.Box { gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
         if m.channel is .None { return }
-        v.field("draft", if m.sending { "Sending…" } else { "Send a message" }, m.draft, ui.FieldSpec {}, { move text => act(.Draft { text }) })
-        if m.completions.is_empty() {
-            v.on_key(.Enter, ui.Mods {}, act(.Submit))
-            v.on_key(.Up, ui.Mods {}, act(.Recall { older: true }))
-            v.on_key(.Down, ui.Mods {}, act(.Recall { older: false }))
-        } else {
-            v.on_key(.Enter, ui.Mods {}, act(.AcceptCompletion))
-            v.on_key(.Tab, ui.Mods {}, act(.AcceptCompletion))
-            v.on_key(.Up, ui.Mods {}, act(.MoveCompletion { down: false }))
-            v.on_key(.Down, ui.Mods {}, act(.MoveCompletion { down: true }))
+        let commands = s.show_command_button && !m.quick_commands().is_empty()
+        v.stack("box", ui.Box { h: .Fixed { pt: 34.0 } }) { mut v =>
+            let spec = framed(mut v, l, if commands { 60.0 } else { 32.0 })
+            v.field("draft", if m.sending { "Sending…" } else { "Send a message" }, m.draft, spec, { move text => act(.Draft { text }) })
+            if m.completions.is_empty() {
+                v.on_key(.Enter, ui.Mods {}, act(.Submit))
+                v.on_key(.Up, ui.Mods {}, act(.Recall { older: true }))
+                v.on_key(.Down, ui.Mods {}, act(.Recall { older: false }))
+            } else {
+                v.on_key(.Enter, ui.Mods {}, act(.AcceptCompletion))
+                v.on_key(.Tab, ui.Mods {}, act(.AcceptCompletion))
+                v.on_key(.Up, ui.Mods {}, act(.MoveCompletion { down: false }))
+                v.on_key(.Down, ui.Mods {}, act(.MoveCompletion { down: true }))
+            }
+            v.row("inside", ui.Box { h: .Fill, gap: 2.0, align: .Center, justify: .End, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+                // On the field's own ground.
+                let on_field = l
+                on_field.p.surface = l.p.background
+                glyph(mut v, "emotes", "☺", "Emotes", m.panel is .Emotes, on_field, .Show { panel: .Emotes })
+                if commands { glyph(mut v, "commands", "!", "Channel commands", m.popup is .Commands, on_field, .Open { popup: .Commands }) }
+            }
         }
         let left = lurkn.state.MAX_MESSAGE.to_i64() - lurkn.state.characters(m.draft).to_i64()
         if left < 60 { say(mut v, "left", "$left", if left < 0 { l.p.warn } else { l.p.text_dim }, 12.0, 0) }
-        if s.show_command_button && !m.quick_commands().is_empty() {
-            glyph(mut v, "commands", "!", "Channel commands", m.popup is .Commands, l, .Open { popup: .Commands })
-        }
-        glyph(mut v, "emotes", "☺", "Emotes", m.panel is .Emotes, l, .Show { panel: .Emotes })
         if s.show_send_button { press(mut v, "send", "Send", .Main, l, .Submit) }
     }
     if s.show_composer_hints && m.channel is .Some {

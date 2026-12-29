@@ -49,3 +49,50 @@ test "bytes that are no picture are refused" {
     assert (try decode_art([1, 2, 3, 4])) is .Err
     assert (try decode_art([])) is .Err
 }
+
+priv fn click(mut w: ui.Scene<Ui>, mut app: App, x: f32, y: f32) {
+    for ev in [ui.Input.Down { x, y }, ui.Input.Up { x, y }] {
+        w.input_with(mut app, ev, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => {
+            if msg is .Act { msg: what } { a.m.act(what) }
+            cmds
+        } })
+    }
+}
+
+/// Draws a frame, since what lies where is known only from the last one.
+priv fn shown(mut w: ui.Scene<Ui>, app: App) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, { a, mut v => draw(a, mut v) })
+}
+
+test "the buttons inside the message field leave the rest of it for typing" {
+    let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
+    let settings = lurkn.core.Settings { commands: [lurkn.core.CustomCommand { trigger: "!hi", template: "hi", in_menu: true }] }
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
+    m.hear(.LoggedIn { me })
+    m.act(.Flip { which: .ComposerHints })
+    let app = App { m, pictures: Map.new() }
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let .Some(field) = w.rect_of(composer_id()) else { std.test.fail_msg("no field"); return }
+    let y = field.y + field.h / 2.0
+    click(mut w, mut app, field.x + field.w / 2.0, y)
+    assert w.focused() == composer_id()
+    w.input_with(mut app, .Focus { id: ui.Id.none() }, { a, mut v => draw(a, mut v) }, { mut _a, move _m, move c => c })
+    // Right before the buttons it is still the field.
+    click(mut w, mut app, field.x + field.w - 70.0, y)
+    assert w.focused() == composer_id()
+    let inside = ui.key("root").child("main").child("body").child("chat").child("composer").child("box").child("inside")
+    let .Some(commands) = w.rect_of(inside.child("commands")) else { std.test.fail_msg("no command button"); return }
+    let .Some(emotes) = w.rect_of(inside.child("emotes")) else { std.test.fail_msg("no emote button"); return }
+    assert emotes.x > field.x + field.w - 70.0 && commands.right() < field.right()
+    click(mut w, mut app, commands.x + commands.w / 2.0, y)
+    assert app.m.popup is .Commands
+    shown(mut w, app)
+    // A click beside the menu only closes it.
+    click(mut w, mut app, field.x + 20.0, 300.0)
+    assert app.m.popup is .None
+    shown(mut w, app)
+    click(mut w, mut app, emotes.x + emotes.w / 2.0, y)
+    assert app.m.panel is .Emotes
+}

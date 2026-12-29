@@ -107,3 +107,12 @@ test "a settings file of the original Lurkn loads" {
     assert s.sidebar.position is .Right && s.sidebar.collapsed && s.commands.is_empty()
     assert s.browser.choice is .Installed { id } && id == "chromium.desktop" && s.browser.mode is .App
 }
+
+test "a room's modes are named in short, and only those that are on" {
+    assert RoomState {}.labels().is_empty()
+    let all = RoomState { emote_only: true, subscriber_only: true, unique_only: true, slow_seconds: .Some(10), follower_minutes: .Some(0) }
+    assert all.labels() == ["Emote only", "Subs only", "Followers only", "Slow 10s", "Unique only"]
+    assert RoomState { follower_minutes: .Some(10) }.labels() == ["Followers 10m+"]
+    assert RoomState { follower_minutes: .Some(60) }.labels() == ["Followers 1h+"]
+    assert RoomState { follower_minutes: .Some(90) }.labels() == ["Followers 90m+"]
+}

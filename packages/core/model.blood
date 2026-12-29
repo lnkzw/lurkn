@@ -79,6 +79,19 @@ pub struct RoomState {
     pub follower_minutes: Option<u32> = .None
 }
 
+/// The modes that are on, each in as few words as fit a small label.
+pub fn RoomState.labels(r: RoomState) -> Vec<str> {
+    let out: Vec<str> = []
+    if r.emote_only { out.push("Emote only") }
+    if r.subscriber_only { out.push("Subs only") }
+    if r.follower_minutes is .Some(n) {
+        out.push(if n == 0 { "Followers only" } else if n % 60 == 0 { "Followers ${n / 60}h+" } else { "Followers ${n}m+" })
+    }
+    if r.slow_seconds is .Some(s) { out.push("Slow ${s}s") }
+    if r.unique_only { out.push("Unique only") }
+    out
+}
+
 /// Live channels first, most watched at the top; then the rest by name.
 pub fn sort_follows(mut list: Vec<FollowedChannel>) {
     list.sort_by { (a: FollowedChannel, b: FollowedChannel) -> Ordering => follow_order(a, b) }

@@ -167,6 +167,17 @@ priv fn filters_of(s: lurkn.core.Settings) -> Vec<lurkn.core.Filter> {
     out
 }
 
+/// The names of the filters that work on the chat; one without a name goes by its place.
+pub fn Model.filter_names(m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in m.settings.filters {
+        if !f.enabled { continue }
+        let _ = lurkn.core.Filter.parse(f.expression) ?? continue
+        out.push(if f.name.trim().is_empty() { "#${out.len() + 1}" } else { f.name.trim().clone() })
+    }
+    out
+}
+
 /// Whether the reader may moderate the open channel: their own, or one that made them a moderator.
 pub fn Model.can_moderate(m: Model) -> bool {
     let .Some(c) = m.channel else { return false }

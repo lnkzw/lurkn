@@ -487,3 +487,21 @@ test "a folded pin stays folded until another one comes; an ignored author's nev
     m.settings.ignores.users = []
     assert m.pinned() is .Some
 }
+
+test "the status bar names the filters that work, and its place is saved" {
+    let settings = lurkn.core.Settings { filters: [
+        lurkn.core.ChatFilter { name: "Long ones", expression: "message.length > 5" }
+        lurkn.core.ChatFilter { name: "Off", expression: "message.length > 5", enabled: false }
+        lurkn.core.ChatFilter { name: "Broken", expression: "message.content contains" }
+        lurkn.core.ChatFilter { name: " ", expression: "message.length > 5" }
+    ] }
+    let m = Model.new(key(), settings, [], .None, [])
+    assert m.filter_names() == ["Long ones", "#2"]
+    m.act(.StatusBarAt { position: .Top })
+    m.act(.Flip { which: .StatusBar })
+    let saved = false
+    for j in m.take_jobs() {
+        if j is .SaveSettings { settings } { saved = settings.chat.status_bar_position is .Top && !settings.chat.show_status_bar }
+    }
+    assert saved
+}
