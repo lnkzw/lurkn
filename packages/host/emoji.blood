@@ -1,0 +1,286 @@
+/// Emoji from the colour font of this computer. The window toolkit draws none on Linux, but such a
+/// font holds a finished PNG for each, which can be shown like any other picture.
+namespace lurkn.host
+
+/// What of the font has to be looked through. The pictures stay in the file.
+pub struct EmojiFont { path: str, cmap: Vec<u8>, gsub: Vec<u8>, places: Vec<u8>, art_at: u64, art_len: u64 }
+
+/// No emoji is nearly as big; a broken font stops here.
+const MAX_ART: u64 = 200_000
+const MAX_TABLE: u64 = 4_000_000
+const MAX_FONT: u64 = 40_000_000
+
+// Numbers in font files have the high byte first. Outside of the table everything reads as 0.
+priv fn n16(b: [u8], at: u64) -> u64 { if at + 2 > b.len() { 0 } else { b[at].to_u64() * 256 + b[at + 1].to_u64() } }
+priv fn n32(b: [u8], at: u64) -> u64 { n16(b, at) * 65536 + n16(b, at + 2) }
+
+const T_CMAP: u64 = 0x636D6170
+const T_GSUB: u64 = 0x47535542
+const T_CBLC: u64 = 0x43424C43
+const T_CBDT: u64 = 0x43424454
+
+/// Where a table starts and how long it is.
+priv fn table_in(head: [u8], tag: u64) -> Option<(u64, u64)> {
+    for i in 0..n16(head, 4) { if n32(head, 12 + i * 16) == tag { return .Some((n32(head, 20 + i * 16), n32(head, 24 + i * 16))) } }
+    .None
+}
+
+/// The first colour font that holds pictures. Newer ones may hold only drawings, which are no use here.
+pub fn find_emoji_font() -> Option<EmojiFont> needs { std.sys.Fs, std.sys.Process } {
+    let cmd = std.sys.command("fc-list")
+    cmd.args = [":color=true", "file"]
+    cmd.timeout_ns = 5_000_000_000
+    let out = std.sys.Process.run(cmd) ?? return .None
+    for line in out.stdout.split("\n") {
+        let end = line.find(": ") ?? continue
+        if (try open_emoji_font(line[0..end].clone())) is .Ok(.Some(f)) { return .Some(f) }
+    }
+    .None
+}
+
+pub fn open_emoji_font(path: str) -> Option<EmojiFont> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    let first = std.sys.Fs.read_exact_at(fd, 0, 12)?
+    let head = std.sys.Fs.read_exact_at(fd, 0, 12 + n16(first, 4) * 16)?
+    let .Some(cmap) = table_in(head, T_CMAP) else { return .None }
+    let .Some(places) = table_in(head, T_CBLC) else { return .None }
+    let .Some(art) = table_in(head, T_CBDT) else { return .None }
+    let gsub = table_in(head, T_GSUB) ?? (0, 0)
+    if cmap.1 > MAX_TABLE || places.1 > MAX_TABLE || gsub.1 > MAX_TABLE { return .None }
+    .Some(EmojiFont {
+        path: path.clone(), cmap: std.sys.Fs.read_exact_at(fd, cmap.0, cmap.1)?, gsub: std.sys.Fs.read_exact_at(fd, gsub.0, gsub.1)?
+        places: std.sys.Fs.read_exact_at(fd, places.0, places.1)?, art_at: art.0, art_len: art.1
+    })
+}
+
+/// The PNG of one emoji.
+pub fn emoji_png(f: EmojiFont, emoji: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let (at, len) = art_place(f, emoji)?
+    if len > MAX_ART || len < 5 || at + len > f.art_len { return .None }
+    let fd = std.sys.Fs.open(f.path, .Read) ?? return .None
+    defer { std.sys.Fs.close_quiet(move fd) }
+    let raw = std.sys.Fs.read_exact_at(fd, f.art_at + at, len) ?? return .None
+    // Measures of the picture come first, in one of three lengths.
+    for skip in [5u64, 8, 0] {
+        if n32(raw, skip + 4) == 0x89504E47 {
+            let end = skip + 4 + n32(raw, skip)
+            return if end <= raw.len() { .Some(raw[skip + 4..end].to_vec()) } else { .None }
+        }
+    }
+    .None
+}
+
+/// Where the picture lies in the table of pictures, and how long it is.
+pub fn art_place(f: EmojiFont, emoji: str) -> Option<(u64, u64)> {
+    let groups = char_groups(f.cmap)
+    let glyphs: Vec<u64> = []
+    for c in emoji.chars() { if c != 0xFE0F { glyphs.push(glyph_of(groups, c.to_u64())) } }
+    let one = joined(f.gsub, glyphs)
+    if one.is_empty() || one[0] == 0 { return .None }
+    // Where the font does not know a combination, its first part stands for it.
+    strike_place(f.places, one[0])
+}
+
+/// Signs `from..=to` are the glyphs from `glyph` on.
+@derive(Copy)
+struct Group { from: u64, to: u64, glyph: u64 }
+
+priv fn glyph_of(groups: Vec<Group>, c: u64) -> u64 {
+    for g in groups { if c >= g.from && c <= g.to { return g.glyph + c - g.from } }
+    0
+}
+
+/// Which glyph every sign has, from the fullest table the font offers.
+priv fn char_groups(cmap: [u8]) -> Vec<Group> {
+    let small: u64 = 0
+    for i in 0..n16(cmap, 2) {
+        let (platform, encoding, at) = (n16(cmap, 4 + i * 8), n16(cmap, 6 + i * 8), n32(cmap, 8 + i * 8))
+        // Unicode only: others count signs in their own way.
+        if platform != 0 && !(platform == 3 && (encoding == 1 || encoding == 10)) { continue }
+        if n16(cmap, at) == 12 {
+            let most = std.num.min(n32(cmap, at + 12), cmap.len() / 12)
+            return [Group { from: n32(cmap, at + 16 + k * 12), to: n32(cmap, at + 20 + k * 12), glyph: n32(cmap, at + 24 + k * 12) } for k in 0..most]
+        }
+        if n16(cmap, at) == 4 { small = at }
+    }
+    if small == 0 { [] } else { small_groups(cmap, small) }
+}
+
+/// The table for signs up to U+FFFF: segments with a distance, or with a list of glyphs.
+priv fn small_groups(cmap: [u8], at: u64) -> Vec<Group> {
+    let out: Vec<Group> = []
+    let n = n16(cmap, at + 6) / 2
+    for i in 0..n {
+        let to = n16(cmap, at + 14 + i * 2)
+        let from = n16(cmap, at + 16 + n * 2 + i * 2)
+        let delta = n16(cmap, at + 16 + n * 4 + i * 2)
+        let offset_at = at + 16 + n * 6 + i * 2
+        let offset = n16(cmap, offset_at)
+        if from > to || from == 0xFFFF { continue }
+        for c in from..=to {
+            let glyph = if offset == 0 { (c + delta) % 65536 } else {
+                let raw = n16(cmap, offset_at + offset + (c - from) * 2)
+                if raw == 0 { 0 } else { (raw + delta) % 65536 }
+            }
+            if glyph == 0 { continue }
+            let last = out.len()
+            if last > 0 && out[last - 1].to + 1 == c && out[last - 1].glyph + c - out[last - 1].from == glyph { out[last - 1].to = c } else {
+                out.push(Group { from: c, to: c, glyph })
+            }
+        }
+    }
+    out
+}
+
+/// Glyphs after the font's ligatures: a flag, a skin tone or a family become one.
+priv fn joined(gsub: [u8], given: Vec<u64>) -> Vec<u64> {
+    let glyphs = given.clone()
+    let list = n16(gsub, 8)
+    for i in 0..n16(gsub, list) {
+        let lookup = list + n16(gsub, list + 2 + i * 2)
+        let kind = n16(gsub, lookup)
+        for k in 0..n16(gsub, lookup + 4) {
+            let sub = lookup + n16(gsub, lookup + 6 + k * 2)
+            // 7 only points to a table farther away.
+            let far = kind == 7 && n16(gsub, sub + 2) == 4
+            if far { sub += n32(gsub, sub + 4) }
+            if kind != 4 && !far { continue }
+            let out: Vec<u64> = []
+            let at: u64 = 0
+            while at < glyphs.len() {
+                let (glyph, used) = ligature(gsub, sub, glyphs, at)
+                out.push(glyph)
+                at += used
+            }
+            glyphs = out
+        }
+    }
+    glyphs
+}
+
+/// The glyph that stands at `at` and how many it takes the place of.
+priv fn ligature(gsub: [u8], sub: u64, glyphs: Vec<u64>, at: u64) -> (u64, u64) {
+    let .Some(ix) = covered(gsub, sub + n16(gsub, sub + 2), glyphs[at]) else { return (glyphs[at], 1) }
+    let set = sub + n16(gsub, sub + 6 + ix * 2)
+    for i in 0..n16(gsub, set) {
+        let one = set + n16(gsub, set + 2 + i * 2)
+        let parts = n16(gsub, one + 2)
+        if parts == 0 || at + parts > glyphs.len() { continue }
+        let same = true
+        for p in 1..parts { if n16(gsub, one + 4 + (p - 1) * 2) != glyphs[at + p] { same = false; break } }
+        if same { return (n16(gsub, one), parts) }
+    }
+    (glyphs[at], 1)
+}
+
+priv fn covered(gsub: [u8], at: u64, glyph: u64) -> Option<u64> {
+    for i in 0..n16(gsub, at + 2) {
+        if n16(gsub, at) == 1 { if n16(gsub, at + 4 + i * 2) == glyph { return .Some(i) } } else {
+            let (from, to) = (n16(gsub, at + 4 + i * 6), n16(gsub, at + 6 + i * 6))
+            if glyph >= from && glyph <= to { return .Some(n16(gsub, at + 8 + i * 6) + glyph - from) }
+        }
+    }
+    .None
+}
+
+priv fn strike_place(places: [u8], glyph: u64) -> Option<(u64, u64)> {
+    // The first size is the only one such fonts have.
+    let list = n32(places, 8)
+    for i in 0..n32(places, 16) {
+        if i > 65535 { break }
+        let (from, to) = (n16(places, list + i * 8), n16(places, list + 2 + i * 8))
+        if glyph < from || glyph > to { continue }
+        let sub = list + n32(places, list + 4 + i * 8)
+        let (start, k) = (n32(places, sub + 4), glyph - from)
+        let (a, b) = match n16(places, sub) {
+            1 => (n32(places, sub + 8 + k * 4), n32(places, sub + 12 + k * 4))
+            3 => (n16(places, sub + 8 + k * 2), n16(places, sub + 10 + k * 2))
+            _ => return .None
+        }
+        return if b > a { .Some((start + a, b - a)) } else { .None }
+    }
+    .None
+}
+
+// ---- A font for text fields ----
+
+/// Writes a copy of the window's own font in which every emoji is a gap as wide as the text is
+/// high, and answers where it is. A field draws its text by itself; the pictures go over the gaps.
+pub fn field_font(dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let cmd = std.sys.command("fc-match")
+    // What the toolkit asks for.
+    cmd.args = ["-f", "%{file}", "sans-serif:weight=80"]
+    cmd.timeout_ns = 5_000_000_000
+    let out = std.sys.Process.run(cmd) ?? return .None
+    let bytes = std.sys.Fs.read_regular_bounded(out.stdout.trim(), MAX_FONT) ?? return .None
+    let .Some(made) = with_gaps(bytes.view_of()) else { return .None }
+    let path = "$dir/field.ttf"
+    if (try std.sys.Fs.write_atomic(path, made)) is .Err { return .None }
+    .Some(path)
+}
+
+priv fn put16(mut out: Vec<u8>, n: u64) { out.push((n / 256 % 256).to_u8()); out.push((n % 256).to_u8()) }
+priv fn put32(mut out: Vec<u8>, n: u64) { put16(mut out, n / 65536 % 65536); put16(mut out, n % 65536) }
+
+/// `None` for a collection of fonts, or one without the wide space the gaps are made of.
+pub fn with_gaps(font: [u8]) -> Option<Vec<u8>> {
+    let kind = n32(font, 0)
+    if kind != 0x00010000 && kind != 0x4F54544F { return .None }
+    let (cmap_at, cmap_len) = table_in(font, T_CMAP)?
+    if cmap_at + cmap_len > font.len() { return .None }
+    let groups = char_groups(font[cmap_at..cmap_at + cmap_len])
+    let gap = glyph_of(groups, 0x2003)
+    if gap == 0 { return .None }
+    let cmap = cmap_with(groups, gap)
+    let n = n16(font, 4)
+    let out: Vec<u8> = font[0..12].to_vec()
+    let at = 12 + n * 16
+    let body: Vec<u8> = []
+    for i in 0..n {
+        let row = 12 + i * 16
+        let (tag, from, len) = (n32(font, row), n32(font, row + 8), n32(font, row + 12))
+        if from + len > font.len() { return .None }
+        let size = if tag == T_CMAP { cmap.len() } else { len }
+        put32(mut out, tag)
+        // The sum is not looked at by what reads fonts here.
+        put32(mut out, n32(font, row + 4))
+        put32(mut out, at + body.len())
+        put32(mut out, size)
+        if tag == T_CMAP { body.append_cloned(cmap) } else { body.append_cloned(font[from..from + len].to_vec()) }
+        while body.len() % 4 != 0 { body.push(0) }
+    }
+    out.append_cloned(body)
+    .Some(out)
+}
+
+/// `groups` with every emoji leading to `gap`.
+priv fn cmap_with(groups: Vec<Group>, gap: u64) -> Vec<u8> {
+    let all: Vec<Group> = []
+    let taken = lurkn.core.emoji_ranges()
+    for g in groups {
+        // What is left of a group around the emoji in it.
+        let from = g.from
+        for (a, b) in taken {
+            if b.to_u64() < from || a.to_u64() > g.to { continue }
+            if a.to_u64() > from { all.push(Group { from, to: a.to_u64() - 1, glyph: g.glyph + from - g.from }) }
+            from = b.to_u64() + 1
+        }
+        if from <= g.to { all.push(Group { from, to: g.to, glyph: g.glyph + from - g.from }) }
+    }
+    for (a, b) in taken { for c in a..=b { all.push(Group { from: c.to_u64(), to: c.to_u64(), glyph: gap }) } }
+    all.sort_by { (a: Group, b: Group) -> Ordering => a.from.cmp(b.from) }
+    let out: Vec<u8> = []
+    put16(mut out, 0)
+    put16(mut out, 1)
+    put16(mut out, 3)
+    put16(mut out, 10)
+    put32(mut out, 12)
+    put16(mut out, 12)
+    put16(mut out, 0)
+    put32(mut out, 16 + all.len() * 12)
+    put32(mut out, 0)
+    put32(mut out, all.len())
+    for g in all { put32(mut out, g.from); put32(mut out, g.to); put32(mut out, g.glyph) }
+    out
+}

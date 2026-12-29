@@ -99,6 +99,8 @@ pub struct Model {
     pub history_end: Option<str>
     pub browsers: Vec<BrowserOption>
     pub themes: Vec<ThemeOption>
+    /// Emoji can be shown as pictures. Until then they stay text.
+    pub emojis: bool
     pub theme_problems: Vec<str>
     priv theme_file: Option<lurkn.core.ThemeFile>
     priv system_light: bool
@@ -176,7 +178,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         flash: .None, flash_ms: 0, pin: .None, unfolded_pin: "", title_open: false, next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, sending_to: .None, error: "", error_seen: ("", 0)
         shelf: [], came_from: .None, startled: false
-        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", agent_changes: [], rule_kind: .Highlights
+        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], emojis: false, theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", agent_changes: [], rule_kind: .Highlights
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, menu_part: .Main, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, found_at: 0
         whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, log_lines: .None, rule_error: "", overlay_url: "", key
@@ -350,6 +352,8 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
     if m.channel is .Some(c) { if c.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     if m.profile is .Some(p) { if p.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     for u in m.popout_pictures() { out.push(u.clone()) }
+    // What is written around the chat, which is little and always in view.
+    if m.emojis { for text in m.words_around() { lurkn.core.emoji_urls(text, mut out) } }
     if m.offers_emotes() { for name in m.completions { if m.emotes.get(name) is .Some(e) { out.push(emote_url(e)) } } }
     // Upwards from the last message in view, for more than a window holds.
     let end = m.log.len()
@@ -360,12 +364,12 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
         i -= 1
         if !m.shows(m.log[i]) { continue }
         near += 1
-        pictures_of(m.log[i], mut out)
+        pictures_of(m.log[i], m.emojis, mut out)
     }
     if m.panel is .Emotes { for e in m.picker() { out.push(emote_url(e)) } }
     for f in m.follows { if f.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
-    while i > 0 { i -= 1; pictures_of(m.log[i], mut out) }
-    for later in end..m.log.len() { pictures_of(m.log[later], mut out) }
+    while i > 0 { i -= 1; pictures_of(m.log[i], m.emojis, mut out) }
+    for later in end..m.log.len() { pictures_of(m.log[later], m.emojis, mut out) }
     out
 }
 
@@ -402,19 +406,47 @@ pub fn Model.stream_title(m: Model) -> str {
 /// What the card's own window draws.
 pub fn Model.popout_pictures(m: Model) -> Vec<str> {
     let .Some(p) = m.popout else { return [] }
-    let .Some(card) = p.profile else { return [] }
-    if card.user.avatar_url is .Some(u) { [u.clone()] } else { [] }
+    let out: Vec<str> = []
+    if p.profile is .Some(card) {
+        if card.user.avatar_url is .Some(u) { out.push(u.clone()) }
+        if m.emojis { lurkn.core.emoji_urls(card.description, mut out) }
+    }
+    if m.emojis { for x in m.exchange(p.who.id, MAX_POPPED) { lurkn.core.emoji_urls(x.raw_text, mut out); lurkn.core.emoji_urls(x.reply_text, mut out) } }
+    out
+}
+
+/// What people wrote that stands outside the chat's own lines.
+priv fn Model.words_around(m: Model) -> Vec<str> {
+    let out = [m.draft.clone(), m.stream_title()]
+    if m.pinned() is .Some(p) { out.push(p.text.clone()) }
+    if m.reply_to is .Some(id) { if m.find(id) is .Some(x) { out.push(x.raw_text.clone()) } }
+    if m.profile is .Some(p) { out.push(p.description.clone()) }
+    if m.panel is .Whispers {
+        out.push(m.whisper_draft.clone())
+        let i = m.whispers.len()
+        let most: u64 = 40
+        while i > 0 && most > 0 { i -= 1; most -= 1; out.push(m.whispers[i].body.clone()) }
+    }
+    if m.panel is .Activity { for a in m.activity() { out.push(a.message.raw_text.clone()) } }
+    out
 }
 
 /// Messages that surely cover a window from top to bottom.
 priv const NEAR: u64 = 80
 
-priv fn pictures_of(message: lurkn.core.ChatMessage, mut out: Vec<str>) {
+priv fn pictures_of(message: lurkn.core.ChatMessage, emojis: bool, mut out: Vec<str>) {
     for b in message.author.badges {
         let one = b.url_1x.clone() ?? continue
         out.push(b.url_2x.clone() ?? one)
     }
-    for t in message.tokens { if t is .Emote { emote } { out.push(emote_url(emote)) } }
+    for t in message.tokens {
+        match t {
+            .Emote { emote } => out.push(emote_url(emote))
+            .Text { text } => if emojis { lurkn.core.emoji_urls(text, mut out) }
+            _ => ()
+        }
+    }
+    if emojis { lurkn.core.emoji_urls(message.reply_text, mut out) }
 }
 
 /// Whether the list of completions holds emotes, which have pictures.

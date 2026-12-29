@@ -34,6 +34,9 @@ cd lurkn-*-linux-x86_64
 ./install.sh            # into ~/.local; ./install.sh --remove takes it away
 ```
 
+Emoji need a font with pictures, such as Noto Color Emoji (`noto-fonts-emoji`,
+`fonts-noto-color-emoji`).
+
 Log in with the button: Lurkn shows a code to enter on Twitch and never sees your password.
 
 Windows and macOS are not there yet. The earlier Lurkn, built with Tauri, is in the branch

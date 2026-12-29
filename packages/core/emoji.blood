@@ -1,0 +1,101 @@
+/// Finds emoji in text, for a window that has to draw them as pictures.
+namespace lurkn.core
+
+/// A stretch of text, or one emoji with all that belongs to it: skin tone, joined people, flag.
+@derive(Eq, Show)
+pub struct Piece { pub text: str, pub emoji: bool = false }
+
+/// The address under which the picture of an emoji is kept, beside those of emotes.
+pub fn emoji_url(emoji: str) -> str { std.text.concat("emoji:", emoji) }
+
+/// The emoji such an address is for.
+pub fn emoji_of_url(url: str) -> Option<str> { if url.starts_with("emoji:") { .Some(url[6..url.len()].clone()) } else { .None } }
+
+const LOOKS_LIKE_EMOJI: u32 = 0xFE0F
+const JOINER: u32 = 0x200D
+const KEYCAP: u32 = 0x20E3
+
+/// Signs below U+1F000 that are emoji without being told so.
+const OLD_EMOJI: [u32; 78] = [
+    0x231A, 0x231B, 0x23E9, 0x23EA, 0x23EB, 0x23EC, 0x23F0, 0x23F3, 0x25FD, 0x25FE, 0x2614, 0x2615, 0x2648, 0x2649, 0x264A, 0x264B
+    0x264C, 0x264D, 0x264E, 0x264F, 0x2650, 0x2651, 0x2652, 0x2653, 0x267F, 0x2693, 0x26A1, 0x26AA, 0x26AB, 0x26BD, 0x26BE, 0x26C4
+    0x26C5, 0x26CE, 0x26D4, 0x26EA, 0x26F2, 0x26F3, 0x26F5, 0x26FA, 0x26FD, 0x2705, 0x270A, 0x270B, 0x2728, 0x274C, 0x274E, 0x2753
+    0x2754, 0x2755, 0x2757, 0x2795, 0x2796, 0x2797, 0x27B0, 0x27BF, 0x2B1B, 0x2B1C, 0x2B50, 0x2B55, 0x1F004, 0x1F0CF, 0x1F18E, 0x1F191
+    0x1F192, 0x1F193, 0x1F194, 0x1F195, 0x1F196, 0x1F197, 0x1F198, 0x1F199, 0x1F19A, 0x1F201, 0x1F21A, 0x1F22F, 0x1F250, 0x1F251
+]
+
+/// Blocks that hold hardly anything else, the letters of flags among them.
+const EMOJI_BLOCKS: [(u32, u32); 10] = [
+    (0x1F1E6, 0x1F1FF), (0x1F232, 0x1F236), (0x1F238, 0x1F23A), (0x1F300, 0x1F64F), (0x1F680, 0x1F6FF)
+    (0x1F7E0, 0x1F7EB), (0x1F7F0, 0x1F7F0), (0x1F90C, 0x1F9FF), (0x1FA70, 0x1FAFF), (0x1F3FB, 0x1F3FF)
+]
+
+/// Every sign that is an emoji by itself, as ranges in order.
+pub fn emoji_ranges() -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = [(c, c) for c in OLD_EMOJI]
+    for i in 0..9 { out.push(EMOJI_BLOCKS[i]) }
+    out.sort_by { (a: (u32, u32), b: (u32, u32)) -> Ordering => a.0.cmp(b.0) }
+    out
+}
+
+pub fn is_emoji_sign(c: u32) -> bool {
+    if c < 0x231A { return false }
+    for (from, to) in EMOJI_BLOCKS { if c >= from && c <= to { return true } }
+    for one in OLD_EMOJI { if one == c { return true } }
+    false
+}
+
+priv fn is_flag_letter(c: u32) -> bool { c >= 0x1F1E6 && c <= 0x1F1FF }
+priv fn is_skin(c: u32) -> bool { c >= 0x1F3FB && c <= 0x1F3FF }
+priv fn is_tag(c: u32) -> bool { c >= 0xE0020 && c <= 0xE007F }
+
+priv fn sign_at(signs: Vec<u32>, i: u64) -> u32 { if i < signs.len() { signs[i] } else { 0 } }
+
+/// How many of `signs` from `at` on make one emoji; 0 where none starts.
+priv fn emoji_length(signs: Vec<u32>, at: u64) -> u64 {
+    let c = signs[at]
+    if (c >= '0' && c <= '9') || c == '#' || c == '*' {
+        if sign_at(signs, at + 1) == KEYCAP { return 2 }
+        return if sign_at(signs, at + 1) == LOOKS_LIKE_EMOJI && sign_at(signs, at + 2) == KEYCAP { 3 } else { 0 }
+    }
+    if is_flag_letter(c) { return if is_flag_letter(sign_at(signs, at + 1)) { 2 } else { 1 } }
+    // Signs such as the heart are text unless told otherwise.
+    if !is_emoji_sign(c) && (c < 0xA9 || sign_at(signs, at + 1) != LOOKS_LIKE_EMOJI) { return 0 }
+    let end = at + 1
+    while true {
+        if sign_at(signs, end) == LOOKS_LIKE_EMOJI { end += 1 }
+        if is_skin(sign_at(signs, end)) { end += 1 }
+        while is_tag(sign_at(signs, end)) { end += 1 }
+        let next = sign_at(signs, end + 1)
+        if sign_at(signs, end) != JOINER || next < 0x2190 { return end - at }
+        end += 2
+    }
+    end - at
+}
+
+/// Text cut where emoji begin and end. All of it is in the pieces.
+pub fn emoji_pieces(text: str) -> Vec<Piece> {
+    // Every emoji has such a byte, and most text has none.
+    let plain = true
+    for i in 0..text.len() { if text.byte(i) >= 0xE2 { plain = false; break } }
+    if plain { return if text.is_empty() { [] } else { [Piece { text: text.clone() }] } }
+    let signs: Vec<u32> = []
+    for c in text.chars() { let sign: u32 = c; signs.push(sign) }
+    let out: Vec<Piece> = []
+    let words = ""
+    let i: u64 = 0
+    while i < signs.len() {
+        let n = emoji_length(signs, i)
+        if n == 0 { std.text.push_scalar(mut words, signs[i]); i += 1; continue }
+        if !words.is_empty() { out.push(Piece { text: std.mem.replace(mut words, "") }) }
+        let emoji = ""
+        for k in i..i + n { std.text.push_scalar(mut emoji, signs[k]) }
+        out.push(Piece { text: emoji, emoji: true })
+        i += n
+    }
+    if !words.is_empty() { out.push(Piece { text: words }) }
+    out
+}
+
+/// Adds the addresses of the emoji in `text`.
+pub fn emoji_urls(text: str, mut out: Vec<str>) { for p in emoji_pieces(text) { if p.emoji { out.push(emoji_url(p.text)) } } }

@@ -257,6 +257,8 @@ pub enum News {
     /// The families installed here.
     Fonts { list: Vec<str> }
     Themes { list: Vec<ThemeOption> }
+    /// A font with pictures of emoji is here.
+    Emojis
     /// The chosen theme file was read. While it cannot be, the last good one stays.
     Theme { id: str, theme: Option<lurkn.core.ThemeFile>, problems: Vec<str> }
     /// Whether the desktop asks for a light look.

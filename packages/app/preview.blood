@@ -68,6 +68,7 @@ priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.Login
     m.hear(.History { channel: lurkn.core.UserId { text: "10" }, list: [early] })
     m.hear(.Browsers { list: [lurkn.state.BrowserOption { id: "a", name: "Chromium" }, lurkn.state.BrowserOption { id: "b", name: "Firefox" }] })
     m.hear(.Focus { on: true })
+    m.hear(.Emojis)
     lurkn.app.App { m, pictures: Map.new(), at_x: 400.0, at_y: 300.0 }
 }
 
@@ -103,9 +104,10 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "german-settings", act: [.Dismiss, .Detach { panel: .Settings }], win: .Settings }
         Shot { name: "languages", act: [.Open { popup: .Languages }], win: .Settings }
         Shot { name: "russian-settings", act: [.Speak { language: .Ru }], win: .Settings }
-        Shot { name: "french-card", act: [.Shut { panel: .Settings }, .Speak { language: .Fr }, .Card { user: kai }] }
+        Shot { name: "french-card", act: [.Shut { panel: .Settings }, .Speak { language: .Fr }, .Card { user: kai.clone() }] }
         Shot { name: "russian", act: [.Dismiss, .Speak { language: .Ru }, .Menu { id: "m1" }] }
         Shot { name: "readme", act: [.Dismiss, .Speak { language: .En }, .ListAt { position: .Right }, .StatusBarAt { position: .Bottom }, .Newest] }
+        Shot { name: "emoji", act: [.Draft { text: "Oh, Kekse 🍪 🍪 🍪 ? 👍🏽🇩🇪 ok" }, .Card { user: kai }] }
         Shot { name: "login", act: [.Logout] }
     ]
 }
@@ -118,6 +120,8 @@ pub fn main() -> u8 {
         let r = ui.app.Runner.open_headless<lurkn.app.Win, lurkn.app.Ui>(.Scale1x)
         defer r.close()
         let list = shots() ?? return 2
+        let font = lurkn.host.find_emoji_font()
+        if lurkn.host.field_font(dir) is .Some(path) { r.font(lurkn.app.FIELD_FACE, path); app.field_face = true }
         let at: u64 = 0
         let frames: u64 = 0
         r.set_idle_wait_ms(20)
@@ -133,7 +137,8 @@ pub fn main() -> u8 {
                 for url in app.m.pictures() {
                     if app.pictures.contains(url) { continue }
                     app.pictures.insert(url.clone(), lurkn.app.waiting())
-                    lurkn.app.hang(mut app, url, lurkn.app.fetch_art(url))
+                    let art: Option<lurkn.app.Art> = if lurkn.core.emoji_of_url(url) is .Some(emoji) { if font is .Some(f) { lurkn.app.emoji_art(f, emoji) } else { .None } } else { lurkn.app.fetch_art(url) }
+                    lurkn.app.hang(mut app, url, art)
                 }
                 lurkn.app.place(mut app, mut r)
             }
@@ -151,7 +156,7 @@ pub fn main() -> u8 {
             // The picture in the README: chat as it is, without the lines that test how they break.
             if list[at].name == "readme" {
                 app.m.flash = .None
-                app.m.log = [x.clone() for x in app.m.log if x.id.text != "h1" && !(x.kind is .System) && !x.raw_text.contains("aaaa") && !x.raw_text.contains("🎉")]
+                app.m.log = [x.clone() for x in app.m.log if x.id.text != "h1" && !(x.kind is .System) && !x.raw_text.contains("aaaa")]
             }
             app.m.agent_changes = if list[at].name == "agent" { [lurkn.state.AgentChange { path: "chat.fontSize", before: "13" }] } else { [] }
             app.m.came_from = if list[at].name == "raided" { .Some(person("77", "Alice") ?? return 2) } else { .None }

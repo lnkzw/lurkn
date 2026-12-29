@@ -42,6 +42,8 @@ pub struct App {
     at_y: f32 = 0.0
     /// The window is closed and the tray keeps the program.
     hidden: bool = false
+    /// Text fields have the font in which every emoji is a gap.
+    field_face: bool = false
     tray: bool = false
     /// The window is up. Its first title becomes its class, which has to stay the same.
     opened: bool = false
@@ -75,6 +77,8 @@ const SHEET_H: f32 = 420.0
 const HEADER_H: f32 = 48.0
 /// The head of a panel or of a window beside the chat.
 const HEAD_H: f32 = 36.0
+/// Right of the last sign in the header. The sign has air of its own.
+const HEAD_END: f32 = 6.0
 /// A picture of the narrow list.
 const FACE_H: f32 = 36.0
 /// The line above the message field.
@@ -100,6 +104,8 @@ const PAGE: i64 = 10
 const SMALL: f32 = 0.85
 /// Left and right of a name that is mentioned.
 const CHIP_PAD: f32 = 3.0
+/// How much larger than its text an emoji is.
+const EMOJI: f32 = 1.25
 
 /// The palette and measures of this frame.
 @derive(Copy)
@@ -117,6 +123,8 @@ struct Look {
     head_face: bool
     head_size: f32
     language: lurkn.core.Language
+    /// Emoji are drawn as pictures.
+    emojis: bool
 }
 
 /// Lurkn's own words as the reader wants them. What people wrote never goes through here.
@@ -127,6 +135,11 @@ const CHAT_FACE: u8 = ui.FACE_USER
 const CHAT_FACE_BOLD: u8 = ui.FACE_USER + 1
 const HEAD_FACE: u8 = ui.FACE_USER + 2
 const HEAD_FACE_BOLD: u8 = ui.FACE_USER + 3
+/// Text fields. As long as nothing is registered the toolkit takes its usual font.
+const FIELD_FACE: u8 = ui.FACE_USER + 4
+const FIELD_SIZE: f32 = 13.0
+/// Left and right of the text in a field.
+const FIELD_PAD: f32 = 10.0
 
 /// The chat's version of a face.
 fn Look.chat(l: Look, face: u8) -> u8 {
@@ -161,7 +174,7 @@ fn look_of(m: lurkn.state.Model) -> Look {
         p, danger: lurkn.core.readable(lurkn.core.Rgb { r: 220, g: 40, b: 40 }, p.surface)
         theme: if light { .Light } else { .Dark }
         size, line: size * 1.45, radius: m.radius().to_f32(), emote: size * m.settings.chat.emote_size.scale(), own_face: !(m.settings.chat.font is .System)
-        head_face: !(m.settings.window.header_font is .System), head_size: m.settings.window.header_font_size.to_f32(), language: m.settings.language
+        head_face: !(m.settings.window.header_font is .System), head_size: m.settings.window.header_font_size.to_f32(), language: m.settings.language, emojis: m.emojis
     }
 }
 
@@ -211,9 +224,9 @@ fn framed(mut v: ui.View<Ui>, l: Look, right: f32) -> ui.FieldSpec {
     let style = v.style(ui.Style {
         bg: .Some(ink(l.p.background)), radius: l.radius, border_w: 1.0
         border: .Some(ink(lurkn.core.visible(l.p.border, l.p.background))), pressed_border: .Some(ink(lurkn.core.visible(l.p.accent, l.p.background)))
-        pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0 + right, bottom: 8.0 }
+        pad: ui.Insets { left: FIELD_PAD, top: 8.0, right: FIELD_PAD + right, bottom: 8.0 }
     })
-    ui.FieldSpec { h: .Fixed { pt: FIELD_H }, style }
+    ui.FieldSpec { h: .Fixed { pt: FIELD_H }, style, font: .Some(ui.Font { size_pt: FIELD_SIZE, face: FIELD_FACE, explicit_face: true }) }
 }
 
 /// The thin line between two parts of the window.
@@ -376,7 +389,7 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
         if m.reply_to is .Some(id) {
             v.row("reply", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v =>
                 let about = if m.find(id) is .Some(parent) { "@${parent.author.display_name}: ${parent.raw_text}" } else { l.t("a message no longer shown") }
-                say_line(mut v, "about", l.t("Replying to $about"), l.p.text_dim, 12.0, 0, .Fill)
+                v.col("about", ui.Box {}) { mut v => told(mut v, app.placed, "text", l.t("Replying to $about"), l.p.text_dim, 12.0, 0, room - 90.0, true, l) }
                 button(mut v, "cancel", "Cancel", l, .Dismiss)
             }
         }
@@ -384,7 +397,7 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
         let told = if on_top { [] } else { notes(m, l) }
         let keys = if app.typing { m.hints() } else { [] }
         status_line(mut v, "line", told, keys, l, room)
-        composer(mut v, m, window, if told.is_empty() && keys.is_empty() { FIELD_GAP } else { 2.0 })
+        composer(mut v, app, window, if told.is_empty() && keys.is_empty() { FIELD_GAP } else { 2.0 })
         if !m.error.is_empty() {
             v.col("error", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", l.t(m.error), l.p.warn, 12.5, 0) }
         }
@@ -396,12 +409,12 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
     let wide = chat_width(mut v, m)
-    v.row("header", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 0.0), style: st }) { mut v =>
+    v.row("header", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, gap: 4.0, pad: ui.Insets { left: PAD, top: 0.0, right: HEAD_END, bottom: 0.0 }, style: st }) { mut v =>
         let words = wide >= 460.0
         if m.channel is .Some(c) {
             let label = l.t("Watch")
             let button_w = if words { v.measure_text(label, ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM, explicit_face: true }) + SIGN_SIDE + 14.0 } else { SIGN_SIDE }
-            let room = wide - 2.0 * PAD - button_w - SIGN_SIDE - 16.0
+            let room = wide - PAD - HEAD_END - button_w - SIGN_SIDE - 12.0
             v.col("who", ui.Box { gap: 1.0 }) { mut v =>
                 if m.stream_title() != "" { v.on_click(act(.UnfoldTitle)) }
                 say_short(mut v, "name", c.channel.user.display_name, l.p.text, l.head_size, l.head(ui.FACE_SEMIBOLD), room)
@@ -412,7 +425,7 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
                         left -= v.measure_text(viewers, ui.Font { size_pt: 12.0, face: 0, explicit_face: true }) + 7.0
                         say(mut v, "viewers", viewers, l.p.live, 12.0, 0)
                     }
-                    say_short(mut v, "what", about_stream(m, c, l), l.p.text_dim, 12.0, l.head(0), left)
+                    told(mut v, app.placed, "what", about_stream(m, c, l), l.p.text_dim, 12.0, l.head(0), left, true, l)
                 }
             }
             let watch: lurkn.state.Msg = .Watch { login: c.channel.user.login.as_str().to_owned() }
@@ -423,7 +436,7 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
         sign_button(mut v, "more", .Dots, "Menu", m.popup is .App, l, .Open { popup: .App })
     }
     rule_across(mut v, "under-header", l)
-    if m.title_open { title_bar(mut v, m, l) }
+    if m.title_open { title_bar(mut v, app, l) }
 }
 
 /// Game and title in one line.
@@ -436,10 +449,11 @@ fn about_stream(m: lurkn.state.Model, c: lurkn.core.FollowedChannel, l: Look) ->
 }
 
 /// The whole title of the stream, over as many lines as it takes.
-fn title_bar(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
-    let title = m.stream_title()
+fn title_bar(mut v: ui.View<Ui>, app: App, l: Look) {
+    let title = app.m.stream_title()
+    let room = chat_width(mut v, app.m) - 2.0 * PAD
     if title.is_empty() { return }
-    v.col("title", ui.Box { pad: ui.Insets.xy(PAD, 6.0) }) { mut v => say(mut v, "text", title, l.p.text_dim, l.head_size * SMALL, l.head(0)) }
+    v.col("title", ui.Box { pad: ui.Insets.xy(PAD, 6.0) }) { mut v => told(mut v, app.placed, "text", title, l.p.text_dim, l.head_size * SMALL, l.head(0), room, false, l) }
     rule_across(mut v, "under-title", l)
 }
 
@@ -504,8 +518,8 @@ fn pinned(mut v: ui.View<Ui>, app: App, l: Look) {
         v.on_click(act(.FoldPin))
         v.describe(if open { ui.EXPANDED } else { 0u8 }, l.t("Pinned message"))
         v.canvas_static("sign", ui.Size { w: 13.0, h: 16.0 }) { mut c => paint_pin(mut c, ink(l.p.text_dim)) }
-        if open { v.col("whole", ui.Box {}) { mut v => say(mut v, "text", text, l.p.text, l.size, l.chat(0)) } } else {
-            say_short(mut v, "text", text, l.p.text_dim, 12.5, l.chat(0), room)
+        if open { v.col("whole", ui.Box {}) { mut v => told(mut v, app.placed, "text", text, l.p.text, l.size, l.chat(0), room, false, l) } } else {
+            told(mut v, app.placed, "text", text, l.p.text_dim, 12.5, l.chat(0), room, true, l)
         }
         v.canvas_static(if open { "down" } else { "right" }, ui.Size { w: 10.0, h: 10.0 }) { mut c => paint_fold(mut c, open, ink(l.p.text_dim)) }
     }
@@ -611,11 +625,19 @@ fn fits_in(mut v: ui.View<Ui>, text: str, face: u8, room: f32, size: f32) -> u64
 
 fn words_into(mut v: ui.View<Ui>, mut out: Vec<Atom>, text: str, like: Atom, l: Look) {
     let font = ui.Font { size_pt: l.size * like.scale, face: l.chat(like.face), explicit_face: true }
-    for w in word_spans(text) {
-        let a = like.clone()
-        a.w = v.measure_text(w, font)
-        a.text = w.clone()
-        out.push(a)
+    let whole: Vec<lurkn.core.Piece> = [lurkn.core.Piece { text: text.clone() }]
+    for p in if l.emojis { lurkn.core.emoji_pieces(text) } else { whole } {
+        if p.emoji {
+            let side = l.size * like.scale * EMOJI
+            out.push(Atom { url: lurkn.core.emoji_url(p.text), word: p.text.clone(), ink: like.ink, w: side + 2.0, h: side + 2.0, aside: like.aside })
+            continue
+        }
+        for w in word_spans(p.text) {
+            let a = like.clone()
+            a.w = v.measure_text(w, font)
+            a.text = w.clone()
+            out.push(a)
+        }
     }
 }
 
@@ -651,7 +673,12 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
         let room = width - l.size
         let n = fits_in(mut v, about, l.chat(0), room, l.size * SMALL)
         let shown = if n < about.len() { "${about[0..n]}…" } else { about.clone() }
-        rows.push(FlowRow { atoms: [Atom { text: shown, ink: l.p.text_dim, w: width, scale: SMALL, aside: true, act: jump_to(app.m, m.reply_to) }], h: l.line * SMALL })
+        let small = Atom { ink: l.p.text_dim, scale: SMALL, aside: true, act: jump_to(app.m, m.reply_to) }
+        if has_emoji(about, l) {
+            let parts: Vec<Atom> = []
+            words_into(mut v, mut parts, about, small, l)
+            rows.push(FlowRow { atoms: one_row(parts, width - l.size), h: l.line * SMALL })
+        } else { rows.push(FlowRow { atoms: [Atom { text: shown, ink: l.p.text_dim, w: width, scale: SMALL, aside: true, act: small.act }], h: l.line * SMALL }) }
     }
     for r in flow(out, width, l.line, { text, face, room => fits_in(mut v, text, l.chat(face), room, l.size) }) { rows.push(FlowRow { atoms: r.atoms.clone(), h: r.h }) }
     rows
@@ -1018,7 +1045,8 @@ priv fn menu_rows(mut v: ui.View<Ui>, list: Vec<Entry>, high: f32, base: ui.Colo
 
 pub fn composer_id() -> ui.Id { ui.key("root").child("main").child("body").child("chat").child("composer").child("box").child("draft") }
 
-fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look, above: f32) {
+fn composer(mut v: ui.View<Ui>, app: App, l: Look, above: f32) {
+    let m = app.m
     let s = m.settings.chat.clone()
     v.row("composer", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { left: PAD, top: above, right: PAD, bottom: FIELD_GAP } }) { mut v =>
         if m.channel is .None { return }
@@ -1042,6 +1070,8 @@ fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look, above: f32) {
                 v.on_key(.Up, ui.Mods {}, act(.MoveCompletion { down: false }))
                 v.on_key(.Down, ui.Mods {}, act(.MoveCompletion { down: true }))
             }
+            let sides = if commands { 2.0 * SIGN_SIDE } else { SIGN_SIDE }
+            emoji_over(mut v, app, m.draft, chat_width(mut v, m) - 2.0 * PAD - 2.0 * FIELD_PAD - sides, l)
             v.row("inside", ui.Box { h: .Fill, gap: 2.0, align: .Center, justify: .End, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
                 // On the field's own ground.
                 let on_field = l

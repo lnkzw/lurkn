@@ -157,9 +157,13 @@ fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
     }
 }
 
+/// How wide text in a panel beside the list is.
+fn panel_room(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 { std.num.min(PANEL_W, chat_width(mut v, m)) - 2.0 * PAD - 1.0 }
+
 fn activity(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let list = m.activity()
+    let room = panel_room(mut v, m) - 12.0
     if list.is_empty() { say(mut v, "empty", l.t("Subs, raids and bits show up here."), l.p.text_dim, 13.0, 0) }
     let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: l.radius })
     for one in list {
@@ -174,13 +178,16 @@ fn activity(mut v: ui.View<Ui>, app: App, l: Look) {
             v.on_click(act(.Revisit { login: login.clone(), id: id.clone() }))
             say(mut v, "where", "${clock_text(a.sent_at_ms, app.zone_s)} · ${one.channel.display_name}", l.p.text_dim, 11.5, 0)
             say(mut v, "what", what, color, 12.5, ui.FACE_SEMIBOLD)
-            if !a.raw_text.is_empty() { say(mut v, "text", a.raw_text, l.p.text, 12.5, 0) }
+            // A window of its own has no pictures.
+            if a.raw_text.is_empty() { return }
+            if m.is_out(.Activity) { say(mut v, "text", a.raw_text, l.p.text, 12.5, 0) } else { told(mut v, app.placed, "text", a.raw_text, l.p.text, 12.5, 0, room, false, l) }
         }
     }
 }
 
 fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
+    let room = panel_room(mut v, m)
     let .Some(peer) = m.peer else {
         let list = m.conversations()
         if list.is_empty() { say(mut v, "empty", l.t("No whispers yet. Start one with /w name message."), l.p.text_dim, 13.0, 0) }
@@ -190,15 +197,18 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
             v.col(w.peer_id.text, ui.Box { pad: ui.Insets.xy(6.0, 5.0), style: hover }) { mut v =>
                 v.on_click(act(.WhisperTo { peer: peer.clone() }))
                 say_line(mut v, "name", w.peer_name, if w.read || w.outgoing { l.p.text } else { lurkn.core.readable(l.p.accent, l.p.surface) }, 13.0, ui.FACE_SEMIBOLD, .Fill)
-                say_line(mut v, "body", w.body, l.p.text_dim, 12.0, 0, .Fill)
+                told(mut v, app.placed, "body", w.body, l.p.text_dim, 12.0, 0, room - 12.0, true, l)
             }
         }
         return
     }
     button(mut v, "back", "All whispers", l, .WhisperList)
     say(mut v, "with", peer.display_name, l.p.text, 14.0, ui.FACE_SEMIBOLD)
-    v.field("draft", l.t("Whisper"), m.whisper_draft, framed(mut v, l, 0.0), { move text => act(.WhisperDraft { text }) })
-    v.on_key(.Enter, ui.Mods {}, act(.WhisperSend))
+    v.stack("write", ui.Box { h: .Fixed { pt: FIELD_H } }) { mut v =>
+        v.field("draft", l.t("Whisper"), m.whisper_draft, framed(mut v, l, 0.0), { move text => act(.WhisperDraft { text }) })
+        v.on_key(.Enter, ui.Mods {}, act(.WhisperSend))
+        emoji_over(mut v, app, m.whisper_draft, room - 2.0 * FIELD_PAD, l)
+    }
     // The newest on top, next to where one types.
     let i = m.whispers.len()
     let shown: u64 = 0
@@ -210,7 +220,7 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
         v.col(w.id, ui.Box {}) { mut v =>
             let who = if w.outgoing { l.t("You") } else { w.peer_name.clone() }
             say(mut v, "who", "$who · ${clock_text(w.sent_at_ms, app.zone_s)}", l.p.text_dim, 11.5, 0)
-            say(mut v, "body", w.body, l.p.text, 13.0, 0)
+            told(mut v, app.placed, "body", w.body, l.p.text, 13.0, 0, room, false, l)
         }
     }
 }
@@ -272,9 +282,10 @@ fn chatter(
 ) {
     let m = app.m
     let login = a.login.as_str().to_owned()
+    let room = (if popped { v.width() } else { std.num.min(PANEL_W, v.width() - 8.0) }) - 2.0 * PAD - 2.0
     if profile is .Some(p) {
         picture_in(mut v, "avatar", placed, p.user.avatar_url.clone() ?? "", 72.0, 72.0, l, 36.0)
-        if !p.description.is_empty() { say(mut v, "about", p.description, l.p.text, 13.0, 0) }
+        if !p.description.is_empty() { told(mut v, placed, "about", p.description, l.p.text, 13.0, 0, room, false, l) }
         if p.created_at_ms is .Some(at) { say(mut v, "since", l.t("On Twitch since ${std.time.utc(std.time.Timestamp { ns: at * 1_000_000 }).date.year}"), l.p.text_dim, 12.0, 0) }
     }
     v.row("actions", ui.Box { gap: 6.0 }) { mut v =>
@@ -306,10 +317,10 @@ fn chatter(
     for x in list {
         v.col(x.id.text, ui.Box { pad: ui.Insets.xy(6.0, 4.0), gap: 1.0, style: hover }) { mut v =>
             if jump_to(m, .Some(x.id.clone())) is .Some(there) { v.on_click(act(there)) }
-            if reply_line(m, x) is .Some(about) { say_line(mut v, "about", about, l.p.text_dim, 11.5, 0, .Fill) }
+            if reply_line(m, x) is .Some(about) { told(mut v, placed, "about", about, l.p.text_dim, 11.5, 0, room - 12.0, true, l) }
             let color = lurkn.core.readable(x.author.color ?? lurkn.core.fallback_color(x.author.login), l.p.surface)
             say(mut v, "who", "${x.author.display_name} · ${clock_text(x.sent_at_ms, app.zone_s)}", color, 12.0, ui.FACE_SEMIBOLD)
-            say(mut v, "text", if x.state is .Deleted { l.t("message removed") } else { x.raw_text.clone() }, l.p.text, 12.5, 0)
+            told(mut v, placed, "text", if x.state is .Deleted { l.t("message removed") } else { x.raw_text.clone() }, l.p.text, 12.5, 0, room - 12.0, false, l)
         }
     }
 }

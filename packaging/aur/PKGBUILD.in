@@ -11,7 +11,8 @@ license=('MIT')
 depends=('glibc' 'libgcc' 'wayland' 'libxcb' 'libxkbcommon' 'freetype2' 'harfbuzz' 'fontconfig'
          'vulkan-icd-loader' 'hicolor-icon-theme' 'xdg-utils')
 optdepends=('libsecret: keep the Twitch session in the system keyring'
-            'libnotify: notifications')
+            'libnotify: notifications'
+            'noto-fonts-emoji: emoji in the window')
 provides=('lurkn')
 conflicts=('lurkn')
 options=('!strip' '!debug')

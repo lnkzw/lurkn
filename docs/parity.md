@@ -30,7 +30,7 @@ connection that returns after a restart · `lurkn ctl` for scripts and `lurkn mc
 
 | What | Why |
 | --- | --- |
-| Colour emoji in the window | Blood's `ui` does not draw them on Linux; they show as a box. The pages show them. |
+| Colour emoji without a font of pictures | Blood's `ui` does not draw them on Linux. Lurkn takes them from a font with a `CBDT` table, such as Noto Color Emoji; one that only holds drawings (`COLRv1`) is no use. Settings and names of channels show a box. |
 | Screen reader support, input methods on Wayland | not in Blood's `ui` on Linux |
 | Moving WebP pictures, AVIF | Blood's `image` package decodes the first frame of a WebP and no AVIF. Moving 7TV emotes are fetched as GIF instead. |
 | More than 250 pictures at once | Blood's `ui` has 256 places per window. The ones near the messages in view come first; in a very long channel list the last avatars can stay empty. |

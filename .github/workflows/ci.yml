@@ -18,7 +18,8 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed base-devel clang lld git curl unzip nodejs python \
             wayland wayland-protocols libxcb xcb-util-cursor libxkbcommon libxkbcommon-x11 \
-            freetype2 harfbuzz fontconfig vulkan-icd-loader vulkan-headers
+            freetype2 harfbuzz fontconfig vulkan-icd-loader vulkan-headers \
+            vulkan-swrast ttf-dejavu noto-fonts
       - uses: actions/checkout@v5
       - name: Blood
         run: curl -fsSL https://blood-lang.org/install.sh | sh

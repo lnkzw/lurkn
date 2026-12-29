@@ -508,7 +508,7 @@ test "every place can be reached with the list on any side, in either form" {
             let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
             shown(mut w, app)
             let list = if position is .Top { main.child("strip") } else { main.child("body").child("sidebar") }
-            let foot = if pictures || position is .Top { list } else { list.child("places") }
+            let foot = list.child("places")
             for (key, panel) in [("whispers", lurkn.state.Panel.Whispers), ("activity", lurkn.state.Panel.Activity), ("settings", lurkn.state.Panel.Settings)] {
                 let .Some(at) = w.rect_of(foot.child(key)) else { std.test.fail_msg("no $key"); return }
                 assert at.bottom() <= 600.0 && at.right() <= 1000.0
@@ -533,4 +533,30 @@ test "a message under the pointer offers an answer, and a click on it takes it" 
     let .Some(at) = w.rect_of(reply) else { std.test.fail_msg("no answer offered"); return }
     click(mut w, mut app, at.x + at.w / 2.0, at.y + at.h / 2.0)
     assert app.m.reply_to == .Some("m1")
+}
+
+test "emoji in chat become pictures once there is a font, and stay text without one" {
+    let app = chatting(["oh 🍪🇩🇪 yes"])?
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    let sh = ui.FakeShell {}
+    for on in [false, true] {
+        if on { app.m.hear(.Emojis) }
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, { a, mut v =>
+            let l = look_of(a.m)
+            let atoms: Vec<Atom> = []
+            words_into(mut v, mut atoms, "oh 🍪🇩🇪 yes", Atom { ink: l.p.text }, l)
+            let urls = [a.url.clone() for a in atoms if !a.url.is_empty()]
+            if on { assert urls == ["emoji:🍪", "emoji:🇩🇪"] } else { assert urls.is_empty() }
+            draw(a, mut v)
+        })
+    }
+    assert app.m.pictures().contains("emoji:🍪")
+}
+
+test "a line with emoji that is too long ends in an ellipsis" {
+    let l = look_of(chatting([])?.m)
+    let four: Vec<Atom> = [Atom { text: "a", ink: l.p.text, w: 20.0 }, Atom { url: "emoji:🍪", ink: l.p.text, w: 20.0 }, Atom { text: "b", ink: l.p.text, w: 20.0 }, Atom { text: "c", ink: l.p.text, w: 20.0 }]
+    assert one_row(four, 80.0).len() == 4
+    let cut = one_row(four, 60.0)
+    assert cut.len() == 3 && cut[2].text == "…"
 }

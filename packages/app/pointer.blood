@@ -24,7 +24,7 @@ priv fn is_field(id: ui.Id) -> bool {
         root.child("over-emotes").child("sheet").child("body")
     ]
     for body in bodies {
-        if id == body.child("query") || id == body.child("draft") || id == body.child("face").child("name") { return true }
+        if id == body.child("query") || id == body.child("write").child("draft") || id == body.child("face").child("name") { return true }
         if id == body.child("browsers").child("own").child("line") { return true }
         if id == body.child("add").child("text") { return true }
     }

@@ -31,7 +31,7 @@ been audited. The first start takes over the settings of an earlier Lurkn.
 
 ### Known gaps
 
-- Colour emoji show as a box in the window. The browser shows them.
+- Emoji need a font with pictures, such as Noto Color Emoji. Without one they show as a box.
 - No screen reader support, and no input methods on Wayland.
 
 ## [0.1.2] and earlier

@@ -9,7 +9,8 @@ fn sign_button(mut v: ui.View<Ui>, key: str, sign: Sign, name: str, on: bool, l:
     let base = ink(l.p.surface)
     let accent = sign is .Tv
     let tint = if accent { ink(l.p.accent) } else { ink(l.p.text) }
-    let rest = if accent { ui.Color.over_srgb(base, tint, 0.14) } else if on { ui.Color.over_srgb(base, tint, 0.1) } else { base }
+    // No ground of its own: beside a sign without one it would seem to stand elsewhere.
+    let rest = if on { ui.Color.over_srgb(base, tint, 0.1) } else { base }
     let st = v.style(ui.Style {
         bg: .Some(rest), hover_bg: .Some(ui.Color.over_srgb(base, tint, if accent { 0.26 } else { 0.1 }))
         pressed_bg: .Some(ui.Color.over_srgb(base, tint, if accent { 0.34 } else { 0.18 })), radius: 4.0

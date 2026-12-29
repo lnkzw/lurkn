@@ -198,3 +198,15 @@ test "frames stand out from their ground in every palette" {
         assert contrast(readable(p.ok, p.surface), p.surface) >= 4.5
     }
 }
+
+priv fn found(text: str) -> Vec<str> { [p.text.clone() for p in emoji_pieces(text) if p.emoji] }
+
+test "emoji are found whole: skin, flags, joined people, keys, and hearts that ask to be one" {
+    assert found("Oh, Kekse 🍪 🍪🍪 ?") == ["🍪", "🍪", "🍪"]
+    assert found("👍🏽🇩🇪🇫🇷") == ["👍🏽", "🇩🇪", "🇫🇷"]
+    assert found("a 👨‍👩‍👧 b 1️⃣ 12 ❤️ ❤") == ["👨‍👩‍👧", "1️⃣", "❤️"]
+    assert found("Köln → ✓ 漢字 © 2026").is_empty() && found("").is_empty()
+    let whole = "schöne 🎉 Grüße"
+    assert std.text.join([p.text.clone() for p in emoji_pieces(whole)], "") == whole
+    assert emoji_of_url(emoji_url("🍪")) == .Some("🍪") && emoji_of_url("https://x") is .None
+}

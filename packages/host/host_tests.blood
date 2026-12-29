@@ -162,3 +162,37 @@ test "the synced window's token is kept, private, and replaced when it is damage
         assert page_token("/d", second) == second && page_token("/d", first) == second
     }
 }
+
+test "pictures of emoji come out of the font, whole flags and skin tones too" {
+    provide { std.sys.SystemFs } {
+        let .Some(f) = open_emoji_font("packages/host/testdata/emoji.ttf") ?? .None else { assert false; return }
+        let cookie = emoji_png(f, "🍪") ?? []
+        assert cookie.len() > 500 && cookie[1] == 'P' && cookie[2] == 'N' && cookie[3] == 'G'
+        let plain = art_place(f, "👍")
+        let brown = art_place(f, "👍🏽")
+        assert plain is .Some && brown is .Some && plain != brown
+        assert emoji_png(f, "🇩🇪") is .Some && emoji_png(f, "🦖") is .None
+        // A font without pictures is no emoji font, a damaged one no reason to stop.
+        assert (open_emoji_font("packages/host/testdata/sans.ttf") ?? .None) is .None
+        f.gsub.truncate(40)
+        f.places.truncate(60)
+        assert art_place(f, "👍🏽") is .None
+    }
+}
+
+priv fn groups_of(font: [u8]) -> Vec<Group> {
+    let (at, len) = table_in(font, T_CMAP) ?? (0, 0)
+    char_groups(font[at..at + len])
+}
+
+test "the font for text fields has a gap for every emoji and keeps its letters" {
+    provide { std.sys.SystemFs } {
+        let given = std.sys.Fs.read_regular_bounded("packages/host/testdata/sans.ttf", 100_000)?
+        let .Some(made) = with_gaps(given.view_of()) else { assert false; return }
+        let before = groups_of(given.view_of())
+        let after = groups_of(made)
+        assert glyph_of(before, 'A') != 0 && glyph_of(before, 'A') == glyph_of(after, 'A') && glyph_of(before, 'b') == glyph_of(after, 'b')
+        assert glyph_of(before, 0x1F36A) == 0 && glyph_of(after, 0x1F36A) == glyph_of(before, 0x2003)
+        assert with_gaps([1u8, 2, 3]) is .None
+    }
+}

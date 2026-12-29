@@ -1,7 +1,7 @@
 # Decisions
 
 1. **Native window instead of a WebView.** Blood ships `ui`; a WebView would have meant C
-   bindings and a second language. The price is in [parity.md](parity.md): no colour emoji, no
+   bindings and a second language. The price is in [parity.md](parity.md): emoji only as pictures, no
    screen reader support, no input methods on Wayland.
 2. **State as pure functions with jobs as output.** `state` has no capabilities, so the
    compiler guarantees that its tests cover the behaviour without mocks.
@@ -49,3 +49,7 @@
     question to the Lurkn that runs, and `Model.answer` decides, in `state`, like every other rule.
     Settings are reached by their path in the settings file, so a new one needs no new command.
     Writing in chat has no question at all, rather than one that is refused.
+18. **Emoji are pictures from this computer's font.** `core/emoji.blood` finds them, `host/emoji.blood`
+    reads the PNG out of the font, and the window draws it like an emote, so nothing is fetched. A
+    text field draws its own text: it gets a copy of the window's font, made at every start, in
+    which each emoji is a wide gap, and the pictures lie over the gaps.

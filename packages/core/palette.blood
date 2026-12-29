@@ -66,6 +66,12 @@ pub fn readable(color: Rgb, on: Rgb) -> Rgb { moved_to(color, on, 4.5) }
 /// The same for frames and signs, which need less than text.
 pub fn visible(color: Rgb, on: Rgb) -> Rgb { moved_to(color, on, 3.0) }
 
+/// `part` percent of the way from `a` to `b`.
+pub fn mix(a: Rgb, b: Rgb, part: i64) -> Rgb {
+    Rgb { r: between(a.r, b.r, part), g: between(a.g, b.g, part), b: between(a.b, b.b, part) }
+}
+priv fn between(from: u8, to: u8, part: i64) -> u8 { (from.to_i64() + (to.to_i64() - from.to_i64()) * part / 100).to_u8() }
+
 priv fn moved_to(color: Rgb, on: Rgb, least: f64) -> Rgb {
     let white = Rgb { r: 255, g: 255, b: 255 }
     let black = Rgb { r: 0, g: 0, b: 0 }

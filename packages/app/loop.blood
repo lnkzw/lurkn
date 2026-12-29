@@ -233,7 +233,7 @@ pub fn next_field(m: lurkn.state.Model, what: lurkn.state.Msg, before: (lurkn.st
     let (panel, draft) = before
     let in_panel = ui.key("root").child("over-chat").child("panel").child("inside").child("body")
     if m.panel is .Search && panel != .Search { return .Some(in_panel.child("query")) }
-    if m.panel is .Whispers && what is .WhisperTo { return .Some(in_panel.child("draft")) }
+    if m.panel is .Whispers && what is .WhisperTo { return .Some(in_panel.child("write").child("draft")) }
     // Whatever closed a panel or put words into the message field wants the reader to go on typing.
     let closed = m.panel is .None && !(panel is .None)
     let picked = what is .Pick || what is .Reply || what is .Insert || what is .Complete || what is .AcceptCompletion || what is .GoBack
@@ -257,6 +257,12 @@ fn take_news(
         match item {
             .News { news } => app.m.hear(news)
             .Drawn { url, art } => hang(mut app, url, art)
+            .Emojis { field } => {
+                app.m.hear(.Emojis)
+                if field is .Some(path) { r.font(FIELD_FACE, path); app.field_face = true }
+                // Else the pictures are only asked for once the reader does something.
+                app.stirred = true
+            }
             .Page => ()
         }
     }
@@ -513,7 +519,7 @@ fn order_pictures(mut app: App, lines: Lines, mut r: ui.app.Runner<Win, Ui>) nee
         keep.insert(url.clone(), true)
         if app.pictures.contains(url) { continue }
         app.pictures.insert(url.clone(), waiting())
-        let _ = lines.art.send(url.clone())
+        if lurkn.core.emoji_of_url(url) is .Some(emoji) { let _ = lines.emoji.send(emoji) } else { let _ = lines.art.send(url.clone()) }
     }
     for url in app.pictures.keys() { if !keep.contains(url) { let _ = app.pictures.remove(url) } }
     app.lively = moves(app)

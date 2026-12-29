@@ -71,22 +71,36 @@ fn place_tools(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     tool(mut v, "settings", .Sliders, "Settings", m.panel is .Settings || m.is_out(.Settings), 0, l, .Show { panel: .Settings })
 }
 
+/// The ground of what is not a channel, set off from the list, and signs on it that stand out.
+fn raised(mut v: ui.View<Ui>, l: Look) -> (Look, ui.StyleId) {
+    let on = l
+    on.p.surface = lurkn.core.mix(l.p.surface, l.p.text, 7)
+    on.p.text_dim = lurkn.core.mix(l.p.text_dim, l.p.text, 50)
+    (on, v.style(ui.Style { bg: .Some(ink(on.p.surface)) }))
+}
+
 fn sidebar(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
     if is_rail(mut v, m) {
-        v.col("sidebar", ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fill, align: .Center, pad: ui.Insets.xy(0.0, 6.0), gap: 4.0, style: st }) { mut v =>
-            find_tool(mut v, m, l)
-            v.scroll("list", ui.Box { h: .Fill, gap: 6.0, align: .Center }) { mut v =>
+        let (raised, ground) = raised(mut v, l)
+        v.col("sidebar", ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fill, style: st }) { mut v =>
+            // As high as the header beside it, so that one line runs under both.
+            v.row("top", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, justify: .Center, style: ground }) { mut v => find_tool(mut v, m, raised) }
+            rule_across(mut v, "under-search", l)
+            v.scroll("list", ui.Box { h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
                 for f in listed(m) { rail_picture(mut v, app, f, l) }
             }
-            place_tools(mut v, m, l)
+            rule_across(mut v, "over-places", l)
+            v.col("places", ui.Box { align: .Center, gap: 4.0, pad: ui.Insets.xy(0.0, 6.0), style: ground }) { mut v => place_tools(mut v, m, raised) }
         }
         menu_on(mut v, .Open { popup: .List })
         return
     }
+    let (raised, ground) = raised(mut v, l)
     v.col("sidebar", ui.Box { w: .Fixed { pt: LIST_W }, h: .Fill, style: st }) { mut v =>
-        v.col("top", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => find_field(mut v, l) }
+        v.col("top", ui.Box { h: .Fixed { pt: HEADER_H }, pad: ui.Insets.all(8.0), style: ground }) { mut v => find_field(mut v, l) }
+        rule_across(mut v, "under-search", l)
         if !m.stale.is_empty() {
             v.col("stale", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", l.t(m.stale), l.p.warn, 12.0, 0) }
         }
@@ -105,7 +119,7 @@ fn sidebar(mut v: ui.View<Ui>, app: App, l: Look) {
             }
         }
         rule_across(mut v, "over-places", l)
-        v.row("places", ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => place_tools(mut v, m, l) }
+        v.row("places", ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(16.0, 0.0), style: ground }) { mut v => place_tools(mut v, m, raised) }
     }
     menu_on(mut v, .Open { popup: .List })
 }
@@ -141,12 +155,15 @@ fn fold(mut v: ui.View<Ui>, key: str, text: str, open: bool, l: Look, msg: lurkn
 fn strip(mut v: ui.View<Ui>, app: App, l: Look) {
     let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
     let clip = v.style(ui.Style { clip_children: true })
-    v.row("strip", ui.Box { h: .Fixed { pt: RAIL_W }, gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
-        find_tool(mut v, app.m, l)
-        v.row("list", ui.Box { h: .Fill, gap: 6.0, align: .Center, style: clip }) { mut v =>
+    let (raised, ground) = raised(mut v, l)
+    v.row("strip", ui.Box { h: .Fixed { pt: RAIL_W }, align: .Center, style: st }) { mut v =>
+        v.row("top", ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fill, align: .Center, justify: .Center, style: ground }) { mut v => find_tool(mut v, app.m, raised) }
+        rule_down(mut v, "after-search", l)
+        v.row("list", ui.Box { h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: clip }) { mut v =>
             for f in listed(app.m) { rail_picture(mut v, app, f, l) }
         }
-        place_tools(mut v, app.m, l)
+        rule_down(mut v, "before-places", l)
+        v.row("places", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: ground }) { mut v => place_tools(mut v, app.m, raised) }
     }
     menu_on(mut v, .Open { popup: .List })
 }

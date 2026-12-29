@@ -69,6 +69,7 @@ pub fn main() -> u8 {
                     let t11 = fork { page_host(lines.overlay, lines.overlay_news, say_overlay) }
                     let t12 = fork { tray_keeper(socket, lines.tray, say_tray) }
                     let t13 = fork { lurkn.tray.run_scheme(socket, say_tray) }
+                    let t15 = fork { emoji_painter(lines.emoji, dir, to) }
                     let t14 = fork { lurkn.control.run_control(door, say_asked, lines.answers) }
                     // Only this thread may reach the window system, so only it is given one.
                     let result = provide { ui.WindowHost } { window_loop(mut app, dir, lines, wanted, round) }
@@ -82,6 +83,7 @@ pub fn main() -> u8 {
                     lines.work.close()
                     lines.files.close()
                     lines.art.close()
+                    lines.emoji.close()
                     lines.chat.close()
                     lines.watch.close()
                     lines.overlay.close()
@@ -99,6 +101,7 @@ pub fn main() -> u8 {
                     std.tasks.Task.cancel(move t12)
                     std.tasks.Task.cancel(move t13)
                     std.tasks.Task.cancel(move t14)
+                    std.tasks.Task.cancel(move t15)
                     result
                 }
                 to.release()
@@ -120,6 +123,7 @@ struct Lines {
     work: std.sync.Channel<Work>
     files: std.sync.Channel<lurkn.state.Job>
     art: std.sync.Channel<str>
+    emoji: std.sync.Channel<str>
     chat: std.sync.Channel<ChatOrder>
     watch: std.sync.Channel<PageOrder>
     watch_news: std.sync.Channel<lurkn.pages.PageNews>
@@ -137,7 +141,7 @@ struct Lines {
 
 fn Lines.open() -> Lines {
     Lines {
-        work: std.sync.Channel.unbounded(), files: std.sync.Channel.unbounded(), art: std.sync.Channel.unbounded()
+        work: std.sync.Channel.unbounded(), files: std.sync.Channel.unbounded(), art: std.sync.Channel.unbounded(), emoji: std.sync.Channel.unbounded()
         chat: std.sync.Channel.unbounded(), watch: std.sync.Channel.unbounded(), watch_news: std.sync.Channel.unbounded()
         overlay: std.sync.Channel.unbounded(), overlay_news: std.sync.Channel.unbounded(), inbox: std.sync.Channel.unbounded()
         heard: std.sync.Channel.unbounded(), watch_says: std.sync.Channel.unbounded(), overlay_says: std.sync.Channel.unbounded()
@@ -147,10 +151,11 @@ fn Lines.open() -> Lines {
 }
 
 fn Lines.release(move l: Lines) {
-    let Lines { work, files, art, chat, watch, watch_news, overlay, overlay_news, inbox, heard, watch_says, overlay_says, tray, tray_says, questions, answers } = move l
+    let Lines { work, files, art, emoji, chat, watch, watch_news, overlay, overlay_news, inbox, heard, watch_says, overlay_says, tray, tray_says, questions, answers } = move l
     work.release()
     files.release()
     art.release()
+    emoji.release()
     chat.release()
     watch.release()
     watch_news.release()

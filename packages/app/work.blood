@@ -5,6 +5,8 @@ namespace lurkn.app
 pub enum Inbox {
     News { news: lurkn.state.News }
     Drawn { url: str, art: Option<Art> }
+    /// Emoji can be drawn from now on. `field` is the font for text fields, if one could be made.
+    Emojis { field: Option<str> }
     Page { watch: bool, report: lurkn.pages.PageReport }
 }
 
@@ -275,6 +277,22 @@ pub fn painter(orders: std.sync.Channel<str>, to: std.sync.Sink<Inbox>) needs { 
         let art = fetch_art(url)
         let _ = to.send(.Drawn { url, art })
     }
+}
+
+/// Draws emoji from this computer's own font. Without one, the orders never come.
+pub fn emoji_painter(orders: std.sync.Channel<str>, dir: str, to: std.sync.Sink<Inbox>) needs { std.sys.Fs, std.sys.Process } {
+    let .Some(font) = lurkn.host.find_emoji_font() else { return }
+    let _ = to.send(.Emojis { field: lurkn.host.field_font(dir) })
+    while true {
+        let emoji = orders.recv() ?? return
+        let _ = to.send(.Drawn { url: lurkn.core.emoji_url(emoji), art: emoji_art(font, emoji) })
+    }
+}
+
+pub fn emoji_art(font: lurkn.host.EmojiFont, emoji: str) -> Option<Art> needs { std.sys.Fs } {
+    let bytes = lurkn.host.emoji_png(font, emoji)?
+    let art = decode_art(bytes) ?? return .None
+    .Some(art)
 }
 
 /// `None` for whatever reason: the window keeps the empty frame in the picture's place.

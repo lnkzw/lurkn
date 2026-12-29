@@ -1,0 +1,83 @@
+/// Text with emoji in it. The toolkit draws text in one colour only, so emoji are pictures: between
+/// the words where Lurkn breaks lines, and over the gaps the field's font leaves where one types.
+namespace lurkn.app
+
+fn has_emoji(text: str, l: Look) -> bool {
+    if !l.emojis { return false }
+    for p in lurkn.core.emoji_pieces(text) { if p.emoji { return true } }
+    false
+}
+
+/// The atoms that fit into one row, with an ellipsis if some do not.
+fn one_row(atoms: Vec<Atom>, room: f32) -> Vec<Atom> {
+    let all: f32 = 0.0
+    for a in atoms { all += a.w }
+    if all <= room { return atoms.clone() }
+    let out: Vec<Atom> = []
+    let used: f32 = 0.0
+    for a in atoms {
+        if used + a.w > room - 12.0 { break }
+        used += a.w
+        out.push(a.clone())
+    }
+    if !atoms.is_empty() { out.push(Atom { text: "…", ink: atoms[0].ink, scale: atoms[0].scale, w: 12.0, aside: true }) }
+    out
+}
+
+/// What somebody wrote, no wider than `room`: in one line, or in as many as it takes.
+fn told(
+    mut v: ui.View<Ui>, placed: Map<str, Placed>, key: str, text: str, c: lurkn.core.Rgb
+    size: f32, face: u8, room: f32, short: bool, l: Look
+) {
+    if !has_emoji(text, l) { if short { say_short(mut v, key, text, c, size, face, room) } else { say(mut v, key, text, c, size, face) }; return }
+    let font = ui.Font { size_pt: size, face, explicit_face: true }
+    let atoms: Vec<Atom> = []
+    for p in lurkn.core.emoji_pieces(text) {
+        if p.emoji { atoms.push(Atom { url: lurkn.core.emoji_url(p.text), ink: c, w: size * EMOJI + 2.0, h: size * EMOJI }); continue }
+        for w in word_spans(p.text) { atoms.push(Atom { text: w.clone(), ink: c, w: v.measure_text(w, font) }) }
+    }
+    let line = size * 1.4
+    let single: Vec<FlowRow> = [FlowRow { atoms: one_row(atoms, room), h: line }]
+    let rows = if short { single } else { flow(atoms, room, line, { word, _face, left => fits_in(mut v, word, face, left, size) }) }
+    let st = v.style(text_style(c, size, face))
+    v.col(key, ui.Box { w: .Fixed { pt: std.num.max(room, 0.0) } }) { mut v =>
+        for i in 0..rows.len() {
+            v.row_ix(i, ui.Box { h: .Fixed { pt: rows[i].h }, align: .Center }) { mut v =>
+                for k in 0..rows[i].atoms.len() {
+                    let a = rows[i].atoms[k].clone()
+                    if a.url.is_empty() { v.text_box("a$k", a.text, .Fixed { pt: a.w + 0.5 }, .Fixed { pt: line }, st); continue }
+                    v.stack("a$k", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: size * EMOJI } }) { mut v => picture_in(mut v, "art", placed, a.url, a.w - 2.0, size * EMOJI, l, 0.0) }
+                }
+            }
+        }
+    }
+}
+
+/// The pictures over the gaps in the field declared last, which holds `text` in `room`.
+fn emoji_over(mut v: ui.View<Ui>, app: App, text: str, room: f32, l: Look) {
+    if !app.field_face || !has_emoji(text, l) { return }
+    let font = ui.Font { size_pt: FIELD_SIZE, face: FIELD_FACE, explicit_face: true }
+    // A long text is moved to the left; the field says how far once it has laid it out.
+    let moved: f32 = 0.0
+    if v.fields.len() > 0 {
+        let f = v.fields[v.fields.len() - 1]
+        if f.stop_count > 0 && f.first_stop.to_u64() < v.field_stops.len() { moved = v.field_stops[f.first_stop.to_u64()].x }
+    }
+    // Hardly wider than its gap, or neighbours would touch.
+    let side = FIELD_SIZE * 1.1
+    let before = ""
+    let i: u64 = 0
+    for p in lurkn.core.emoji_pieces(text) {
+        let from = v.measure_text(before, font)
+        before = std.text.concat(before, p.text)
+        if !p.emoji { continue }
+        let wide = v.measure_text(before, font) - from
+        let x = from + moved + (wide - side) / 2.0
+        i += 1
+        if x < -2.0 || x + side > room + 2.0 { continue }
+        let over = v.style(ui.Style { overlay: true, blocks_input: false })
+        v.row("emoji$i", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: FIELD_PAD + x, top: 0.0, right: 0.0, bottom: 0.0 }, style: over }) { mut v =>
+            picture_in(mut v, "art", app.placed, lurkn.core.emoji_url(p.text), side, side, l, 0.0)
+        }
+    }
+}
