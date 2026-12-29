@@ -62,6 +62,8 @@ pub struct ChatSettings {
     pub highlight_mentions: bool = true
     pub history_on_join: bool = false
     pub show_reply_preview: bool = true
+    /// A line above the first message that came while the reader was not reading.
+    pub show_unread_divider: bool = true
     pub show_composer_hints: bool = true
     pub show_command_button: bool = true
     pub show_send_button: bool = false

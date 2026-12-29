@@ -375,6 +375,37 @@ needs { http.Client, Session, std.sys.Clock } fails { NetError } {
     let _ = call(.Delete, url, .None)?
 }
 
+@derive(std.Json)
+priv struct PinText { text: str }
+@derive(std.Json)
+priv struct PinDto { message_id: str, sender_user_login: str, sender_user_name: str, starts_at: str = "", message: Option<PinText> = .None }
+
+pub struct PinnedMessage { pub message_id: str, pub login: str, pub name: str, pub text: str, pub starts_at: str }
+
+/// The pinned message, if there is one and it still exists. For moderators only.
+pub fn pinned(channel: lurkn.core.UserId, me: lurkn.core.UserId) -> Option<PinnedMessage>
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    // Without the right, Twitch answers as if the session were stale, and every try would renew it.
+    if !Session.granted(lurkn.core.MODERATION_SCOPES) { fail .Refused { status: 403, message: "no right to moderate" } }
+    let page = get<PinDto>(mod_url("chat/pins", channel, me))?
+    if page.data.is_empty() { return .None }
+    let p = page.data[0].clone()
+    let .Some(body) = p.message else { return .None }
+    .Some(PinnedMessage { message_id: p.message_id.clone(), login: p.sender_user_login.clone(), name: p.sender_user_name.clone(), text: body.text.clone(), starts_at: p.starts_at.clone() })
+}
+
+/// Pins a message until the stream ends.
+pub fn pin_message(channel: lurkn.core.UserId, me: lurkn.core.UserId, message: str)
+needs { http.Client, Session, std.sys.Clock } fails { NetError } {
+    let url = mod_url("chat/pins", channel, me)
+    add_query(mut url, "message_id", message)
+    try { let _ = call(.Put, url, .None)? } catch {
+        // Pinned already.
+        NetError.Refused { status, message: why } => if status != 409 { fail .Refused { status, message: why } }
+        e => fail e
+    }
+}
+
 /// Deletes one message, or with `None` clears the chat.
 pub fn delete_message(channel: lurkn.core.UserId, me: lurkn.core.UserId, message: Option<lurkn.core.MessageId>)
 needs { http.Client, Session, std.sys.Clock } fails { NetError } {

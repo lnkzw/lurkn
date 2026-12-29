@@ -394,3 +394,96 @@ test "opening the settings asks which browsers there are" {
     for j in m.take_jobs() { if j is .LoadBrowsers { asked = true } }
     assert asked
 }
+
+test "the line for unread messages marks where reading stopped, and stays there" {
+    let m = ready()?
+    say_in(mut m, line("a", "10", "5", "chatter", "x")?)
+    assert m.unread_at() is .None
+    m.hear(.Focus { on: false })
+    assert m.unread_at() is .None
+    say_in(mut m, line("b", "10", "5", "chatter", "x")?)
+    say_in(mut m, line("c", "10", "5", "chatter", "x")?)
+    assert m.unread_at() == .Some(1)
+    // Reading again leaves the line; only stopping again moves it.
+    m.hear(.Focus { on: true })
+    say_in(mut m, line("d", "10", "5", "chatter", "x")?)
+    assert m.unread_at() == .Some(1)
+    m.act(.Scroll { by: 2 })
+    assert m.unread_at() is .None
+    // Away and scrolled up: the first moment counts.
+    say_in(mut m, line("e", "10", "5", "chatter", "x")?)
+    m.hear(.Focus { on: false })
+    assert m.unread_at() == .Some(4)
+    m.act(.Flip { which: .UnreadDivider })
+    assert m.unread_at() is .None
+    m.act(.Flip { which: .UnreadDivider })
+    m.act(.Pick { login: "bobby" })
+    assert m.unread_at() is .None
+}
+
+test "a jump shows the message with what followed it, and marks it for a while" {
+    let m = ready()?
+    for i in 0..20 { say_in(mut m, line("m$i", "10", "5", "chatter", "x")?) }
+    m.act(.Jump { id: "m4" })
+    assert m.anchor == .Some("m7") && m.flash == .Some("m4")
+    m.hear(.Tick { now_ms: 1_004_000 })
+    assert m.flash is .Some
+    m.hear(.Tick { now_ms: 1_009_000 })
+    assert m.flash is .None
+    m.act(.Jump { id: "gone" })
+    assert m.anchor == .Some("m7")
+    m.act(.Jump { id: "m18" })
+    assert m.anchor is .None
+}
+
+test "a card shows both sides of a conversation and nobody else" {
+    let m = ready()?
+    say_in(mut m, line("q", "10", "6", "asker", "how?")?)
+    say_in(mut m, line("noise", "10", "7", "other", "lol")?)
+    let answer = line("a", "10", "5", "chatter", "like this")?
+    answer.reply_to = .Some(lurkn.core.MessageId { text: "q" })
+    say_in(mut m, answer)
+    let thanks = line("t", "10", "8", "third", "thanks")?
+    thanks.reply_to = .Some(lurkn.core.MessageId { text: "a" })
+    say_in(mut m, thanks)
+    let ids = [x.id.text.clone() for x in m.exchange(lurkn.core.UserId { text: "5" })]
+    assert ids == ["q", "a", "t"]
+}
+
+priv fn pin_asks(mut m: Model) -> u64 {
+    let n: u64 = 0
+    for j in m.take_jobs() { if j is .LoadPin { n += 1 } }
+    n
+}
+
+test "pins are asked for by moderators only, and seldom where they are refused" {
+    let m = ready()?
+    m.hear(.Tick { now_ms: 1_005_000 })
+    assert pin_asks(mut m) == 0
+    m.hear(.Moderates { channels: ["10"] })
+    m.hear(.Tick { now_ms: 1_010_000 })
+    assert pin_asks(mut m) == 1
+    m.hear(.Tick { now_ms: 1_015_000 })
+    assert pin_asks(mut m) == 0
+    m.hear(.PinFailed { channel: lurkn.core.UserId { text: "10" } })
+    m.hear(.Tick { now_ms: 1_045_000 })
+    assert pin_asks(mut m) == 0
+}
+
+test "a folded pin stays folded until another one comes; an ignored author's never shows" {
+    let m = ready()?
+    let here = lurkn.core.UserId { text: "10" }
+    let one = Pin { message_id: "1", login: "chatter", name: "Chatter", text: "hi", starts_at: "t" }
+    m.hear(.Pinned { channel: here.clone(), pin: .Some(one.clone()) })
+    m.act(.FoldPin)
+    m.hear(.Pinned { channel: here.clone(), pin: .Some(one.clone()) })
+    assert m.pin_folded()
+    one.message_id = "2"
+    m.hear(.Pinned { channel: here.clone(), pin: .Some(one.clone()) })
+    assert !m.pin_folded() && m.pinned() is .Some
+    m.settings.ignores.users = ["chatter"]
+    assert m.pinned() is .None
+    m.hear(.Pinned { channel: lurkn.core.UserId { text: "20" }, pin: .None })
+    m.settings.ignores.users = []
+    assert m.pinned() is .Some
+}

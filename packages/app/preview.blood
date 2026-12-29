@@ -49,11 +49,13 @@ priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.Login
             tokens: [.Text { text: lines[i].clone() }], raw_text: lines[i].clone(), sent_at_ms: NOW + i.to_i64() * 1000
         } } })
     }
+    m.hear(.Focus { on: false })
+    m.hear(.Pinned { channel: lurkn.core.UserId { text: "10" }, pin: .Some(lurkn.state.Pin { message_id: "p", login: "sally", name: "Sally", text: "Community night on Friday at eight, everybody is welcome", starts_at: "" }) })
     let answer = lurkn.core.ChatMessage {
         id: lurkn.core.MessageId { text: "r1" }, channel_id: lurkn.core.UserId { text: "10" }
         author: lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "77" }, login: lurkn.core.Login.parse("rudi")?, display_name: "Rudi" }
         tokens: [.Mention { id: lurkn.core.UserId { text: "50" }, login: lurkn.core.Login.parse("kai")?, display: "Kai" }, .Text { text: " yes, twice" }]
-        raw_text: "@Kai yes, twice", sent_at_ms: NOW, reply_to: .Some(lurkn.core.MessageId { text: "gone" })
+        raw_text: "@Kai yes, twice", sent_at_ms: NOW, reply_to: .Some(lurkn.core.MessageId { text: "m1" })
         reply_name: "Kai", reply_text: "did anybody see how the second phase of the boss went, I had to leave right when it started and the recording is not up yet, so please tell me about it"
     }
     m.hear(.Chat { event: .Message { message: answer.clone() } })
@@ -65,7 +67,8 @@ priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.Login
     lurkn.app.App { m, pictures: Map.new(), at_x: 400.0, at_y: 300.0 }
 }
 
-priv fn shots() -> Vec<Shot> {
+priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
+    let kai = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "51" }, login: lurkn.core.Login.parse("kai")?, display_name: "Kai" }
     [
         Shot { name: "chat", act: [] }
         Shot { name: "menu", act: [.Menu { id: "m1" }] }
@@ -75,6 +78,7 @@ priv fn shots() -> Vec<Shot> {
         Shot { name: "light", act: [.Draft { text: "" }, .Flip { which: .LightTheme }] }
         Shot { name: "rail", act: [.Flip { which: .LightTheme }, .Flip { which: .ListCollapsed }, .ListAt { position: .Right }, .Open { popup: .App }] }
         Shot { name: "top", act: [.Dismiss, .Dismiss, .ListAt { position: .Top }, .Open { popup: .Channel { login: "cozycorner" } }] }
+        Shot { name: "reading", act: [.Dismiss, .Dismiss, .ListAt { position: .Left }, .Card { user: kai }, .Jump { id: "m1" }] }
         Shot { name: "login", act: [.Logout] }
     ]
 }
@@ -85,7 +89,7 @@ pub fn main() -> u8 {
         let app = sample() catch { e => { std.sys.Stdio.eprintln("preview: $e"); return 2 } }
         let r = ui.app.Runner.open_headless<lurkn.app.Win, lurkn.app.Ui>(.Scale1x)
         defer r.close()
-        let list = shots()
+        let list = shots() ?? return 2
         let at: u64 = 0
         let frames: u64 = 0
         r.set_idle_wait_ms(20)

@@ -14,7 +14,7 @@
 Not covered by an automatic test:
 
 - **Most of what is behind a login.** Login, follows, live chat, badges and history have been used
-  with a real account. Sending, whispers and moderation have not. Do this by hand before relying on
+  with a real account. Sending, whispers, moderation and pins have not. Do this by hand before relying on
   them: send a message, reply, open a profile, send a whisper, time out a test account, log out.
 - **The tray on a real desktop.** It was tried with Noctalia on Hyprland: hide, show, open from the
   menu, quit.

@@ -7,6 +7,7 @@ pub enum Ui {
     /// Like `Act`, for what opens a menu where the pointer is.
     At { msg: lurkn.state.Msg, x: f32, y: f32 }
     CloseWindow
+    Focused { on: bool }
     Frame
     Beat
 }
@@ -38,6 +39,8 @@ const PANEL_W: f32 = 340.0
 const HEADER_H: f32 = 38.0
 const COMPOSER_H: f32 = 38.0
 const HINT_H: f32 = 20.0
+/// A line between messages.
+const NOTE_H: f32 = 22.0
 const MENU_W: f32 = 236.0
 const MENU_ROW: f32 = 28.0
 const PAD: f32 = 12.0
@@ -340,6 +343,7 @@ fn chat(mut v: ui.View<Ui>, app: App, l: Look) {
     v.col("chat", ui.Box { h: .Fill }) { mut v =>
         if m.settings.window.show_header { header(mut v, app, l) }
         status(mut v, app, l)
+        pinned(mut v, app, l)
         log(mut v, app, l)
         if m.anchor is .Some {
             v.row("jump", ui.Box { h: .Fixed { pt: 32.0 }, justify: .Center }) { mut v =>
@@ -415,6 +419,30 @@ fn status(mut v: ui.View<Ui>, app: App, l: Look) {
     v.row("status", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "text", text, l.p.warn, 12.0, 0) }
 }
 
+/// What a moderator pinned, above the chat.
+fn pinned(mut v: ui.View<Ui>, app: App, l: Look) {
+    let .Some(pin) = app.m.pinned() else { return }
+    let folded = app.m.pin_folded()
+    let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.accent), 0.12)) })
+    v.col("pin", ui.Box { pad: ui.Insets.xy(PAD, 5.0), gap: 3.0, style: st }) { mut v =>
+        v.row("head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            say_line(mut v, "title", "Pinned message", l.p.text_dim, 12.0, ui.FACE_SEMIBOLD, .Fill)
+            press(mut v, "fold", if folded { "Show" } else { "Hide" }, .Quiet, l, .FoldPin)
+        }
+        if !folded { say(mut v, "text", "${pin.name}: ${pin.text}", l.p.text, l.size, l.chat(0)) }
+    }
+}
+
+/// The line above the first unread message.
+fn unread_line(mut v: ui.View<Ui>, l: Look) {
+    let line = v.style(ui.Style { bg: .Some(ink(l.danger)) })
+    v.row("unread", ui.Box { h: .Fixed { pt: NOTE_H }, align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+        v.rect("before", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
+        say(mut v, "text", "New messages", l.danger, 11.0, ui.FACE_SEMIBOLD)
+        v.rect("after", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
+    }
+}
+
 fn log(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let width = v.width() - list_width(m) - (if m.panel is .None && m.card is .None { 0.0 } else { PANEL_W }) - 2.0 * PAD
@@ -435,6 +463,7 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
         // From the bottom up, for as many as fit.
         let end = m.log.len()
         if m.anchor is .Some(id) { for i in 0..m.log.len() { if m.log[i].id.text == id { end = i + 1 } } }
+        let unread = m.unread_at()
         let picked: Vec<(u64, Vec<FlowRow>)> = []
         let used: f32 = 0.0
         let i = end
@@ -444,7 +473,8 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
             let rows = line_rows(mut v, app, m.log[i], width, l)
             let h: f32 = 6.0
             for r in rows { h += r.h }
-            if m.history_end is .Some(id) && id == m.log[i].id.text { h += 22.0 }
+            if m.history_end is .Some(id) && id == m.log[i].id.text { h += NOTE_H }
+            if unread == .Some(i) { h += NOTE_H }
             if used + h > height && !picked.is_empty() { break }
             used += h
             picked.push((i, rows))
@@ -454,9 +484,10 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
         while n > 0 {
             n -= 1
             let (at, rows) = picked[n].clone()
+            if unread == .Some(at) { unread_line(mut v, l) }
             message(mut v, app, at, rows, l)
             if m.history_end is .Some(id) && id == m.log[at].id.text {
-                v.row("history", ui.Box { h: .Fixed { pt: 22.0 }, justify: .Center, align: .Center }) { mut v =>
+                v.row("history", ui.Box { h: .Fixed { pt: NOTE_H }, justify: .Center, align: .Center }) { mut v =>
                     say(mut v, "note", "Older messages above are from recent-messages.robotty.de", l.p.text_dim, 11.0, 0)
                 }
             }
@@ -526,10 +557,17 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
         let room = width - l.size
         let n = fits_in(mut v, about, l.chat(0), room, l.size)
         let shown = if n < about.len() { "${about[0..n]}…" } else { about.clone() }
-        rows.push(FlowRow { atoms: [Atom { text: shown, ink: l.p.text_dim, w: width }], h: l.line })
+        rows.push(FlowRow { atoms: [Atom { text: shown, ink: l.p.text_dim, w: width, act: jump_to(app.m, m.reply_to) }], h: l.line })
     }
     for r in flow(out, width, l.line, { text, face, room => fits_in(mut v, text, l.chat(face), room, l.size) }) { rows.push(FlowRow { atoms: r.atoms.clone(), h: r.h }) }
     rows
+}
+
+/// A click that leads to a message, where the log still has it.
+fn jump_to(m: lurkn.state.Model, id: Option<lurkn.core.MessageId>) -> Option<lurkn.state.Msg> {
+    let .Some(i) = id else { return .None }
+    let .Some(there) = m.find(i.text) else { return .None }
+    if m.shows(there) { .Some(.Jump { id: i.text.clone() }) } else { .None }
 }
 
 /// What a message answers, in one line. Twitch sends the parent along, so it need not be in the log.
@@ -592,6 +630,7 @@ fn message(mut v: ui.View<Ui>, app: App, at: u64, rows: Vec<FlowRow>, l: Look) {
     if app.m.settings.chat.alternate_backgrounds && (at + app.m.trimmed) % 2 == 1 { bg = ui.Color.over_srgb(base, ink(l.p.text), 0.04) }
     if m.event is .Some(e) && !(e.kind is .Cheer) { bg = ui.Color.over_srgb(base, ink(event_ink(e.kind, l)), 0.09) }
     if m.highlighted { bg = ui.Color.over_srgb(base, ink(m.highlight_color ?? l.p.highlight), 0.18) }
+    if app.m.flash is .Some(id) && id == m.id.text { bg = ui.Color.over_srgb(base, ink(l.p.accent), 0.35) }
     if app.m.menu is .Some(id) && id == m.id.text { bg = ui.Color.over_srgb(base, ink(l.p.text), 0.12) }
     let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.04)) })
     v.col(m.id.text, ui.Box { style: st, pad: ui.Insets.xy(PAD, 3.0) }) { mut v =>
@@ -705,6 +744,7 @@ fn message_entries(m: lurkn.state.Model, id: str) -> Vec<Entry> {
         Entry { label: "About ${who.display_name}", msg: .Card { user: who.clone() } }
     ]
     if m.can_moderate() {
+        out.push(Entry { label: "Pin message", msg: .PinMessage { id: id.clone() } })
         out.push(Entry { label: "Delete message", danger: true, msg: .DeleteMessage { id: id.clone() } })
         out.push(Entry { label: "Timeout 10 min", danger: true, msg: .Ban { login: login.clone(), seconds: .Some(600) } })
         out.push(Entry { label: "Ban", danger: true, msg: .Ban { login, seconds: .None } })

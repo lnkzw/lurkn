@@ -13,7 +13,8 @@ watching in the browser, with a choice of browser and launch mode · synced wind
 dark and light theme · tray icon with menu, which keeps the program when the window closes ·
 channel list left, right or on top, with names or pictures only · hints, command menu, emote
 button and sent-message history at the message field · chat font · import of the original's
-settings.
+settings · line above unread messages · pinned message, for moderators · jump to the message a reply
+answers · conversation around a chatter in their card.
 
 ## Missing because of the platform
 
@@ -30,7 +31,7 @@ settings.
 - Update check and packages for distributions
 - Following the system theme (`system` shows dark), theme files, header font, status bar and its position
 - Settings and activity in windows of their own, hiding the title bar or scrollbars
-- Pinned messages, unread divider, thread view, channel preview, keyboard settings
+- Channel preview, keyboard settings
 - A log file and its view
 - Following and announcing your own stream
 - Overlay: test messages and preview

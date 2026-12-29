@@ -136,6 +136,19 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock } fails { lurkn.net.NetErr
     }
 }
 
+priv fn load_pin(channel: lurkn.core.UserId, me: lurkn.core.UserId, to: std.sync.Sink<Inbox>)
+needs { http.Client, lurkn.net.Session, std.sys.Clock } {
+    // Nobody asked for the pin, so a failure is not worth a message.
+    match (try lurkn.net.pinned(channel, me)) {
+        .Ok(.Some(p)) => {
+            let pin = lurkn.state.Pin { message_id: p.message_id.clone(), login: p.login.clone(), name: p.name.clone(), text: p.text.clone(), starts_at: p.starts_at.clone() }
+            tell(to, .Pinned { channel: channel.clone(), pin: .Some(pin) })
+        }
+        .Ok(.None) => tell(to, .Pinned { channel: channel.clone(), pin: .None })
+        .Err(_) => tell(to, .PinFailed { channel: channel.clone() })
+    }
+}
+
 priv fn run(me: lurkn.core.UserId, job: lurkn.state.Job, to: std.sync.Sink<Inbox>)
 needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process } {
     match job {
@@ -179,6 +192,11 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process } {
         }
         .Moderate { channel, command } => {
             try { moderate(channel, me, command)? } catch { e => failed(to, e) }
+        }
+        .LoadPin { channel } => load_pin(channel, me, to)
+        .PinMessage { channel, id } => {
+            try { lurkn.net.pin_message(channel, me, id)? } catch { e => { failed(to, e); return } }
+            load_pin(channel, me, to)
         }
         .DeleteMessage { channel, id } => {
             try { lurkn.net.delete_message(channel, me, .Some(id.clone()))? } catch { e => failed(to, e) }

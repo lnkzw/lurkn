@@ -10,6 +10,7 @@ pub enum Toggle {
     ListCollapsed
     Header
     ReplyPreview
+    UnreadDivider
     ComposerHints
     CommandButton
     SendButton
@@ -40,6 +41,10 @@ pub enum Toggle {
 /// A menu that lies over the window. The menu of a message is `Model.menu`.
 @derive(Eq, Show)
 pub enum Popup { None, App, Commands, Channel { login: str } }
+
+/// The message a moderator pinned.
+@derive(Eq, Show)
+pub struct Pin { pub message_id: str, pub login: str, pub name: str, pub text: str, pub starts_at: str }
 
 /// A browser the reader can pick.
 @derive(Eq, Show)
@@ -83,6 +88,11 @@ pub enum Msg {
     /// Positive scrolls towards older messages.
     Scroll { by: i64 }
     Newest
+    /// Brings a message of the log into view and marks it.
+    Jump { id: str }
+    /// Folds the pinned message away, or back out.
+    FoldPin
+    PinMessage { id: str }
     Menu { id: str }
     Card { user: lurkn.core.ChatAuthor }
     /// Closes whatever lies on top: a menu, a card, a reply, a panel.
@@ -147,6 +157,11 @@ pub enum News {
     PageFont { bigger: bool }
     OverlayAt { url: str }
     Browsers { list: Vec<BrowserOption> }
+    /// Whether the window is the one the reader is typing into.
+    Focus { on: bool }
+    Pinned { channel: lurkn.core.UserId, pin: Option<Pin> }
+    /// The pin cannot be read here, for want of rights or of an answer.
+    PinFailed { channel: lurkn.core.UserId }
     /// The settings of the original Lurkn.
     Imported { settings: lurkn.core.Settings }
 }
@@ -182,6 +197,8 @@ pub enum Job {
     ForgetAccount
     FocusComposer
     LoadBrowsers
+    LoadPin { channel: lurkn.core.UserId }
+    PinMessage { channel: lurkn.core.UserId, id: str }
     ImportSettings
     // What the pages in the browser have to hear.
     PageChannel { channel: lurkn.core.User }

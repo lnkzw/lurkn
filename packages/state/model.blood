@@ -16,6 +16,15 @@ const QUIET_GAP_MS: i64 = 300_000
 const SEND_WINDOW_MS: i64 = 30_000
 const SEND_LIMIT: u64 = 20
 const MAX_SENT: u64 = 30
+/// Twitch announces no pins, so they have to be asked for.
+const PIN_POLL_MS: i64 = 30_000
+/// Long enough to survive the beat right after the jump.
+const FLASH_MS: i64 = 5_000
+const PIN_RETRY_MS: i64 = 300_000
+/// How many messages a card shows of a conversation.
+const MAX_EXCHANGE: u64 = 12
+/// How far below a message the view ends after a jump to it, so that what followed shows too.
+const JUMP_CONTEXT: u64 = 3
 
 pub enum Phase {
     /// Looking for a saved login.
@@ -52,6 +61,16 @@ pub struct Model {
     /// The message at the bottom of the view while the reader looks back; `None` follows chat.
     pub anchor: Option<str>
     pub unseen: u64
+    priv focused: bool
+    /// The newest message at the moment the reader stopped reading.
+    priv last_seen: Option<str>
+    /// The message a jump went to, marked for some seconds.
+    pub flash: Option<str>
+    priv flash_ms: i64
+    priv pin: Option<Pin>
+    /// Which pin the reader folded away. A new one shows again.
+    priv folded: str
+    priv next_pin_ms: i64
     pub joined: bool
     pub link: LinkState
     pub room: lurkn.core.RoomState
@@ -118,7 +137,8 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
     }
     Model {
         phase: .Starting, me: .None, now_ms: 0, settings: settings.clone(), follows, loading: false, stale: ""
-        channel, log: [], trimmed: 0, anchor: .None, unseen: 0, joined: false, link: .Idle
+        channel, log: [], trimmed: 0, anchor: .None, unseen: 0, focused: true, last_seen: .None
+        flash: .None, flash_ms: 0, pin: .None, folded: "", next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
         typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], font_name: settings.chat.custom_font.clone()
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
@@ -175,6 +195,56 @@ pub fn Model.unread_whispers(m: Model) -> u64 {
     for w in m.whispers { if !w.read && !w.outgoing { n += 1 } }
     n
 }
+
+/// Call before the reader stops reading: the window loses focus, or they scroll up. What comes
+/// after this point is unread, and the mark stays while they read back down.
+priv fn stop_reading(mut m: Model) {
+    if !m.focused || !(m.anchor is .None) { return }
+    m.last_seen = if m.log.is_empty() { .None } else { .Some(m.log[m.log.len() - 1].id.text.clone()) }
+}
+
+/// Where in the log the line for unread messages goes: above the first one that shows.
+pub fn Model.unread_at(m: Model) -> Option<u64> {
+    if !m.settings.chat.show_unread_divider { return .None }
+    let .Some(seen) = m.last_seen else { return .None }
+    // A mark that has left the log means that all of it is newer.
+    let from: u64 = 0
+    for i in 0..m.log.len() { if m.log[i].id.text == seen { from = i + 1 } }
+    for i in from..m.log.len() { if m.shows(m.log[i]) { return .Some(i) } }
+    .None
+}
+
+/// The conversation around one chatter, in the log's order: what they said, what they answered,
+/// and what answered them.
+pub fn Model.exchange(m: Model, who: lurkn.core.UserId) -> Vec<lurkn.core.ChatMessage> {
+    let theirs: Vec<str> = []
+    let answered: Vec<str> = []
+    for x in m.log {
+        if x.author.id != who || x.kind is .System { continue }
+        theirs.push(x.id.text.clone())
+        if x.reply_to is .Some(id) { answered.push(id.text.clone()) }
+    }
+    let out: Vec<lurkn.core.ChatMessage> = []
+    for x in m.log {
+        let answers = if x.reply_to is .Some(id) { theirs.contains(id.text) } else { false }
+        if answers || theirs.contains(x.id.text) || answered.contains(x.id.text) { out.push(x.clone()) }
+    }
+    let from = if out.len() > MAX_EXCHANGE { out.len() - MAX_EXCHANGE } else { 0 }
+    out[from..out.len()].to_vec()
+}
+
+/// The pinned message, unless its author is ignored.
+pub fn Model.pinned(m: Model) -> Option<Pin> {
+    let .Some(p) = m.pin else { return .None }
+    if m.settings.ignores.users.contains(p.login) { .None } else { .Some(p.clone()) }
+}
+
+pub fn Model.pin_folded(m: Model) -> bool {
+    if m.pin is .Some(p) { m.folded == pin_key(p) } else { false }
+}
+
+/// The same message can be pinned twice.
+priv fn pin_key(p: Pin) -> str { "${p.message_id} ${p.starts_at}" }
 
 /// One line per conversation, the newest first.
 pub fn Model.conversations(m: Model) -> Vec<lurkn.core.Whisper> {
@@ -262,6 +332,10 @@ priv fn open_channel(mut m: Model, target: lurkn.core.FollowedChannel, follow: b
     m.unseen = 0
     m.joined = true
     m.room = lurkn.core.RoomState {}
+    m.last_seen = .None
+    m.flash = .None
+    m.pin = .None
+    m.next_pin_ms = 0
     m.history_end = .None
     m.reply_to = .None
     m.menu = .None

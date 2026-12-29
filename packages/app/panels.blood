@@ -151,15 +151,18 @@ fn card(mut v: ui.View<Ui>, app: App, a: lurkn.core.ChatAuthor, l: Look) {
                 button(mut v, "unban", "Unban", l, .Unban { login: login.clone() })
             }
         }
-        heading(mut v, "said", "In this chat", l)
-        let i = m.log.len()
-        let shown: u64 = 0
-        while i > 0 && shown < 30 {
-            i -= 1
-            if m.log[i].author.id != a.id || m.log[i].raw_text.is_empty() { continue }
-            shown += 1
-            v.col_ix(i, ui.Box {}) { mut v =>
-                say(mut v, "text", "${clock_text(m.log[i].sent_at_ms, app.zone_s)} ${m.log[i].raw_text}", l.p.text, 12.5, 0)
+        heading(mut v, "said", "CONVERSATION", l)
+        let list = m.exchange(a.id)
+        if list.is_empty() { say(mut v, "none", "Nothing in the messages loaded here.", l.p.text_dim, 12.5, 0) }
+        let base = ink(l.p.surface)
+        let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
+        for x in list {
+            v.col(x.id.text, ui.Box { pad: ui.Insets.xy(6.0, 4.0), gap: 1.0, style: hover }) { mut v =>
+                if jump_to(m, .Some(x.id.clone())) is .Some(there) { v.on_click(act(there)) }
+                if reply_line(m, x) is .Some(about) { say_line(mut v, "about", about, l.p.text_dim, 11.5, 0, .Fill) }
+                let color = lurkn.core.readable(x.author.color ?? lurkn.core.fallback_color(x.author.login), l.p.surface)
+                say(mut v, "who", "${x.author.display_name} · ${clock_text(x.sent_at_ms, app.zone_s)}", color, 12.0, ui.FACE_SEMIBOLD)
+                say(mut v, "text", if x.state is .Deleted { "message removed" } else { x.raw_text.clone() }, l.p.text, 12.5, 0)
             }
         }
     }
@@ -208,6 +211,7 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     switch(mut v, "events", "Subs, raids and announcements", s.chat.show_channel_events, l, .ChannelEvents)
     switch(mut v, "mentions", "Highlight my name", s.chat.highlight_mentions, l, .Mentions)
     switch(mut v, "reply", "Show what a reply answers", s.chat.show_reply_preview, l, .ReplyPreview)
+    switch(mut v, "unread", "Line above unread messages", s.chat.show_unread_divider, l, .UnreadDivider)
     switch(mut v, "header", "Header", s.window.show_header, l, .Header)
     v.row("face", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         v.field("name", "Chat font, such as Inter", m.font_name, ui.FieldSpec {}, { move text => act(.FontDraft { text }) })

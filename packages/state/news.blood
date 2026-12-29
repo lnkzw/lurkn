@@ -53,6 +53,12 @@ pub fn Model.hear(mut m: Model, news: News) {
         .Failed { why } => { m.sending = false; m.searching = false; m.error = why.clone() }
         .PageFont { bigger } => font_step(mut m, bigger)
         .OverlayAt { url } => m.overlay_url = url.clone()
+        .Focus { on } => {
+            if !on { stop_reading(mut m) }
+            m.focused = on
+        }
+        .Pinned { channel, pin } => if is_open(m, channel) { m.pin = pin.clone(); m.next_pin_ms = m.now_ms + PIN_POLL_MS }
+        .PinFailed { channel } => if is_open(m, channel) { m.pin = .None; m.next_pin_ms = m.now_ms + PIN_RETRY_MS }
         .Browsers { list } => m.browsers = list.clone()
         .Imported { settings } => take_over(mut m, settings)
     }
@@ -123,7 +129,13 @@ priv fn polled(mut m: Model) {
 priv fn tick(mut m: Model, now_ms: i64) {
     let woke = m.now_ms > 0 && now_ms - m.now_ms > WAKE_GAP_MS
     m.now_ms = now_ms
-    if !(m.phase is .Ready) || m.loading { return }
+    if m.flash is .Some && now_ms - m.flash_ms > FLASH_MS { m.flash = .None }
+    if !(m.phase is .Ready) { return }
+    if m.joined && m.can_moderate() && now_ms >= m.next_pin_ms {
+        if m.channel is .Some(c) { m.jobs.push(.LoadPin { channel: c.channel.user.id.clone() }) }
+        m.next_pin_ms = now_ms + PIN_POLL_MS
+    }
+    if m.loading { return }
     if !woke && now_ms < m.next_poll_ms { return }
     m.next_poll_ms = now_ms + POLL_MS
     if now_ms - m.follows_ms > FOLLOWS_MAX_AGE_MS {
@@ -181,6 +193,7 @@ priv fn chat(mut m: Model, event: lurkn.wire.ChatEvent) {
             m.jobs.push(.PageClear { channel: channel.clone() })
             if is_open(m, channel) {
                 m.log.clear()
+                m.last_seen = .None
                 m.anchor = .None
                 m.unseen = 0
                 say(mut m, "clear", "A moderator cleared the chat", .Other)

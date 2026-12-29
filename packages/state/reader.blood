@@ -56,6 +56,12 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         }
         .Reply { id } => { m.reply_to = .Some(id.clone()); m.menu = .None; m.jobs.push(.FocusComposer) }
         .Scroll { by } => scroll(mut m, by)
+        .Jump { id } => jump(mut m, id)
+        .FoldPin => if m.pin is .Some(p) { m.folded = if m.pin_folded() { "" } else { pin_key(p) } }
+        .PinMessage { id } => {
+            m.menu = .None
+            if m.channel is .Some(c) { m.jobs.push(.PinMessage { channel: c.channel.user.id.clone(), id: id.clone() }) }
+        }
         .Newest => { m.anchor = .None; m.unseen = 0 }
         .Menu { id } => m.menu = .Some(id.clone())
         .Card { user } => {
@@ -128,6 +134,9 @@ priv fn log_out(mut m: Model) {
     m.log.clear()
     m.hits.clear()
     m.moderates.clear()
+    m.last_seen = .None
+    m.flash = .None
+    m.pin = .None
     m.channel = .None
     m.peer = .None
     m.panel = .None
@@ -289,7 +298,25 @@ priv fn scroll(mut m: Model, by: i64) {
         m.anchor = .None
         m.unseen = 0
     } else {
+        stop_reading(mut m)
         m.anchor = .Some(seen[next.to_u64()].clone())
+    }
+}
+
+priv fn jump(mut m: Model, id: str) {
+    let shown: Vec<str> = [x.id.text.clone() for x in m.log if m.shows(x)]
+    for i in 0..shown.len() {
+        if shown[i] != id { continue }
+        m.flash = .Some(id.clone())
+        m.flash_ms = m.now_ms
+        if i + JUMP_CONTEXT + 1 >= shown.len() {
+            m.anchor = .None
+            m.unseen = 0
+        } else {
+            stop_reading(mut m)
+            m.anchor = .Some(shown[i + JUMP_CONTEXT].clone())
+        }
+        return
     }
 }
 
@@ -314,6 +341,7 @@ priv fn flip(mut m: Model, which: Toggle) {
     match which {
         .ListCollapsed => m.settings.sidebar.collapsed = !m.settings.sidebar.collapsed
         .Header => m.settings.window.show_header = !m.settings.window.show_header
+        .UnreadDivider => m.settings.chat.show_unread_divider = !m.settings.chat.show_unread_divider
         .ReplyPreview => m.settings.chat.show_reply_preview = !m.settings.chat.show_reply_preview
         .ComposerHints => m.settings.chat.show_composer_hints = !m.settings.chat.show_composer_hints
         .CommandButton => m.settings.chat.show_command_button = !m.settings.chat.show_command_button
