@@ -42,6 +42,11 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .TestOverlay => m.jobs.push(.TestOverlay { name: if m.me is .Some(me) { me.display_name.clone() } else { "Lurkn" } })
         .PreviewOverlay => if !m.overlay_url.is_empty() { m.jobs.push(.OpenUrl { url: "${m.overlay_url}?demo" }) }
         .ImportSettings => m.jobs.push(.ImportSettings)
+        .ImportWhispers => m.jobs.push(.ImportWhispers)
+        .ShowLog => if m.log_lines is .Some { m.log_lines = .None } else { m.log_lines = .Some([]); m.jobs.push(.LoadLog) }
+        .OpenLog => m.jobs.push(.OpenLog)
+        .Step { forward } => step(mut m, forward)
+        .WatchOpen => if m.channel is .Some(c) { m.act(.Watch { login: c.channel.user.login.as_str().to_owned() }) }
         .Login { more } => { m.phase = .Contacting; m.jobs.push(.Login { more }) }
         .CancelLogin => { m.phase = .LoggedOut { why: "" }; m.jobs.push(.CancelLogin) }
         .OpenActivation => if m.phase is .Code { url, .. } { m.jobs.push(.OpenUrl { url: url.clone() }) }
@@ -497,4 +502,17 @@ fn settled(mut m: Model) {
     m.rules = lurkn.core.ChatRules.compile(m.settings)
     m.filters = filters_of(m.settings)
     m.jobs.push(.SaveSettings { settings: m.settings.clone() })
+}
+
+/// Live channels only, round and round. From any other channel it starts at the top.
+priv fn step(mut m: Model, forward: bool) {
+    let live = [f.channel.user.login.as_str().to_owned() for f in m.follows if f.is_live()]
+    if live.is_empty() { return }
+    let next: u64 = 0
+    if m.channel is .Some(c) {
+        for i in 0..live.len() {
+            if live[i] == c.channel.user.login.as_str() { next = (i + (if forward { 1 } else { live.len() - 1 })) % live.len() }
+        }
+    }
+    m.act(.Pick { login: live[next].clone() })
 }

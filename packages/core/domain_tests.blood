@@ -173,3 +173,20 @@ test "a theme's name cannot leave its folder" {
     for bad in ["", "..", "../x", "a/b", ".hidden", "a\\b"] { assert theme_id(bad) is .None }
     assert theme_id(" Grün 2 ") == .Some("Grün 2")
 }
+
+test "no credential gets into the log" {
+    assert redact("GET x Authorization: Bearer abc123 end") == "GET x Authorization: Bearer <redacted> end"
+    assert redact("a?access_token=abc&x=1") == "a?access_token=<redacted>&x=1"
+    assert redact("{\"refresh_token\": \"abc\",\"n\":1}") == "{\"refresh_token\": \"<redacted>\",\"n\":1}"
+    assert redact("PASS oauth:abc, ok ü") == "PASS oauth:<redacted>, ok ü"
+    assert redact("nothing here") == "nothing here"
+}
+
+test "highlight words of old settings become phrases, once" {
+    let s = Settings {}
+    s.chat.highlight_keywords = ["poe", " patch notes ", ""]
+    s.notifications.highlights = true
+    let now = s.sanitized().sanitized()
+    assert [p.pattern.clone() for p in now.highlights.phrases] == ["poe", "patch notes"]
+    assert now.highlights.phrases[0].notify && now.chat.highlight_keywords.is_empty()
+}

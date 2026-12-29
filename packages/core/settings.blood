@@ -59,6 +59,8 @@ pub struct BrowserSettings {
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct ChatSettings {
+    /// Of older versions of the original: they become phrases.
+    pub highlight_keywords: Vec<str> = []
     pub font_size: u8 = 13
     pub show_timestamps: bool = true
     pub show_badges: bool = true
@@ -266,6 +268,10 @@ pub const MAX_COMMAND_LINE: u64 = 512
 /// Every value inside its limits, whatever a hand-edited file said.
 pub fn Settings.sanitized(move s: Settings) -> Settings {
     s.custom_theme = theme_id(s.custom_theme) ?? ""
+    for word in s.chat.highlight_keywords {
+        if !word.trim().is_empty() { s.highlights.phrases.push(HighlightPhrase { pattern: word.trim().clone(), notify: s.notifications.highlights }) }
+    }
+    s.chat.highlight_keywords = []
     s.chat.font_size = std.num.clamp(s.chat.font_size, MIN_FONT_SIZE, MAX_FONT_SIZE)
     s.chat.custom_font = font_name(s.chat.custom_font)
     if s.chat.font is .Custom && s.chat.custom_font.is_empty() { s.chat.font = .System }

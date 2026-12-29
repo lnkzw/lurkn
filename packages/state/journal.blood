@@ -1,0 +1,23 @@
+/// What is noted down. The log is English: it is read by whoever helps.
+namespace lurkn.state
+
+/// What of the news goes into the log.
+fn noted(m: Model, news: News) -> Option<str> {
+    match news {
+        .Failed { why } | .FollowsFailed { why } | .LiveFailed { why } => .Some("failed: $why")
+        .SendFailed { why, .. } => .Some("not sent: $why")
+        .NotJoined { why, .. } => .Some("chat not joined: $why")
+        .LoggedIn => .Some("logged in")
+        .LoggedOut { why } => .Some(if why.is_empty() { "logged out" } else { "logged out: $why" })
+        .Link { state } => if state == m.link { .None } else {
+            .Some(match state {
+                .Idle => "chat: idle"
+                .Connecting => "chat: connecting"
+                .Connected => "chat: connected"
+                .Waiting { attempt } => "chat: connection lost, attempt $attempt"
+                .Stopped { why } => "chat: stopped: $why"
+            })
+        }
+        _ => .None
+    }
+}

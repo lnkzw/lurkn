@@ -2,6 +2,7 @@
 namespace lurkn.state
 
 pub fn Model.hear(mut m: Model, news: News) {
+    if noted(m, news) is .Some(text) { m.jobs.push(.Log { at_ms: m.now_ms, text }) }
     match news {
         .Tick { now_ms } => tick(mut m, now_ms)
         .LoggedOut { why } => {
@@ -74,7 +75,21 @@ pub fn Model.hear(mut m: Model, news: News) {
         }
         .Scheme { light } => m.system_light = light
         .Imported { settings } => take_over(mut m, settings)
+        .OldWhispers { list } => merge_whispers(mut m, list)
+        .Log { lines } => if m.log_lines is .Some { m.log_lines = .Some(lines.clone()) }
     }
+}
+
+/// Adds the whispers that are not here yet, in the order they were sent.
+priv fn merge_whispers(mut m: Model, list: Vec<lurkn.core.Whisper>) {
+    let known: Map<str, bool> = Map.new()
+    for w in m.whispers { known.insert(w.id.clone(), true) }
+    let before = m.whispers.len()
+    for w in list { if !known.contains(w.id) { known.insert(w.id.clone(), true); m.whispers.push(w.clone()) } }
+    if m.whispers.len() == before { return }
+    m.whispers.sort_by({ a, b => a.sent_at_ms.cmp(b.sent_at_ms) })
+    if m.whispers.len() > MAX_WHISPERS { m.whispers = [w.clone() for w in m.whispers[m.whispers.len() - MAX_WHISPERS..m.whispers.len()]] }
+    m.jobs.push(.SaveWhispers { list: m.whispers.clone() })
 }
 
 /// The settings of the original Lurkn. Its overlay stays off here: both would want the same port,

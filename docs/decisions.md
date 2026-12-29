@@ -38,3 +38,6 @@
     nobody uses. Only Lurkn's own words may go through it, never what somebody wrote.
     Flags beside the languages are drawn in `app/signs.blood`: the toolkit shows no coloured emoji on
     Linux.
+14. **The log holds no chat.** It notes starts, the connection and failures, in the data folder that
+    only the reader's account can open. `core.redact` runs where the file is written, so no caller
+    can forget it.

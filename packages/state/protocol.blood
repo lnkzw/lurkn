@@ -110,6 +110,13 @@ pub enum Msg {
     /// Opens the overlay in the browser with made-up chat.
     PreviewOverlay
     ImportSettings
+    ImportWhispers
+    /// Unfolds the log in the settings, or folds it.
+    ShowLog
+    OpenLog
+    /// Opens the next live channel of the list, or the one before.
+    Step { forward: bool }
+    WatchOpen
     Submit
     Complete { value: str }
     AcceptCompletion
@@ -237,6 +244,9 @@ pub enum News {
     PinFailed { channel: lurkn.core.UserId }
     /// The settings of the original Lurkn.
     Imported { settings: lurkn.core.Settings }
+    OldWhispers { list: Vec<lurkn.core.Whisper> }
+    /// The last lines of the log, oldest first.
+    Log { lines: Vec<str> }
 }
 
 pub enum Job {
@@ -278,6 +288,11 @@ pub enum Job {
     LoadPin { channel: lurkn.core.UserId }
     PinMessage { channel: lurkn.core.UserId, id: str }
     ImportSettings
+    ImportWhispers
+    /// Notes something down. No chat, no whispers, no names of others.
+    Log { at_ms: i64, text: str }
+    LoadLog
+    OpenLog
     // What the pages in the browser have to hear.
     PageChannel { channel: lurkn.core.User }
     PageMessages { channel: lurkn.core.UserId, list: Vec<lurkn.core.ChatMessage> }

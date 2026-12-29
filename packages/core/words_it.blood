@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const ITALIAN: [(str, str); 345] = [
+const ITALIAN: [(str, str); 363] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn non è più in esecuzione, quindi questa finestra non lo segue più. Lo stream continua.")
     ("Dismiss", "Ho capito")
     ("Lurkn is reading", "Lurkn legge")
@@ -347,4 +347,22 @@ const ITALIAN: [(str, str); 345] = [
     ("Not a colour; write it as #rrggbb", "Non è un colore; scrivilo come #rrggbb")
     ("This is no regular expression", "Questa non è un’espressione regolare")
     ("This is no regular expression, so the rule does nothing", "Questa non è un’espressione regolare, quindi la regola non fa nulla")
+    ("Keyboard", "Tastiera")
+    ("Open a channel", "Apri un canale")
+    ("Previous or next live channel", "Canale live precedente o successivo")
+    ("Refresh who is live", "Aggiorna chi è in live")
+    ("Jump to the newest message", "Vai al messaggio più recente")
+    ("Chat text bigger or smaller", "Testo della chat più grande o piccolo")
+    ("Complete a name or an emote", "Completa un nome o un’emote")
+    ("What you sent before", "Ciò che hai inviato prima")
+    ("Copy what is marked", "Copia la selezione")
+    ("Close what is open", "Chiudi ciò che è aperto")
+    ("Add its whispers", "Aggiungi i suoi sussurri")
+    ("LOG", "REGISTRO")
+    ("When Lurkn started, how the connection went and what failed. No messages and no login.", "Quando è partito Lurkn, com’è andata la connessione e cosa è fallito. Nessun messaggio né credenziali.")
+    ("Show log", "Mostra registro")
+    ("Hide log", "Nascondi registro")
+    ("Open folder", "Apri cartella")
+    ("Could not open the folder", "Impossibile aprire la cartella")
+    ("No whispers of the original Lurkn were found", "Nessun sussurro del Lurkn originale trovato")
 ]

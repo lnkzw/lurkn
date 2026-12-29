@@ -10,14 +10,17 @@ FFZ, moving GIFs and overlays included · replies, mentions, links · highlights
 expressions, own commands · completion of emotes, names and commands · whispers · profile card ·
 activity list · ban, timeout, delete, clear, announce, room modes · chat history · notifications ·
 watching in the browser, with a choice of browser and launch mode · synced window · OBS overlay ·
-dark and light theme · tray icon with menu, which keeps the program when the window closes ·
+dark and light theme, or as the system has it, and theme files · tray icon with menu, which keeps the program when the window closes ·
 channel list left, right or on top, with names or pictures only · hints, command menu, emote
-button and sent-message history at the message field · chat font · import of the original's
-settings · line above unread messages · pinned message, for moderators · jump to the message a reply
+button and sent-message history at the message field · fonts of chat and header · import of the original's
+settings and whispers · line above unread messages · pinned message, for moderators · jump to the message a reply
 answers · conversation around a chatter in their card · status bar with room modes, active filters and connection,
 above or below the chat · settings and activity in windows of their own · tile with a
 picture of the stream for a channel of the list · menu on a right click on a message, own commands included · marking chat with
-the pointer and copying it. Beyond the original: a browser profile of Lurkn's own for streams, and the whole window in German, French, Spanish, Italian and Russian.
+the pointer and copying it · every part of a rule in the settings: colour, regular expression, case,
+notification, replacement, filter names, highlighted chatters and badges · every option of the
+overlay, with test message and preview · word of your own stream and following it · kinds of activity
+· the original's keyboard shortcuts and a list of them · a log without credentials. Beyond the original: a browser profile of Lurkn's own for streams, and the whole window in German, French, Spanish, Italian and Russian.
 
 ## Missing because of the platform
 
@@ -28,19 +31,11 @@ the pointer and copying it. Beyond the original: a browser profile of Lurkn's ow
 | Moving WebP pictures, AVIF | Blood's `image` package decodes the first frame of a WebP and no AVIF. Moving 7TV emotes are fetched as GIF instead. |
 | More than 250 pictures at once | Blood's `ui` has 256 places per window. The ones near the messages in view come first; in a very long channel list the last avatars can stay empty. |
 | Windows and macOS | not tried; `host` is written for Linux |
+| Fonts of a theme file | Blood's `ui` cannot replace its built-in faces. The font settings set chat and header; a theme that names fonts gets a line saying so. |
+| Hiding scrollbars or the title bar | Blood's `ui` draws no scrollbars, and the window has no title bar of its own to hide |
 
 ## Missing because it was not ported
 
+- Update check and packages for distributions: the port is published nowhere
 - What Twitch writes itself, such as "X subscribed", stays in English
-- Update check and packages for distributions
-- Following the system theme (`system` shows dark), theme files, header font
-- Hiding the title bar or scrollbars, keyboard settings
-- A log file and its view
-- Following and announcing your own stream
-- Overlay: test messages and preview
-- Import of the original's whispers; its overlay is imported switched off, since both would want the same port
-
-## Only in the settings file
-
-`settings.json` knows these, but the window has no control for them: colours, regular expressions and notifications of single highlights, highlighted users and
-badges, replacing instead of hiding a phrase, and the overlay's port, colours, sizes and fading.
+- The log is one file of the last 1000 lines rather than one a day

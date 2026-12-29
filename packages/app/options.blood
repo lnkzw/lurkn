@@ -116,10 +116,37 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
         heading(mut v, "h-commands", "COMMANDS", l)
         rules(mut v, m, "commands", "Command: /hi Hello {1}", .Commands, l)
     }
+    part(mut v, "p-keys", "Keyboard", .Keys, m, l) { mut v =>
+        for (keys, what) in SHORTCUTS {
+            v.row("k-$keys", ui.Box { gap: 6.0, align: .Center, pad: LABEL }) { mut v =>
+                say_line(mut v, "what", l.t(what), l.p.text, 12.5, 0, .Fill)
+                say_line(mut v, "keys", keys, l.p.text_dim, 12.0, ui.FACE_MONO, .Hug)
+            }
+        }
+    }
     part(mut v, "p-more", "More", .More, m, l) { mut v =>
         heading(mut v, "h-original", "ORIGINAL LURKN", l)
         say(mut v, "original-note", l.t("Replaces the settings here with those of the original. Its files are only read."), l.p.text_dim, 11.5, 0)
-        button(mut v, "original", "Take over its settings", l, .ImportSettings)
+        v.row("take", ui.Box { gap: 6.0 }) { mut v =>
+            button(mut v, "original", "Take over its settings", l, .ImportSettings)
+            button(mut v, "whispers", "Add its whispers", l, .ImportWhispers)
+        }
+        heading(mut v, "h-log", "LOG", l)
+        say(mut v, "log-note", l.t("When Lurkn started, how the connection went and what failed. No messages and no login."), l.p.text_dim, 11.5, 0)
+        v.row("log", ui.Box { gap: 6.0 }) { mut v =>
+            button(mut v, "show", if m.log_lines is .Some { "Hide log" } else { "Show log" }, l, .ShowLog)
+            button(mut v, "folder", "Open folder", l, .OpenLog)
+        }
+        if m.log_lines is .Some(lines) {
+            let i = lines.len()
+            let shown: u64 = 0
+            // The newest first: that is what one looks for.
+            while i > 0 && shown < 60 {
+                i -= 1
+                shown += 1
+                say(mut v, "line-$i", lines[i], l.p.text_dim, 11.0, ui.FACE_MONO)
+            }
+        }
     }
     part(mut v, "p-account", "Account", .Account, m, l) { mut v =>
         if m.me is .Some(me) { say(mut v, "me", l.t("Logged in as ${me.display_name}"), l.p.text, 13.0, 0) }
@@ -127,6 +154,14 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
         press(mut v, "logout", "Log out", .Danger, l, .Logout)
     }
 }
+
+/// In the order they are worth learning.
+priv const SHORTCUTS: [(str, str); 12] = [
+    ("Ctrl K", "Open a channel"), ("Ctrl O", "Watch the stream"), ("Alt ↑ / ↓", "Previous or next live channel")
+    ("F5", "Refresh who is live"), ("Ctrl Shift W", "Whispers"), ("Ctrl End", "Jump to the newest message")
+    ("Ctrl + / −", "Chat text bigger or smaller"), ("Ctrl ,", "Settings"), ("Tab", "Complete a name or an emote")
+    ("↑", "What you sent before"), ("Ctrl C", "Copy what is marked"), ("Esc", "Close what is open")
+]
 
 /// One part of the settings: its name, and what is in it while it is unfolded.
 fn part(mut v: ui.View<Ui>, key: str, name: str, which: lurkn.state.Section, m: lurkn.state.Model, l: Look, body: |mut ui.View<Ui>| -> ()) {

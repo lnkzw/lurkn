@@ -121,3 +121,32 @@ Noto Sans
 .hidden
 ") == ["Inter", "Noto Sans", "noto serif"]
 }
+
+test "the log keeps its newest lines and no token" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/lurkn.log", std.bytes.of_str(std.text.join(["old $i" for i in 0..MAX_LOG_LINES], "\n")))?
+        write_log("/d", 1_700_000_000_000, "failed: Bearer abc\nmore")?
+        let lines = read_log("/d")
+        assert lines.len() == MAX_LOG_LINES && lines[0] == "old 1"
+        assert lines[lines.len() - 1] == "2023-11-14T22:13:20Z failed: Bearer <redacted> more"
+    }
+}
+
+test "whispers of an original are read as they were" {
+    provide { std.sys.MemFs } {
+        let opened = try bsqlite.Database.open_writer("/cache.sqlite", "/")
+        let .Ok(db) = move opened else { fail std.NotFound {} }
+        let made = try {
+            let _ = db.exec_params("CREATE TABLE whispers (id TEXT PRIMARY KEY, peer_id TEXT, peer_login TEXT, peer_name TEXT, outgoing INTEGER, body TEXT, sent_at TEXT, read INTEGER)", [])?
+            let _ = db.exec_params("INSERT INTO whispers VALUES ('b','7','friend','Friend',1,'later','2026-01-02T00:00:01.5Z',1), ('a','7','friend','Friend',0,'hi ü','2026-01-02T00:00:00Z',0)", [])?
+        }
+        bsqlite.Database.close(move db)
+        assert made is .Ok
+        let list = read_whispers("/cache.sqlite") ?? fail std.NotFound {}
+        assert [w.id.clone() for w in list] == ["a", "b"]
+        assert list[0].body == "hi ü" && !list[0].read && !list[0].outgoing && list[1].outgoing
+        assert list[1].sent_at_ms - list[0].sent_at_ms == 1500
+        assert read_whispers("/none.sqlite") is .None
+    }
+}

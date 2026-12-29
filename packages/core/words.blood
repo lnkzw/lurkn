@@ -79,7 +79,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 345] = [
+const GERMAN: [(str, str); 363] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn läuft nicht mehr, dieses Fenster folgt ihm deshalb nicht länger. Der Stream läuft weiter.")
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
@@ -425,4 +425,22 @@ const GERMAN: [(str, str); 345] = [
     ("Not a colour; write it as #rrggbb", "Keine Farbe; schreibe sie als #rrggbb")
     ("This is no regular expression", "Das ist kein regulärer Ausdruck")
     ("This is no regular expression, so the rule does nothing", "Das ist kein regulärer Ausdruck, daher tut die Regel nichts")
+    ("Keyboard", "Tastatur")
+    ("Open a channel", "Kanal öffnen")
+    ("Previous or next live channel", "Vorheriger oder nächster Live-Kanal")
+    ("Refresh who is live", "Neu laden, wer live ist")
+    ("Jump to the newest message", "Zur neuesten Nachricht springen")
+    ("Chat text bigger or smaller", "Chattext größer oder kleiner")
+    ("Complete a name or an emote", "Name oder Emote vervollständigen")
+    ("What you sent before", "Was du zuvor gesendet hast")
+    ("Copy what is marked", "Markiertes kopieren")
+    ("Close what is open", "Offenes schließen")
+    ("Add its whispers", "Sein Flüstern hinzufügen")
+    ("LOG", "PROTOKOLL")
+    ("When Lurkn started, how the connection went and what failed. No messages and no login.", "Wann Lurkn startete, wie die Verbindung lief und was fehlschlug. Keine Nachrichten, keine Anmeldedaten.")
+    ("Show log", "Protokoll zeigen")
+    ("Hide log", "Protokoll ausblenden")
+    ("Open folder", "Ordner öffnen")
+    ("Could not open the folder", "Ordner ließ sich nicht öffnen")
+    ("No whispers of the original Lurkn were found", "Kein Flüstern des originalen Lurkn gefunden")
 ]

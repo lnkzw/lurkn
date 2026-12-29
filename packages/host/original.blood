@@ -15,17 +15,44 @@ pub fn original_settings() -> Option<lurkn.core.Settings> needs { std.sys.Env, s
 }
 
 pub fn read_original(path: str) -> Option<lurkn.core.Settings> needs { std.sys.Fs } {
-    if !(std.sys.Fs.exists(path) ?? false) { return .None }
-    let db = bsqlite.Database.open(path) ?? return .None
-    let rows = try db.query("SELECT value FROM settings WHERE key = 'app'")
-    bsqlite.Database.close(move db)
-    let .Ok(found) = rows else { return .None }
-    if found.is_empty() { return .None }
-    let text = match found.rows[0].vals[0] {
+    let rows = ask_original(path, "SELECT value FROM settings WHERE key = 'app'") ?? return .None
+    if rows.is_empty() { return .None }
+    let text = match rows[0].vals[0] {
         .Text(bytes) => if bytes.len() > MAX_SETTINGS { return .None } else { std.text.from_utf8_lossy(bytes) }
         _ => return .None
     }
     .Some(std.json.decode<lurkn.core.Settings>(text) ?? return .None)
+}
+
+/// Whispers the original has kept, oldest first. Twitch hands out no others.
+pub fn original_whispers() -> Option<Vec<lurkn.core.Whisper>> needs { std.sys.Env, std.sys.Fs } { read_whispers(original_path()) }
+
+pub fn read_whispers(path: str) -> Option<Vec<lurkn.core.Whisper>> needs { std.sys.Fs } {
+    let rows = ask_original(path, "SELECT id, peer_id, peer_login, peer_name, outgoing, body, sent_at, read FROM whispers ORDER BY sent_at DESC LIMIT 5000") ?? return .None
+    let out: Vec<lurkn.core.Whisper> = []
+    let i = rows.len()
+    while i > 0 {
+        i -= 1
+        let v = rows[i].vals.clone()
+        let login = lurkn.core.Login.parse(text_of(v[2])) ?? continue
+        let at = std.time.parse_rfc3339(text_of(v[6])) ?? continue
+        out.push(lurkn.core.Whisper {
+            id: text_of(v[0]), peer_id: lurkn.core.UserId { text: text_of(v[1]) }, peer_login: login, peer_name: text_of(v[3])
+            outgoing: is_one(v[4]), body: text_of(v[5]), sent_at_ms: at.ns / 1_000_000, read: is_one(v[7])
+        })
+    }
+    .Some(out)
+}
+
+priv fn text_of(v: bsqlite.OwnedVal) -> str { if v is .Text(bytes) { std.text.from_utf8_lossy(bytes) } else { "" } }
+priv fn is_one(v: bsqlite.OwnedVal) -> bool { if v is .Int(n) { n == 1 } else { false } }
+
+priv fn ask_original(path: str, sql: str) -> Option<Vec<bsqlite.OutRow>> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(path) ?? false) { return .None }
+    let db = bsqlite.Database.open(path) ?? return .None
+    let found = try db.query(sql)
+    bsqlite.Database.close(move db)
+    match move found { .Ok(set) => .Some(set.rows), .Err(_) => .None }
 }
 
 /// Keeps the settings file as it was before the original's settings replace it. Never overwrites

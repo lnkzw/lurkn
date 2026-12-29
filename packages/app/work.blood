@@ -250,6 +250,16 @@ pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.
                 .SaveSettings { settings } => lurkn.host.save_settings(dir, settings)?
                 .SaveCache { follows, last } => lurkn.host.save_cache(dir, lurkn.host.Cache { follows: follows.clone(), last_channel: last.clone() })?
                 .SaveWhispers { list } => lurkn.host.save_whispers(dir, list)?
+                .Log { at_ms, text } => {
+                    // Shown nowhere: a full disk would report itself without end.
+                    let _ = try lurkn.host.write_log(dir, at_ms, text)
+                }
+                .LoadLog => {
+                    let lines = lurkn.host.read_log(dir)
+                    let from = if lines.len() > 300 { lines.len() - 300 } else { 0 }
+                    tell(to, .Log { lines: [l.clone() for l in lines[from..lines.len()]] })
+                }
+                .OpenLog => if (try lurkn.host.open_folder(dir)) is .Err { tell(to, .Failed { why: "Could not open the folder" }) }
                 .LoadFonts => tell(to, .Fonts { list: lurkn.host.installed_fonts() })
                 .ForgetAccount => lurkn.host.forget_account(dir)
                 _ => ()

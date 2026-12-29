@@ -443,7 +443,7 @@ fn hand_out(
             let list = [lurkn.state.BrowserOption { id: b.id.clone(), name: b.name.clone() } for b in lurkn.host.installed_browsers()]
             app.m.hear(.Browsers { list })
         }
-        .LoadFonts => { let _ = lines.files.send(job.clone()) }
+        .LoadFonts | .Log | .LoadLog | .OpenLog => { let _ = lines.files.send(job.clone()) }
         .TestOverlay { name } => if pages.overlay {
             if test_line(name, std.sys.Clock.wall().ns / 1_000_000) is .Some(line) { let _ = lines.overlay_news.send(.Messages([line.clone()])) }
         }
@@ -454,6 +454,11 @@ fn hand_out(
                 app.m.hear(.Imported { settings })
             } else {
                 app.m.hear(.Failed { why: "No settings of the original Lurkn were found" })
+            }
+        }
+        .ImportWhispers => {
+            if lurkn.host.original_whispers() is .Some(list) { app.m.hear(.OldWhispers { list }) } else {
+                app.m.hear(.Failed { why: "No whispers of the original Lurkn were found" })
             }
         }
         _ => {

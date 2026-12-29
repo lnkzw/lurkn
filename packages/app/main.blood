@@ -42,6 +42,7 @@ pub fn main() -> u8 {
                 let say_tray = lines.tray_says.sink()
                 let socket = lurkn.tray.socket_path(std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "") ?? ""
                 app.hidden = start_hidden
+                let _ = lines.files.send(.Log { at_ms: std.sys.Clock.wall().ns / 1_000_000, text: "Lurkn started" })
 
                 let code: u8 = scope {
                     let t1 = fork { worker(lines.work, round, to) }
@@ -163,6 +164,7 @@ struct Pages {
 /// The state as the last run left it.
 fn start_app(dir: str) -> App needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.os.Errno } {
     let settings = lurkn.host.load_settings(dir)
+    let old: Vec<lurkn.core.Whisper> = []
     if !settings.imported {
         // Once, on the first start beside an original. What was set here before is kept in a file.
         if lurkn.host.original_settings() is .Some(theirs) {
@@ -170,6 +172,7 @@ fn start_app(dir: str) -> App needs { std.sys.Env, std.sys.Fs, std.sys.Random } 
             if kept is .Ok {
                 settings = lurkn.state.adopt(theirs)
                 let _ = try lurkn.host.save_settings(dir, settings)
+                old = lurkn.host.original_whispers() ?? []
             }
         }
     }
@@ -178,5 +181,6 @@ fn start_app(dir: str) -> App needs { std.sys.Env, std.sys.Fs, std.sys.Random } 
     let key_bytes: [u8; 16] = [0; 16]
     for i in 0..16 { key_bytes[i] = seed[i] }
     let model = lurkn.state.Model.new(std.crypto.SipKey.from_bytes(key_bytes), settings, cache.follows.clone(), cache.last_channel, lurkn.host.load_whispers(dir))
+    if !old.is_empty() { model.hear(.OldWhispers { list: old }) }
     App { m: model, pictures: Map.new() }
 }

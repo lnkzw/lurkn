@@ -115,6 +115,8 @@ pub struct Model {
     pub whisper_draft: str
     priv drafts: Vec<(RuleList, str)>
     pub edit: Option<RuleEdit>
+    /// The log while it is shown.
+    pub log_lines: Option<Vec<str>>
     pub rule_error: str
     pub overlay_url: str
 
@@ -152,7 +154,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], unfolded: .Look
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: []
-        whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, rule_error: "", overlay_url: "", key
+        whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, log_lines: .None, rule_error: "", overlay_url: "", key
         rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
         global_sets: [], channel_sets: [], own_sets: []
         emotes: lurkn.wire.EmoteRegistry.empty(key), own_emotes: lurkn.wire.EmoteRegistry.empty(key)

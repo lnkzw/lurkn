@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const RUSSIAN: [(str, str); 345] = [
+const RUSSIAN: [(str, str); 363] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn больше не запущен, поэтому это окно за ним не следует. Стрим продолжается.")
     ("Dismiss", "Понятно")
     ("Lurkn is reading", "Lurkn читает")
@@ -347,4 +347,22 @@ const RUSSIAN: [(str, str); 345] = [
     ("Not a colour; write it as #rrggbb", "Не цвет; запишите его как #rrggbb")
     ("This is no regular expression", "Это не регулярное выражение")
     ("This is no regular expression, so the rule does nothing", "Это не регулярное выражение, поэтому правило не работает")
+    ("Keyboard", "Клавиатура")
+    ("Open a channel", "Открыть канал")
+    ("Previous or next live channel", "Предыдущий или следующий канал в эфире")
+    ("Refresh who is live", "Обновить, кто в эфире")
+    ("Jump to the newest message", "К последнему сообщению")
+    ("Chat text bigger or smaller", "Текст чата крупнее или мельче")
+    ("Complete a name or an emote", "Дополнить имя или эмоут")
+    ("What you sent before", "Отправленное ранее")
+    ("Copy what is marked", "Скопировать выделенное")
+    ("Close what is open", "Закрыть открытое")
+    ("Add its whispers", "Добавить его личные сообщения")
+    ("LOG", "ЖУРНАЛ")
+    ("When Lurkn started, how the connection went and what failed. No messages and no login.", "Когда запущен Lurkn, как шло соединение и что не удалось. Без сообщений и данных входа.")
+    ("Show log", "Показать журнал")
+    ("Hide log", "Скрыть журнал")
+    ("Open folder", "Открыть папку")
+    ("Could not open the folder", "Не удалось открыть папку")
+    ("No whispers of the original Lurkn were found", "Личные сообщения оригинального Lurkn не найдены")
 ]

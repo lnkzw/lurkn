@@ -259,6 +259,15 @@ pub fn draw(app: App, mut v: ui.View<Ui>) {
     v.key(.Char { ch: '+' }, ui.Mods { cmd: true }, act(.FontStep { bigger: true }))
     v.key(.Char { ch: '-' }, ui.Mods { cmd: true }, act(.FontStep { bigger: false }))
     v.key(.F { n: 5 }, ui.Mods {}, act(.Refresh))
+    v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, act(.Refresh))
+    v.key(.Char { ch: '=' }, ui.Mods { cmd: true }, act(.FontStep { bigger: true }))
+    v.key(.Char { ch: 'o' }, ui.Mods { cmd: true }, act(.WatchOpen))
+    // Which of the two a host names depends on the host.
+    v.key(.Char { ch: 'w' }, ui.Mods { cmd: true, shift: true }, act(.Show { panel: .Whispers }))
+    v.key(.Char { ch: 'W' }, ui.Mods { cmd: true, shift: true }, act(.Show { panel: .Whispers }))
+    v.key(.End, ui.Mods { cmd: true }, act(.Newest))
+    v.key(.Down, ui.Mods { opt: true }, act(.Step { forward: true }))
+    v.key(.Up, ui.Mods { opt: true }, act(.Step { forward: false }))
 }
 
 fn login(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
@@ -1048,6 +1057,7 @@ fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look, above: f32) {
                 .Blur => .Send(.Typing { on: false })
                 _ => .Pass
             } })
+            v.on_key(.End, ui.Mods { cmd: true }, act(.Newest))
             if m.completions.is_empty() {
                 v.on_key(.Enter, ui.Mods {}, act(.Submit))
                 v.on_key(.Up, ui.Mods {}, act(.Recall { older: true }))

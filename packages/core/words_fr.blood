@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const FRENCH: [(str, str); 345] = [
+const FRENCH: [(str, str); 363] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn ne tourne plus, cette fenêtre ne le suit donc plus. Le stream continue.")
     ("Dismiss", "Compris")
     ("Lurkn is reading", "Lurkn lit")
@@ -347,4 +347,22 @@ const FRENCH: [(str, str); 345] = [
     ("Not a colour; write it as #rrggbb", "Pas une couleur ; écrivez-la en #rrggbb")
     ("This is no regular expression", "Ce n’est pas une expression régulière")
     ("This is no regular expression, so the rule does nothing", "Ce n’est pas une expression régulière, la règle ne fait donc rien")
+    ("Keyboard", "Clavier")
+    ("Open a channel", "Ouvrir une chaîne")
+    ("Previous or next live channel", "Chaîne en direct précédente ou suivante")
+    ("Refresh who is live", "Actualiser qui est en direct")
+    ("Jump to the newest message", "Aller au dernier message")
+    ("Chat text bigger or smaller", "Texte du chat plus grand ou petit")
+    ("Complete a name or an emote", "Compléter un nom ou une emote")
+    ("What you sent before", "Ce que vous avez envoyé avant")
+    ("Copy what is marked", "Copier la sélection")
+    ("Close what is open", "Fermer ce qui est ouvert")
+    ("Add its whispers", "Ajouter ses chuchotements")
+    ("LOG", "JOURNAL")
+    ("When Lurkn started, how the connection went and what failed. No messages and no login.", "Quand Lurkn a démarré, l’état de la connexion et les échecs. Ni messages ni identifiants.")
+    ("Show log", "Afficher le journal")
+    ("Hide log", "Masquer le journal")
+    ("Open folder", "Ouvrir le dossier")
+    ("Could not open the folder", "Impossible d’ouvrir le dossier")
+    ("No whispers of the original Lurkn were found", "Aucun chuchotement du Lurkn original trouvé")
 ]

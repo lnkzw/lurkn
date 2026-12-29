@@ -1,0 +1,37 @@
+/// What the log may hold. It is written to be shown and passed on, so no credential gets into it.
+namespace lurkn.core
+
+/// What follows one of these is a credential, up to the next delimiter.
+priv const SECRET_MARKERS: [str; 14] = [
+    "bearer ", "oauth ", "oauth:", "access_token=", "refresh_token=", "device_code=", "client_secret=", "token="
+    "\"access_token\":\"", "\"refresh_token\":\"", "\"device_code\":\"", "\"access_token\": \"", "\"refresh_token\": \"", "\"device_code\": \""
+]
+
+/// Replaces every credential the markers give away.
+pub fn redact(line: str) -> str {
+    let hay: Vec<u8> = std.bytes.of_str(line)
+    let low: Vec<u8> = std.bytes.of_str(std.text.ascii_lower_str(line))
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < hay.len() {
+        let skip: u64 = 0
+        for marker in SECRET_MARKERS {
+            if marker.len() > skip && starts_at(low, at, std.bytes.of_str(marker)) { skip = marker.len() }
+        }
+        if skip == 0 { out.push_bytes(hay[at..at + 1]); at += 1; continue }
+        out.push_bytes(hay[at..at + skip])
+        out.push_str("<redacted>")
+        at += skip
+        while at < hay.len() && !ends_secret(hay[at]) { at += 1 }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn starts_at(hay: Vec<u8>, at: u64, what: Vec<u8>) -> bool {
+    if at + what.len() > hay.len() { return false }
+    for i in 0..what.len() { if hay[at + i] != what[i] { return false } }
+    true
+}
+
+/// Whitespace, `"`, `'`, `,`, `}`, `&` and `)`.
+priv fn ends_secret(b: u8) -> bool { b <= 32 || b == 34 || b == 39 || b == 44 || b == 125 || b == 38 || b == 41 }

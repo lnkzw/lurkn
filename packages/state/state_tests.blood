@@ -880,3 +880,48 @@ test "chatters and badges can be highlighted, and somebody never" {
     assert (m.find("a") ?? fail lurkn.core.LoginError.TooShort).highlighted
     assert !(m.find("b") ?? fail lurkn.core.LoginError.TooShort).highlighted
 }
+
+test "the log notes failures and the connection, never a message" {
+    let m = ready()?
+    let _ = m.take_jobs()
+    m.hear(.Link { state: .Connecting })
+    m.hear(.Link { state: .Connecting })
+    m.hear(.Failed { why: "no route" })
+    say_in(mut m, line("a", "10", "5", "chatter", "secret words")?)
+    let noted: Vec<str> = []
+    for j in m.take_jobs() { if j is .Log { text, .. } { noted.push(text.clone()) } }
+    assert std.text.join(noted, "|") == "chat: connecting|failed: no route"
+}
+
+test "the original's whispers are added once, in order" {
+    let m = ready()?
+    let peer = lurkn.core.Login.parse("friend")?
+    let one = lurkn.core.Whisper { id: "a", peer_id: lurkn.core.UserId { text: "7" }, peer_login: peer, peer_name: "Friend", outgoing: false, body: "x", sent_at_ms: 20, read: true }
+    let two = one.clone()
+    two.id = "b"
+    two.sent_at_ms = 10
+    m.whispers = [one.clone()]
+    m.hear(.OldWhispers { list: [two.clone(), one.clone()] })
+    assert [w.id.clone() for w in m.whispers] == ["b", "a"]
+    let _ = m.take_jobs()
+    m.hear(.OldWhispers { list: [two, one] })
+    assert m.whispers.len() == 2 && m.take_jobs().is_empty()
+}
+
+test "the keyboard steps through the live channels only, round and round" {
+    let m = ready()?
+    m.follows = [followed("10", "alice")?, followed("20", "bobby")?, followed("30", "carol")?]
+    m.act(.Step { forward: true })
+    assert open_login(m) == "alice"
+    for i in 0..2 { m.follows[i + 1].stream = .Some(on_air(m.follows[i + 1].channel.user.id.text)) }
+    m.act(.Step { forward: true })
+    assert open_login(m) == "bobby"
+    m.act(.Step { forward: true })
+    assert open_login(m) == "carol"
+    m.act(.Step { forward: true })
+    assert open_login(m) == "bobby"
+    m.act(.Step { forward: false })
+    assert open_login(m) == "carol"
+}
+
+priv fn open_login(m: Model) -> str { if m.channel is .Some(c) { c.channel.user.login.as_str().to_owned() } else { "" } }

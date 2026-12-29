@@ -1,0 +1,24 @@
+/// The log: when Lurkn started, how its connection went and what failed. Never what somebody wrote.
+namespace lurkn.host
+
+/// Older lines make room for newer ones.
+const MAX_LOG_LINES: u64 = 1000
+priv const MAX_LINE: u64 = 500
+
+pub fn log_path(dir: str) -> str { "$dir/lurkn.log" }
+
+/// Adds a line, without any credential in it.
+pub fn write_log(dir: str, at_ms: i64, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lines = read_log(dir)
+    let one = lurkn.core.redact(text.replace("\n", " "))
+    let when = std.time.format_rfc3339(std.time.Timestamp { ns: at_ms / 1000 * 1_000_000_000 })
+    lines.push("$when ${lurkn.core.bounded(one, MAX_LINE)}")
+    let from = if lines.len() > MAX_LOG_LINES { lines.len() - MAX_LOG_LINES } else { 0 }
+    std.sys.Fs.write_atomic(log_path(dir), std.bytes.of_str("${std.text.join([l.clone() for l in lines[from..lines.len()]], "\n")}\n"))?
+}
+
+/// Its lines, oldest first.
+pub fn read_log(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(log_path(dir)) ?? return []
+    [l.clone() for l in text.split("\n") if !l.is_empty()]
+}

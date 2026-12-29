@@ -14,7 +14,7 @@ state/news core/model core/filter core/theme host/browser host/themes tray/schem
 pages/html""".split()
 # Names, keys, protocol and files.
 NOT_WORDS = {
-    "Lurkn", "English", "Deutsch", "Tab", "Ctrl K", "Ctrl ,", "Ctrl C", "F5", "Lurkn card",
+    "Lurkn", "English", "Deutsch", "Tab", "Ctrl K", "Ctrl ,", "Ctrl C", "F5", "Ctrl O", "Alt ↑ / ↓", "Ctrl Shift W", "Ctrl End", "Ctrl + / −", "Esc", "Lurkn started", "Lurkn card",
     "Lurkn settings", "Lurkn activity", "{} — Lurkn",
     "Name", "Exec", "Hidden", "Terminal", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "This is a test message from Lurkn", "Kappa", "{}Kappa", "LURKN_CONFIG_DIR", "Read", "XDG_DATA_DIRS", "client id",
     "Category", "Title", "Status", "Version", "Communications", "Active", "Get", "Activate", "Scroll",
