@@ -279,7 +279,7 @@ pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.
         let done = try {
             match job {
                 .SaveSettings { settings } => lurkn.host.save_settings(dir, settings)?
-                .SaveCache { follows, last } => lurkn.host.save_cache(dir, lurkn.host.Cache { follows: follows.clone(), last_channel: last.clone() })?
+                .SaveCache { follows, last, recent } => lurkn.host.save_cache(dir, lurkn.host.Cache { follows: follows.clone(), last_channel: last.clone(), recent: recent.clone() })?
                 .SaveWhispers { list } => lurkn.host.save_whispers(dir, list)?
                 .Log { at_ms, text } => {
                     // Shown nowhere: a full disk would report itself without end.

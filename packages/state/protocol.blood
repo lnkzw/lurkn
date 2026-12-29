@@ -337,7 +337,7 @@ pub enum Job {
     Copy { text: str }
     Notify { title: str, body: str }
     SaveSettings { settings: lurkn.core.Settings }
-    SaveCache { follows: Vec<lurkn.core.FollowedChannel>, last: Option<lurkn.core.User> }
+    SaveCache { follows: Vec<lurkn.core.FollowedChannel>, last: Option<lurkn.core.User>, recent: Vec<lurkn.core.User> }
     SaveWhispers { list: Vec<lurkn.core.Whisper> }
     ForgetAccount
     FocusComposer

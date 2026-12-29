@@ -6,13 +6,12 @@ fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     // The room beside the list of channels.
     let right = if m.settings.sidebar.position is .Right { list_width(mut v, m) } else { 0.0 }
-    let top = if m.settings.sidebar.position is .Top { RAIL_W + 1.0 } else { 0.0 }
     let title = match m.panel {
         .None => return
         .Emotes => {
             let w = std.num.min(PANEL_W, chat_width(mut v, m) - 2.0 * PAD)
             let bottom = COMPOSER_H + 2.0
-            let h = std.num.min(SHEET_H, v.height() - top - bottom - 4.0)
+            let h = std.num.min(SHEET_H, v.height() - bottom - 4.0)
             let place = ui.Insets { left: v.width() - right - PAD - w, top: v.height() - bottom - h, right: 0.0, bottom: 0.0 }
             sheet(mut v, "emotes", l.t("Emotes"), w, h, place, l, .Show { panel: .Emotes }) { mut v => emotes(mut v, app, l) }
             return
@@ -25,7 +24,7 @@ fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
     let w = std.num.min(if m.panel is .Settings { SETTINGS_W } else { PANEL_W }, chat_width(mut v, m))
     // Only the panel takes clicks: chat beside it stays in use.
     // An overlay as large as the window would shut off all under it, so the box around is none.
-    let place = v.style(ui.Style { pad: ui.Insets { left: v.width() - right - w, top, right, bottom: 0.0 } })
+    let place = v.style(ui.Style { pad: ui.Insets { left: v.width() - right - w, top: 0.0, right, bottom: 0.0 } })
     let ground = v.style(ui.Style { overlay: true, bg: .Some(ink(l.p.surface)) })
     v.row("over-chat", ui.Box { h: .Fill, style: place }) { mut v =>
         v.row("panel", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: ground }) { mut v =>
@@ -104,8 +103,13 @@ fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     v.col("found", ui.Box { gap: 1.0 }) { mut v =>
         for i in 0..n {
             let f = list[i].clone()
-            // Suggestions come after the channels one follows.
-            if m.search.trim().is_empty() && !f.followed && (i == 0 || list[i - 1].followed) { heading(mut v, "why", "Like what you follow", l) }
+            if m.search.trim().is_empty() && (i == 0 || list[i - 1].place != f.place) {
+                match f.place {
+                    .Recent => heading(mut v, "recent", "Recently opened", l)
+                    .Follows => heading(mut v, "live", "Live now", l)
+                    .Twitch => heading(mut v, "why", "Like what you follow", l)
+                }
+            }
             v.col(f.login, ui.Box { pad: ui.Insets.xy(8.0, 5.0), style: found_style(mut v, i == m.found_at, l) }) { mut v =>
                 v.on_click(act(.Pick { login: f.login.clone() }))
                 say_line(mut v, "name", if f.live { "● ${f.name}" } else { f.name.clone() }, if f.live { l.p.live } else { l.p.text }, 13.0, ui.FACE_SEMIBOLD, .Fill)

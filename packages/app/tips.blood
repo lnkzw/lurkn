@@ -6,7 +6,7 @@ fn tip_at(w: ui.Scene<Ui>, m: lurkn.state.Model) -> Option<(str, ui.Rect)> {
     let id = w.hovered()
     if id.is_none() { return .None }
     let main = ui.key("root").child("main")
-    let list = if m.settings.sidebar.position is .Top { main.child("strip") } else { main.child("body").child("sidebar") }
+    let list = main.child("body").child("sidebar")
     for (key, name) in [("find", "Find a channel"), ("whispers", "Whispers"), ("activity", "Activity"), ("settings", "Settings")] {
         for place in [list.child("top"), list.child("places")] { if id == place.child(key).child("sign").child("button").child("press") { return named(w, id, name) } }
     }

@@ -45,6 +45,8 @@ test "settings survive a round trip; a broken file is set aside, not overwritten
         s.chat.font_size = 17
         save_settings("/d", s)?
         assert load_settings("/d").chat.font_size == 17
+        std.sys.Fs.write("/d/settings.json", std.bytes.of_str(r#"{"sidebar":{"position":"top"},"chat":{"fontSize":17}}"#))?
+        assert load_settings("/d").sidebar.position is .Right && load_settings("/d").chat.font_size == 17
         std.sys.Fs.write("/d/settings.json", std.bytes.of_str("{oops"))?
         assert load_settings("/d") == lurkn.core.Settings {}
         assert std.sys.Fs.read_text("/d/settings.json.broken")? == "{oops"

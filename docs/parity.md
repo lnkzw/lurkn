@@ -11,7 +11,7 @@ expressions, own commands · completion of emotes, names and commands · whisper
 activity list · ban, timeout, delete, clear, announce, room modes · chat history · notifications ·
 watching in the browser, with a choice of browser and launch mode · synced window · OBS overlay ·
 dark and light theme, or as the system has it, and theme files · tray icon with menu, which keeps the program when the window closes ·
-channel list left, right or on top, with names or pictures only · hints, command menu, emote
+channel list left or right, with names or pictures only · hints, command menu, emote
 button and sent-message history at the message field · fonts of chat and header · import of the original's
 settings and whispers · line above unread messages · pinned message, for moderators · jump to the message a reply
 answers · conversation around a chatter in their card · status bar with room modes, active filters and connection,

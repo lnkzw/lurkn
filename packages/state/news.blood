@@ -138,9 +138,9 @@ priv fn logged_in(mut m: Model, me: lurkn.core.User) {
     if m.channel is .Some(c) { open_channel(mut m, c.clone(), true) } else { listen(mut m) }
 }
 
-priv fn save_cache(mut m: Model) {
+fn save_cache(mut m: Model) {
     let last: Option<lurkn.core.User> = if m.channel is .Some(c) { .Some(c.channel.user.clone()) } else { .None }
-    m.jobs.push(.SaveCache { follows: m.follows.clone(), last })
+    m.jobs.push(.SaveCache { follows: m.follows.clone(), last, recent: m.recent.clone() })
 }
 
 /// The open channel follows what the list learned about it.

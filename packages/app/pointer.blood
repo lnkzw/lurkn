@@ -46,7 +46,7 @@ pub fn channel_at(w: ui.Scene<Ui>, m: lurkn.state.Model) -> Option<(str, ui.Rect
     let id = w.hovered()
     if id.is_none() { return .None }
     let main = ui.key("root").child("main")
-    let list = if m.settings.sidebar.position is .Top { main.child("strip").child("list") } else { main.child("body").child("sidebar").child("list") }
+    let list = main.child("body").child("sidebar").child("list")
     for f in m.follows {
         if !f.is_live() { continue }
         let login = f.channel.user.login.as_str().to_owned()
@@ -108,7 +108,6 @@ fn tile(mut v: ui.View<Ui>, app: App, l: Look) {
     let (x, y) = match app.m.settings.sidebar.position {
         .Left => (at.row.right() + 8.0, at.row.y)
         .Right => (at.row.x - 8.0 - TILE_W, at.row.y)
-        .Top => (at.row.x, at.row.bottom() + 8.0)
     }
     let left = std.num.clamp(x, 4.0, std.num.max(v.width() - TILE_W - 4.0, 4.0))
     let top = std.num.clamp(y, 4.0, std.num.max(v.height() - h - 4.0, 4.0))
@@ -124,7 +123,7 @@ fn tile(mut v: ui.View<Ui>, app: App, l: Look) {
             picture(mut v, "shot", app, app.m.peek_shot() ?? "", TILE_W, SHOT_H, l, 0.0)
             v.col("words", ui.Box { gap: 4.0, pad: ui.Insets.xy(12.0, 9.0) }) { mut v =>
                 say(mut v, "name", f.channel.user.display_name, l.p.text, 14.0, ui.FACE_SEMIBOLD)
-                say(mut v, "title", s.title, l.p.text, 13.0, 0)
+                told(mut v, app.placed, "title", s.title, l.p.text, 13.0, 0, TILE_W - 24.0, false, l)
                 v.row("meta", ui.Box { gap: 10.0 }) { mut v =>
                     say_line(mut v, "game", if s.category is .Some(c) { c.name.clone() } else { "" }, l.p.text_dim, 12.0, 0, .Fill)
                     say(mut v, "viewers", "● ${viewers_text(s.viewer_count)}", l.p.live, 12.0, 0)

@@ -2,17 +2,23 @@
 namespace lurkn.state
 
 const MOST_FOUND: u64 = 8
+const MOST_RECENT: u64 = 5
+
+/// Why the search offers a channel.
+@derive(Copy, Eq, Show)
+pub enum FoundIn { Recent, Follows, Twitch }
 
 /// A channel the search offers.
 @derive(Eq, Show)
-pub struct Found { pub login: str, pub name: str, pub about: str, pub live: bool, pub followed: bool }
+pub struct Found { pub login: str, pub name: str, pub about: str, pub live: bool, pub place: FoundIn }
 
 priv fn own(f: lurkn.core.FollowedChannel) -> Found {
     let about = if f.stream is .Some(s) && s.category is .Some(c) { c.name.clone() } else { "" }
-    Found { login: f.channel.user.login.as_str().to_owned(), name: f.channel.user.display_name.clone(), about, live: f.is_live(), followed: true }
+    Found { login: f.channel.user.login.as_str().to_owned(), name: f.channel.user.display_name.clone(), about, live: f.is_live(), place: .Follows }
 }
 
-/// What the search lists, best first. With nothing typed that is who is live, and suggestions.
+/// What the search lists, best first. With nothing typed that is who was opened
+/// lately, who is live, and suggestions.
 pub fn Model.found(m: Model) -> Vec<Found> {
     let query = std.text.lower(m.search.trim())
     let first: Vec<Found> = []
@@ -29,14 +35,35 @@ pub fn Model.found(m: Model) -> Vec<Found> {
     }
     first.append_cloned(second)
     if first.len() > MOST_FOUND { first.truncate(MOST_FOUND) }
+    // Those one follows are in the list; these are found nowhere else.
+    let recent: Vec<Found> = []
+    for u in m.recent {
+        if recent.len() == MOST_RECENT || is_open(m, u.id) || follows(m, u) { continue }
+        let login = u.login.as_str().to_owned()
+        if login.contains(query) || std.text.lower(u.display_name).contains(query) { recent.push(Found { login, name: u.display_name.clone(), about: "", live: false, place: .Recent }) }
+    }
+    if query.is_empty() { recent.append_cloned(first); first = recent } else { first.append_cloned(recent) }
     if m.hits_for != .Some(m.search.trim().clone()) { return first }
     for h in m.hits {
         let login = h.login.as_str().to_owned()
         let known = false
         for f in first { if f.login == login { known = true } }
-        if !known { first.push(Found { login, name: h.display_name.clone(), about: h.category.clone() ?? "", live: h.live, followed: false }) }
+        if !known { first.push(Found { login, name: h.display_name.clone(), about: h.category.clone() ?? "", live: h.live, place: .Twitch }) }
     }
     first
+}
+
+priv fn follows(m: Model, u: lurkn.core.User) -> bool {
+    for f in m.follows { if f.channel.user.id == u.id { return true } }
+    false
+}
+
+/// Keeps a channel the reader opened without following it.
+fn remember_channel(mut m: Model, u: lurkn.core.User) {
+    if follows(m, u) || is_me(m, u.id) { return }
+    let list: Vec<lurkn.core.User> = [u.clone()]
+    for r in m.recent { if r.id != u.id && list.len() < 2 * MOST_RECENT { list.push(r.clone()) } }
+    m.recent = list
 }
 
 /// Whether the list ends with an offer to ask Twitch for what is typed.

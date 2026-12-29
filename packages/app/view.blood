@@ -288,7 +288,6 @@ pub fn draw(app: App, mut v: ui.View<Ui>) {
         v.col("main", ui.Box { h: .Fill }) { mut v =>
             if !(app.m.phase is .Ready) { login(mut v, app.m, l); return }
             let place = app.m.settings.sidebar.position
-            if place is .Top { strip(mut v, app, l); rule_across(mut v, "under-list", l) }
             v.row("body", ui.Box { h: .Fill }) { mut v =>
                 if place is .Left { sidebar(mut v, app, l); rule_down(mut v, "after-list", l) }
                 chat(mut v, app, l)
@@ -569,7 +568,7 @@ fn unread_line(mut v: ui.View<Ui>, l: Look) {
 fn log(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let width = chat_width(mut v, m) - 2.0 * PAD
-    let height = v.height() - (if m.settings.window.show_header { HEADER_H } else { 0.0 }) - (if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }) - COMPOSER_H - 12.0
+    let height = v.height() - (if m.settings.window.show_header { HEADER_H } else { 0.0 }) - COMPOSER_H - 12.0
     let clip = v.style(ui.Style { clip_children: true })
     // From the bottom up, for as many as fit.
     let end = m.log.len()
@@ -915,7 +914,6 @@ struct Entry { label: str, own: bool = false, group: bool = false, hint: str = "
 /// The menu that is open, over everything else. A click beside it closes it.
 fn popups(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
-    let top = if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }
     let right = v.width() - (if m.settings.sidebar.position is .Right { list_width(mut v, m) } else { 0.0 }) - 8.0
     let (x, y) = (app.at_x, app.at_y)
     if m.menu is .Some(id) { menu(mut v, message_entries(m, id, marked_text(mut v, app, l)), x, y, l); return }
@@ -924,7 +922,7 @@ fn popups(mut v: ui.View<Ui>, app: App, l: Look) {
         .None | .Languages => ()
         .App => {
             let shown = m.settings.window.show_header
-            menu(mut v, app_entries(m), if shown { right - MENU_W } else { x }, if shown { top + HEADER_H } else { y }, l)
+            menu(mut v, app_entries(m), if shown { right - MENU_W } else { x }, if shown { HEADER_H } else { y }, l)
         }
         .Commands => {
             let list: Vec<Entry> = [Entry { label: c.clone(), own: true, msg: .Post { text: c.clone() } } for c in m.quick_commands()]
@@ -946,16 +944,13 @@ fn popups(mut v: ui.View<Ui>, app: App, l: Look) {
 /// Where the list of channels is and what it shows, changed where one sees it.
 pub fn list_entries(m: lurkn.state.Model) -> Vec<Entry> {
     let s = m.settings.sidebar.clone()
-    let out: Vec<Entry> = [
+    [
         Entry { label: "List on the left", on: .Some(s.position is .Left), group: true, msg: .ListAt { position: .Left } }
         Entry { label: "List on the right", on: .Some(s.position is .Right), msg: .ListAt { position: .Right } }
-        Entry { label: "List on top", on: .Some(s.position is .Top), msg: .ListAt { position: .Top } }
+        Entry { label: "Pictures only", on: .Some(s.collapsed), group: true, msg: .Flip { which: .ListCollapsed } }
+        Entry { label: "Show offline channels", on: .Some(s.show_offline), msg: .Flip { which: .ShowOffline } }
+        Entry { label: "Refresh", hint: "F5", group: true, msg: .Refresh }
     ]
-    // Along the top there is no room for names.
-    if !(s.position is .Top) { out.push(Entry { label: "Pictures only", on: .Some(s.collapsed), group: true, msg: .Flip { which: .ListCollapsed } }) }
-    out.push(Entry { label: "Show offline channels", on: .Some(s.show_offline), group: s.position is .Top, msg: .Flip { which: .ShowOffline } })
-    out.push(Entry { label: "Refresh", hint: "F5", group: true, msg: .Refresh })
-    out
 }
 
 /// What concerns the open channel and how its chat shows.

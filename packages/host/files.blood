@@ -27,6 +27,11 @@ priv fn save<T: std.Json>(dir: str, name: str, value: T) needs { std.sys.Fs } fa
 }
 
 pub fn load_settings(dir: str) -> lurkn.core.Settings needs { std.sys.Fs } {
+    // The list of channels could once be on top. A value unknown today would cost all the others.
+    let path = "$dir/settings.json"
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let top = "\"position\":\"top\""
+    if text.contains(top) { let _ = try std.sys.Fs.write_atomic(path, text.replace(top, "\"position\":\"right\"")) }
     (load<lurkn.core.Settings>(dir, "settings.json") ?? lurkn.core.Settings {}).sanitized()
 }
 
@@ -40,6 +45,8 @@ pub fn save_settings(dir: str, s: lurkn.core.Settings) needs { std.sys.Fs } fail
 pub struct Cache {
     pub follows: Vec<lurkn.core.FollowedChannel> = []
     pub last_channel: Option<lurkn.core.User> = .None
+    /// Opened without following them, the latest first.
+    pub recent: Vec<lurkn.core.User> = []
 }
 
 pub fn load_cache(dir: str) -> Cache needs { std.sys.Fs } {

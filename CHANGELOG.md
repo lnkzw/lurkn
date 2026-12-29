@@ -12,8 +12,9 @@ been audited. The first start takes over the settings of an earlier Lurkn.
 
 ### New
 
-- A list of channels on the left, on the right or on top, with names or pictures only. In a narrow
+- A list of channels on the left or on the right, with names or pictures only. In a narrow
   window it turns into pictures by itself. A right click changes it.
+- The channel search offers the channels you opened lately without following them.
 - Drafts, reading place and chat of the last channels are still there when you come back.
 - After a raid Lurkn goes along, and one click leads back to where you were.
 - Settings in six parts, with a search and a preview of the chat.

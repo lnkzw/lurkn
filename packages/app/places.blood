@@ -22,7 +22,7 @@ fn is_rail(mut v: ui.View<Ui>, m: lurkn.state.Model) -> bool { m.settings.sideba
 
 /// How much of the window's width the list of channels takes.
 fn list_width(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 {
-    if m.settings.sidebar.position is .Top { 0.0 } else if is_rail(mut v, m) { RAIL_W + 1.0 } else { LIST_W + 1.0 }
+    if is_rail(mut v, m) { RAIL_W + 1.0 } else { LIST_W + 1.0 }
 }
 
 fn chat_width(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 { v.width() - list_width(mut v, m) }
@@ -149,23 +149,6 @@ fn fold(mut v: ui.View<Ui>, key: str, text: str, open: bool, l: Look, msg: lurkn
         say_line(mut v, "text", l.t(text), l.p.text_dim, 12.0, ui.FACE_SEMIBOLD, .Fill)
         v.canvas_static(if open { "down" } else { "right" }, ui.Size { w: 10.0, h: 10.0 }) { mut c => paint_fold(mut c, open, ink(l.p.text_dim)) }
     }
-}
-
-/// The list along the top edge: pictures only.
-fn strip(mut v: ui.View<Ui>, app: App, l: Look) {
-    let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
-    let clip = v.style(ui.Style { clip_children: true })
-    let (raised, ground) = raised(mut v, l)
-    v.row("strip", ui.Box { h: .Fixed { pt: RAIL_W }, align: .Center, style: st }) { mut v =>
-        v.row("top", ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fill, align: .Center, justify: .Center, style: ground }) { mut v => find_tool(mut v, app.m, raised) }
-        rule_down(mut v, "after-search", l)
-        v.row("list", ui.Box { h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: clip }) { mut v =>
-            for f in listed(app.m) { rail_picture(mut v, app, f, l) }
-        }
-        rule_down(mut v, "before-places", l)
-        v.row("places", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: ground }) { mut v => place_tools(mut v, app.m, raised) }
-    }
-    menu_on(mut v, .Open { popup: .List })
 }
 
 fn is_open(m: lurkn.state.Model, f: lurkn.core.FollowedChannel) -> bool {

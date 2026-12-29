@@ -180,3 +180,26 @@ test "activity lists what happened in the channels left, and leads back there" {
     m.act(.Revisit { login: "alice", id: "here" })
     assert open_login(m) == "alice" && m.flash == .Some("here")
 }
+
+test "channels opened without following them are offered again, the latest first" {
+    let m = ready()?
+    for (id, login) in [("40", "bonnie"), ("41", "clyde"), ("40", "bonnie")] {
+        m.act(.Show { panel: .Search })
+        m.act(.SearchDraft { text: login.clone() })
+        m.hear(.Hits { query: login.clone(), list: [lurkn.core.ChannelHit { id: lurkn.core.UserId { text: id.clone() }, login: lurkn.core.Login.parse(login)?, display_name: login.clone(), live: true }] })
+        m.act(.Pick { login: login.clone() })
+    }
+    // One that is followed is in the list already.
+    m.act(.Pick { login: "alice" })
+    let saved: Vec<str> = []
+    for j in m.take_jobs() { if j is .SaveCache { recent, .. } { saved = [u.display_name.clone() for u in recent] } }
+    assert saved == ["bonnie", "clyde"]
+    m.act(.Show { panel: .Search })
+    assert [f.login.clone() for f in m.found() if f.place is .Recent] == ["bonnie", "clyde"]
+    m.act(.SearchDraft { text: "cly" })
+    assert [f.login.clone() for f in m.found()] == ["clyde"]
+    m.act(.FindGo)
+    assert open_login(m) == "clyde"
+    m.act(.Show { panel: .Search })
+    assert [f.login.clone() for f in m.found() if f.place is .Recent] == ["bonnie"]
+}

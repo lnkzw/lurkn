@@ -501,13 +501,13 @@ test "in a narrow window the list shrinks to pictures and chat keeps its room" {
 test "every place can be reached with the list on any side, in either form" {
     let app = following(["star"])?
     let main = ui.key("root").child("main")
-    for position in [lurkn.core.ListPosition.Left, lurkn.core.ListPosition.Right, lurkn.core.ListPosition.Top] {
+    for position in [lurkn.core.ListPosition.Left, lurkn.core.ListPosition.Right] {
         for pictures in [true, false] {
             app.m.settings.sidebar.position = position
             app.m.settings.sidebar.collapsed = pictures
             let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
             shown(mut w, app)
-            let list = if position is .Top { main.child("strip") } else { main.child("body").child("sidebar") }
+            let list = main.child("body").child("sidebar")
             let foot = list.child("places")
             for (key, panel) in [("whispers", lurkn.state.Panel.Whispers), ("activity", lurkn.state.Panel.Activity), ("settings", lurkn.state.Panel.Settings)] {
                 let .Some(at) = w.rect_of(foot.child(key)) else { std.test.fail_msg("no $key"); return }

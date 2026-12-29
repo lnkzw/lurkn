@@ -210,6 +210,7 @@ priv fn log_out(mut m: Model) {
     m.whispers.clear()
     m.log.clear()
     m.hits.clear()
+    m.recent.clear()
     m.moderates.clear()
     m.own_live = false
     m.last_seen = .None

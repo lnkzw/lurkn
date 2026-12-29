@@ -144,6 +144,8 @@ pub struct Model {
     pub hits: Vec<lurkn.core.ChannelHit>
     /// What `hits` answers; empty for suggestions.
     priv hits_for: Option<str>
+    /// Channels opened without following them, the latest first.
+    pub recent: Vec<lurkn.core.User>
     /// The marked line of the search.
     pub found_at: u64
 
@@ -191,7 +193,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         shelf: [], came_from: .None, startled: false
         typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], emojis: false, rights: false, youtube_key: false, youtube_draft: "", tied: [], ties: 0, offer: .None, hinted: [], grant: .No, theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", agent_changes: [], rule_kind: .Highlights
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
-        panel: .None, menu: .None, menu_part: .Main, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, found_at: 0
+        panel: .None, menu: .None, menu_part: .Main, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, recent: [], found_at: 0
         whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, log_lines: .None, rule_error: "", overlay_url: "", key
         rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
         global_sets: [], channel_sets: [], own_sets: []
@@ -363,6 +365,7 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
     if m.channel is .Some(c) { if c.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     if m.profile is .Some(p) { if p.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     for u in m.popout_pictures() { out.push(u.clone()) }
+    if m.emojis { if m.peeked() is .Some(f) { if f.stream is .Some(s) { lurkn.core.emoji_urls(s.title, mut out) } } }
     // What is written around the chat, which is little and always in view.
     if m.emojis { for text in m.words_around() { lurkn.core.emoji_urls(text, mut out) } }
     if m.offers_emotes() { for name in m.completions { if m.emotes.get(name) is .Some(e) { out.push(emote_url(e)) } } }
@@ -571,7 +574,8 @@ priv fn open_channel(mut m: Model, target: lurkn.core.FollowedChannel, follow: b
     listen(mut m)
     m.jobs.push(.LoadChannel { channel: target.channel.clone(), history: m.settings.chat.history_on_join })
     ask_youtube(mut m)
-    m.jobs.push(.SaveCache { follows: m.follows.clone(), last: .Some(target.channel.user.clone()) })
+    remember_channel(mut m, target.channel.user)
+    save_cache(mut m)
     if follow { m.jobs.push(.PageChannel { channel: target.channel.user.clone() }) }
     m.jobs.push(.FocusComposer)
 }
@@ -584,6 +588,7 @@ priv fn channel_of(m: Model, user: lurkn.core.User) -> lurkn.core.FollowedChanne
 
 priv fn known_channel(m: Model, login: str) -> Option<lurkn.core.FollowedChannel> {
     for f in m.follows { if f.channel.user.login.as_str() == login { return .Some(f.clone()) } }
+    for u in m.recent { if u.login.as_str() == login { return .Some(blank_channel(u)) } }
     for h in m.hits {
         if h.login.as_str() == login {
             let user = lurkn.core.User { id: h.id.clone(), login: h.login.clone(), display_name: h.display_name.clone() }

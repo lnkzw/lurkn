@@ -392,7 +392,6 @@ fn look_part(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     v.row("where", ui.Box { gap: 6.0 }) { mut v =>
         chosen(mut v, "left", "Left", s.sidebar.position is .Left, l, .ListAt { position: .Left })
         chosen(mut v, "right", "Right", s.sidebar.position is .Right, l, .ListAt { position: .Right })
-        chosen(mut v, "top", "Top", s.sidebar.position is .Top, l, .ListAt { position: .Top })
     }
     switch(mut v, "pictures", "Pictures only", s.sidebar.collapsed, l, .ListCollapsed)
     switch(mut v, "offline", "Show offline channels", s.sidebar.show_offline, l, .ShowOffline)

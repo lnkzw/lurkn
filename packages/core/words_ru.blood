@@ -350,7 +350,6 @@ const RUSSIAN: [(str, str); 438] = [
     ("Mention", "Упомянуть")
     ("List on the left", "Список слева")
     ("List on the right", "Список справа")
-    ("List on top", "Список сверху")
     ("Manage filters…", "Настроить фильтры…")
     ("Back", "Назад")
     ("Commands", "Команды")
@@ -440,4 +439,5 @@ const RUSSIAN: [(str, str); 438] = [
     ("No", "Нет")
     ("Your API key is saved. Type /yt and the YouTube channel in a chat, such as /yt @name. Lurkn remembers it, and reads both whenever they are live.", "Ключ API сохранён. Введите в чате /yt и канал YouTube, например /yt @name. Lurkn запомнит его и будет показывать оба чата, когда идёт эфир.")
     ("When you open a channel that is live, Lurkn asks YouTube whether it streams there too. Google learns its name that way.", "Когда вы открываете канал в эфире, Lurkn спрашивает у YouTube, идёт ли трансляция и там. Так Google узнаёт имя канала.")
+    ("Recently opened", "Недавно открытые")
 ]

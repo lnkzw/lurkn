@@ -12,7 +12,7 @@ pub enum ChatFont { System, Sans, Serif, Monospace, Custom }
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
-pub enum ListPosition { Left, Right, Top }
+pub enum ListPosition { Left, Right }
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")

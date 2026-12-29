@@ -350,7 +350,6 @@ const FRENCH: [(str, str); 438] = [
     ("Mention", "Mentionner")
     ("List on the left", "Liste à gauche")
     ("List on the right", "Liste à droite")
-    ("List on top", "Liste en haut")
     ("Manage filters…", "Gérer les filtres…")
     ("Back", "Retour")
     ("Commands", "Commandes")
@@ -440,4 +439,5 @@ const FRENCH: [(str, str); 438] = [
     ("No", "Non")
     ("Your API key is saved. Type /yt and the YouTube channel in a chat, such as /yt @name. Lurkn remembers it, and reads both whenever they are live.", "Votre clé API est enregistrée. Tapez /yt et la chaîne YouTube dans un chat, par exemple /yt @nom. Lurkn la retient et lit les deux dès qu'elle est en direct.")
     ("When you open a channel that is live, Lurkn asks YouTube whether it streams there too. Google learns its name that way.", "Quand vous ouvrez une chaîne en direct, Lurkn demande à YouTube si elle y diffuse aussi. Google apprend ainsi son nom.")
+    ("Recently opened", "Ouvertes récemment")
 ]

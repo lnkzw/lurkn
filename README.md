@@ -44,8 +44,7 @@ Windows and macOS are not there yet. The earlier Lurkn, built with Tauri, is in 
 
 ## What it does
 
-- **Fits beside a stream.** The list of channels goes left, right or on top, with names or as
-  pictures. From 320 px of width on, everything stays usable.
+- **Fits beside a stream.** The list of channels goes left or right, with names or as pictures. From 320 px of width on, everything stays usable.
 - **Loses nothing.** Drafts, your reading place and the last chats wait where you left them. A raid
   takes you along, and one click takes you back.
 - **Chat as you want it.** Highlights, ignores, filters, own commands, fonts, themes, and a search

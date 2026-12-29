@@ -25,7 +25,7 @@ priv fn sample() -> lurkn.app.App needs { http.Client } fails { lurkn.core.Login
         follows.push(lurkn.core.FollowedChannel {
             channel: lurkn.core.TwitchChannel { user: user.clone(), title: .Some("Blind playthrough !drops") }
             stream: if live { .Some(lurkn.core.Stream {
-                channel_id: user.id.clone(), title: "Blind playthrough, day ${i + 1} — no spoilers please"
+                channel_id: user.id.clone(), title: "Blind playthrough 🎮, day ${i + 1} — no spoilers please 🍪"
                 category: .Some(lurkn.core.Category { id: "1", name: "Hollow Knight: Silksong" })
                 viewer_count: (12480 / (i + 1)).to_u32(), thumbnail: "https://static-cdn.jtvnw.net/ttv-static/404_preview-{width}x{height}.jpg", started_at_ms: NOW - 7_000_000 * (i.to_i64() + 1)
             }) } else { .None }
@@ -81,7 +81,8 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
     [
         Shot { name: "chat", act: [] }
         Shot { name: "marked", act: [] }
-        Shot { name: "find", act: [.Show { panel: .Search }, .SearchDraft { text: "co" }] }
+        Shot { name: "recent", act: [.Show { panel: .Search }] }
+        Shot { name: "find", act: [.SearchDraft { text: "co" }] }
         Shot { name: "raided", act: [.Dismiss] }
         Shot { name: "agent", act: [.Dismiss] }
         Shot { name: "menu", act: [.Menu { id: "m1" }] }
@@ -92,7 +93,7 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "rail", act: [.UseTheme { theme: .Dark }, .Flip { which: .ListCollapsed }, .ListAt { position: .Right }, .Open { popup: .List }] }
         Shot { name: "right", act: [.Dismiss] }
         Shot { name: "app-menu", act: [.Open { popup: .App }] }
-        Shot { name: "top", act: [.Dismiss, .ListAt { position: .Top }, .StatusBarAt { position: .Top }, .Open { popup: .Channel { login: "cozycorner" } }] }
+        Shot { name: "top", act: [.Dismiss, .StatusBarAt { position: .Top }, .Open { popup: .Channel { login: "cozycorner" } }] }
         Shot { name: "reading", act: [.Dismiss, .Dismiss, .ListAt { position: .Left }, .Card { user: kai.clone() }, .Jump { id: "m1" }] }
         Shot { name: "card", act: [.PopOut], win: .Card }
         Shot { name: "tile", act: [.PopIn, .Peek { login: "pixelforge" }] }
@@ -179,6 +180,7 @@ pub fn main() -> u8 {
                 app.m.log = [x.clone() for x in app.m.log if x.id.text != "h1" && !(x.kind is .System) && !x.raw_text.contains("aaaa")]
             }
             app.m.agent_changes = if list[at].name == "agent" { [lurkn.state.AgentChange { path: "chat.fontSize", before: "13" }] } else { [] }
+            app.m.recent = [person("81", "Bonnie") ?? return 2, person("82", "Clyde") ?? return 2]
             app.m.came_from = if list[at].name == "raided" { .Some(person("77", "Alice") ?? return 2) } else { .None }
             // 823 is the width of the chat in this window, less its margins.
             app.marking = if list[at].name == "marked" {
