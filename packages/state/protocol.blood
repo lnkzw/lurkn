@@ -122,6 +122,8 @@ pub enum Msg {
     /// Hides everything somebody writes, until it is undone in the settings.
     Ignore { login: str }
     DeleteMessage { id: str }
+    /// Asks before a ban, which nothing takes back by itself. A typed /ban does not ask.
+    AskBan { login: str }
     Ban { login: str, seconds: Option<u32> }
     Unban { login: str }
     Show { panel: Panel }

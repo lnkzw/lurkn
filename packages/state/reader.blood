@@ -7,6 +7,11 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         m.popup = .None
         if msg is .Dismiss { return }
     }
+    // Whatever else the reader does is no yes.
+    if m.asking is .Some && !(msg is .Rest) && !(msg is .Scroll) && !(msg is .Peek) && !(msg is .Unpeek) {
+        m.asking = .None
+        if msg is .Dismiss && m.menu is .None { return }
+    }
     match msg {
         .Open { popup } => { m.menu = .None; m.popup = if m.popup == popup { .None } else { popup.clone() } }
         .Post { text } => {
@@ -104,6 +109,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
                 m.jobs.push(.DeleteMessage { channel: c.channel.user.id.clone(), id: lurkn.core.MessageId { text: id.clone() } })
             }
         }
+        .AskBan { login } => { if m.can_moderate() { m.asking = .Some(login.clone()) } }
         .Ban { login, seconds } => moderate(mut m, match seconds {
             .Some(s) => .Timeout { login: login.clone(), seconds: s, reason: "" }
             .None => .Ban { login: login.clone(), reason: "" }
@@ -375,6 +381,7 @@ priv fn show(mut m: Model, panel: Panel) {
     if m.is_out(panel) { let _ = move_out(mut m, panel, false) }
     m.panel = if m.panel == panel { .None } else { panel }
     m.menu = .None
+    m.asking = .None
     m.card = .None
     m.error = ""
     if m.panel is .Settings { m.jobs.push(.LoadBrowsers) }

@@ -229,10 +229,16 @@ fn chatter(
         button(mut v, "page", "Twitch page", l, .OpenUrl { url: lurkn.core.twitch_channel_url(a.login) })
         if !popped { signed_button(mut v, "pop", .Out, "Own window", l, .PopOut) }
     }
-    if m.can_moderate() {
+    if m.can_moderate() && m.asking == .Some(login.clone()) {
+        say(mut v, "ask", l.t("Ban ${a.display_name} from this channel?"), l.p.text, 13.0, ui.FACE_SEMIBOLD)
+        v.row("answer", ui.Box { gap: 6.0 }) { mut v =>
+            press(mut v, "yes", "Ban", .Danger, l, .Ban { login: login.clone(), seconds: .None })
+            button(mut v, "no", "Cancel", l, .Dismiss)
+        }
+    } else if m.can_moderate() {
         v.row("mod", ui.Box { gap: 6.0 }) { mut v =>
             button(mut v, "timeout", "Timeout 10 min", l, .Ban { login: login.clone(), seconds: .Some(600) })
-            button(mut v, "ban", "Ban", l, .Ban { login: login.clone(), seconds: .None })
+            button(mut v, "ban", "Ban", l, .AskBan { login: login.clone() })
             button(mut v, "unban", "Unban", l, .Unban { login: login.clone() })
         }
     }

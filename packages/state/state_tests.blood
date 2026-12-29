@@ -644,3 +644,27 @@ test "switching to a profile of its own opens Twitch's login there, switching ba
     for j in m.take_jobs() { if j is .SignInBrowser { .. } { asked += 1 } }
     assert asked == 1 && !m.settings.browser.own_profile
 }
+
+test "a ban is asked about first, and anything but yes drops the question" {
+    let m = ready()?
+    say_in(mut m, line("m1", "10", "5", "carol", "hi")?)
+    m.act(.AskBan { login: "carol" })
+    assert m.asking is .None
+    m.hear(.Moderates { channels: ["10"] })
+    let _ = m.take_jobs()
+    m.act(.Menu { id: "m1" })
+    m.act(.AskBan { login: "carol" })
+    assert m.asking == .Some("carol") && m.menu is .Some && m.take_jobs().is_empty()
+    m.act(.Dismiss)
+    assert m.asking is .None && m.menu is .None && m.take_jobs().is_empty()
+    // In a card, saying no leaves the card open.
+    m.act(.Card { user: m.log[0].author.clone() })
+    m.act(.AskBan { login: "carol" })
+    m.act(.Dismiss)
+    assert m.asking is .None && m.card is .Some
+    let _ = m.take_jobs()
+    m.act(.AskBan { login: "carol" })
+    m.act(.Ban { login: "carol", seconds: .None })
+    let jobs = m.take_jobs()
+    assert m.asking is .None && jobs.len() == 1 && jobs[0] is .Moderate
+}

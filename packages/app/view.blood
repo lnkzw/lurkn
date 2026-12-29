@@ -910,6 +910,14 @@ pub fn message_entries(m: lurkn.state.Model, id: str, marked: str) -> Vec<Entry>
     let who = message.author.clone()
     let login = who.login.as_str().to_owned()
     let name = who.display_name.clone()
+    // "Cancel" comes last, where "Ban" was: a double click bans nobody.
+    if m.asking == .Some(login.clone()) {
+        return [
+            Entry { label: "Ban $name from this channel?", msg: .Rest }
+            Entry { label: "Ban", danger: true, msg: .Ban { login, seconds: .None } }
+            Entry { label: "Cancel", msg: .Dismiss }
+        ]
+    }
     let out: Vec<Entry> = []
     if !marked.is_empty() { out.push(Entry { label: "Copy selection", hint: "Ctrl C", msg: .Copy { text: marked.clone() } }) }
     for t in message.tokens {
@@ -932,7 +940,7 @@ pub fn message_entries(m: lurkn.state.Model, id: str, marked: str) -> Vec<Entry>
         out.push(Entry { label: "Pin message", msg: .PinMessage { id: id.clone() } })
         out.push(Entry { label: "Delete message", danger: true, msg: .DeleteMessage { id: id.clone() } })
         out.push(Entry { label: "Timeout 10 min", danger: true, msg: .Ban { login: login.clone(), seconds: .Some(600) } })
-        out.push(Entry { label: "Ban", danger: true, msg: .Ban { login, seconds: .None } })
+        out.push(Entry { label: "Ban", danger: true, msg: .AskBan { login } })
     }
     out
 }
@@ -958,7 +966,8 @@ fn menu(mut v: ui.View<Ui>, list: Vec<Entry>, x: f32, y: f32, l: Look) {
                 let row = v.style(ui.Style { overlay: true, bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.1)), radius: 5.0 })
                 v.row_ix(i, ui.Box { h: .Fixed { pt: MENU_ROW }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: row }) { mut v =>
                     v.on_click(act(e.msg))
-                    if e.on is .Some(on) { say_line(mut v, "mark", l.t(if on { "✓" } else { "" }), l.p.text, 13.0, 0, .Fixed { pt: 14.0 }) }
+                    if e.msg is .Rest { still(mut v) }
+                    if e.on is .Some(on) { say_line(mut v, "mark", if on { "✓" } else { "" }, l.p.text, 13.0, 0, .Fixed { pt: 14.0 }) }
                     say_line(mut v, "label", l.t(e.label), if e.danger { l.danger } else { l.p.text }, 13.0, 0, .Fill)
                     if !e.hint.is_empty() { say(mut v, "hint", e.hint, l.p.text_dim, 11.5, 0) }
                 }
