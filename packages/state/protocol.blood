@@ -66,10 +66,6 @@ pub struct ThemeOption { pub id: str, pub name: str }
 @derive(Eq, Show)
 pub struct BrowserOption { pub id: str, pub name: str }
 
-/// The rule lists the reader edits as text, one entry each.
-@derive(Copy, Eq, Show)
-pub enum RuleList { Highlights, IgnoredUsers, IgnoredPhrases, Filters, Commands }
-
 @derive(Eq, Show)
 pub enum Msg {
     /// `more` also asks for whispers and moderation; reading and writing chat needs neither.
@@ -113,7 +109,6 @@ pub enum Msg {
     TestOverlay
     /// Opens the overlay in the browser with made-up chat.
     PreviewOverlay
-    FlipFilter { index: u64 }
     ImportSettings
     Submit
     Complete { value: str }
@@ -170,8 +165,10 @@ pub enum Msg {
     RuleDraft { list: RuleList, text: str }
     AddRule { list: RuleList }
     RemoveRule { list: RuleList, index: u64 }
-    /// Puts one of the reader's commands into the menus, or takes it out.
-    OfferCommand { index: u64 }
+    FlipRule { list: RuleList, index: u64, which: RuleFlag }
+    EditRule { list: RuleList, index: u64 }
+    EditText { part: RulePart, text: str }
+    SaveRule
     /// Carries out the template of one of the reader's commands about a message.
     RunOn { template: str, id: str }
 }

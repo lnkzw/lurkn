@@ -37,15 +37,6 @@ pub enum Phase {
     Ready
 }
 
-/// Which text a rule list's input holds.
-pub struct RuleDrafts {
-    pub highlights: str = ""
-    pub ignored_users: str = ""
-    pub ignored_phrases: str = ""
-    pub filters: str = ""
-    pub commands: str = ""
-}
-
 pub struct Model {
     pub phase: Phase
     pub me: Option<lurkn.core.User>
@@ -122,7 +113,8 @@ pub struct Model {
     pub whispers: Vec<lurkn.core.Whisper>
     pub peer: Option<lurkn.core.User>
     pub whisper_draft: str
-    pub drafts: RuleDrafts
+    priv drafts: Vec<(RuleList, str)>
+    pub edit: Option<RuleEdit>
     pub rule_error: str
     pub overlay_url: str
 
@@ -160,7 +152,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], unfolded: .Look
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: []
-        whispers, peer: .None, whisper_draft: "", drafts: RuleDrafts {}, rule_error: "", overlay_url: "", key
+        whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, rule_error: "", overlay_url: "", key
         rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
         global_sets: [], channel_sets: [], own_sets: []
         emotes: lurkn.wire.EmoteRegistry.empty(key), own_emotes: lurkn.wire.EmoteRegistry.empty(key)

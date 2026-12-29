@@ -102,11 +102,18 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     }
     part(mut v, "p-obs", "OBS overlay", .Overlay, m, l) { mut v => overlay_part(mut v, m, l) }
     part(mut v, "p-rules", "Rules", .Rules, m, l) { mut v =>
-        if !m.rule_error.is_empty() { say(mut v, "rule-error", l.t(m.rule_error), l.p.warn, 12.0, 0) }
+        if !m.rule_error.is_empty() && m.edit is .None { say(mut v, "rule-error", l.t(m.rule_error), l.p.warn, 12.0, 0) }
+        heading(mut v, "h-high", "HIGHLIGHT", l)
         rules(mut v, m, "highlights", "Highlight a word", .Highlights, l)
+        rules(mut v, m, "h-users", "Highlight a user", .HighlightUsers, l)
+        rules(mut v, m, "h-badges", "Highlight a badge, such as vip", .HighlightBadges, l)
+        rules(mut v, m, "h-never", "Never highlight a user", .NeverHighlighted, l)
+        heading(mut v, "h-ignore", "IGNORE", l)
         rules(mut v, m, "users", "Ignore a user", .IgnoredUsers, l)
         rules(mut v, m, "phrases", "Ignore a phrase", .IgnoredPhrases, l)
+        heading(mut v, "h-filters", "FILTERS", l)
         rules(mut v, m, "filters", "Filter expression", .Filters, l)
+        heading(mut v, "h-commands", "COMMANDS", l)
         rules(mut v, m, "commands", "Command: /hi Hello {1}", .Commands, l)
     }
     part(mut v, "p-more", "More", .More, m, l) { mut v =>
@@ -343,11 +350,62 @@ fn rules(mut v: ui.View<Ui>, m: lurkn.state.Model, key: str, label: str, list: l
         }
         let entries = m.rule_entries(list)
         for i in 0..entries.len() {
-            v.row_ix(i, ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                say_line(mut v, "text", entries[i], l.p.text, 12.5, 0, .Fill)
-                if list is .Commands { chosen(mut v, "menu", "In menu", m.settings.commands[i].in_menu, l, .OfferCommand { index: i }) }
+            let open = if m.edit is .Some(e) { e.list == list && e.index == i } else { false }
+            v.row_ix(i, ui.Box { gap: 6.0, align: .Center, pad: LABEL }) { mut v =>
+                if m.rule_color(list, i) is .Some(c) {
+                    let spot = v.style(ui.Style { bg: .Some(ink(c)), radius: 5.0 })
+                    v.rect("color", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, style: spot })
+                }
+                say_line(mut v, "text", entries[i], if m.rule_flag(list, i, .On) == .Some(false) { l.p.text_dim } else { l.p.text }, 12.5, 0, .Fill)
+                if m.rule_flag(list, i, .On) is .Some(on) { chosen(mut v, "on", "On", on, l, .FlipRule { list, index: i, which: .On }) }
+                if m.rule_flag(list, i, .InMenu) is .Some(on) { chosen(mut v, "menu", "In menu", on, l, .FlipRule { list, index: i, which: .InMenu }) }
+                chosen(mut v, "edit", "Edit", open, l, .EditRule { list, index: i })
                 button(mut v, "remove", "Remove", l, .RemoveRule { list, index: i })
             }
+            if open { if m.edit is .Some(e) { rule_edit(mut v, m, e, l) } }
         }
     }
+}
+
+/// Everything about one entry. Its switches work at once, its texts when they are saved.
+fn rule_edit(mut v: ui.View<Ui>, m: lurkn.state.Model, e: lurkn.state.RuleEdit, l: Look) {
+    let edge = v.style(ui.Style { radius: l.radius, border_w: 1.0, border: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.22)) })
+    v.col("editing", ui.Box { gap: 6.0, pad: ui.Insets.all(8.0), style: edge }) { mut v =>
+        let (first, second) = match e.list {
+            .Highlights => ("Phrase", "")
+            .HighlightUsers | .NeverHighlighted | .IgnoredUsers => ("Login", "")
+            .HighlightBadges => ("Badge", "")
+            .IgnoredPhrases => ("Phrase", if m.rule_flag(e.list, e.index, .Replace) == .Some(true) { "Replacement" } else { "" })
+            .Filters => ("Expression", "Name of the filter")
+            .Commands => ("Trigger", "Becomes")
+        }
+        rule_text(mut v, "first", first, .First, e.first, l)
+        if !second.is_empty() { rule_text(mut v, "second", second, .Second, e.second, l) }
+        if e.list is .Highlights || e.list is .HighlightUsers || e.list is .HighlightBadges {
+            rule_text(mut v, "color", "Colour", .Color, e.color, l)
+        }
+        v.row("flags", ui.Box { gap: 4.0 }) { mut v =>
+            rule_flag(mut v, m, e, "regex", "Regex", .Regex, l)
+            rule_flag(mut v, m, e, "case", "Match case", .Case, l)
+            rule_flag(mut v, m, e, "notify", "Notify me", .Notify, l)
+            rule_flag(mut v, m, e, "replace", "Replace it", .Replace, l)
+        }
+        v.row("end", ui.Box { gap: 6.0 }) { mut v =>
+            press(mut v, "save", "Save", .Main, l, .SaveRule)
+            button(mut v, "cancel", "Cancel", l, .EditRule { list: e.list, index: e.index })
+        }
+        if !m.rule_error.is_empty() { say(mut v, "wrong", l.t(m.rule_error), l.p.warn, 12.0, 0) }
+    }
+}
+
+fn rule_text(mut v: ui.View<Ui>, key: str, label: str, part: lurkn.state.RulePart, text: str, l: Look) {
+    v.row(key, ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        say_line(mut v, "label", l.t(label), l.p.text, 12.5, 0, .Fixed { pt: 100.0 })
+        v.field("text", if part is .Color { "#rrggbb" } else { l.t(label) }, text, framed(mut v, l, 0.0), { move text => act(.EditText { part, text }) })
+        v.on_key(.Enter, ui.Mods {}, act(.SaveRule))
+    }
+}
+
+fn rule_flag(mut v: ui.View<Ui>, m: lurkn.state.Model, e: lurkn.state.RuleEdit, key: str, label: str, which: lurkn.state.RuleFlag, l: Look) {
+    if m.rule_flag(e.list, e.index, which) is .Some(on) { chosen(mut v, key, label, on, l, .FlipRule { list: e.list, index: e.index, which }) }
 }

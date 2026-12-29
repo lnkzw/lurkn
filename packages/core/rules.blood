@@ -49,6 +49,9 @@ priv fn compile(pattern: str, is_regex: bool, case_sensitive: bool, whole_word: 
     regex.Matcher.compile(source, regex.CompileOptions { budget: .Runtime })?
 }
 
+/// Whether a regular expression can be used.
+pub fn is_pattern(pattern: str) -> bool { (try compile(pattern, true, false, false)) is .Ok(_) }
+
 pub fn ChatRules.compile(s: Settings) -> ChatRules {
     let rules = ChatRules {}
     for p in s.highlights.phrases {

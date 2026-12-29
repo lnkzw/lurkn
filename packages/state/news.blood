@@ -89,6 +89,7 @@ pub fn adopt(theirs: lurkn.core.Settings) -> lurkn.core.Settings {
 priv fn take_over(mut m: Model, theirs: lurkn.core.Settings) {
     m.settings = adopt(theirs)
     m.blanks.clear()
+    m.edit = .None
     m.browser_line = if m.settings.browser.choice is .Command { line } { line.clone() } else { "" }
     m.overlay_url = ""
     settled(mut m)
@@ -263,7 +264,9 @@ priv fn heard(mut m: Model, raw: lurkn.core.ChatMessage) {
     m.jobs.push(.PageMessages { channel: message.channel_id.clone(), list: [message.clone()] })
     if !here { return }
     append(mut m, message)
-    if message.highlighted && m.settings.notifications.highlights {
+    // A rule can ask for word of its own hits; the switch asks for all of them.
+    let asked = if m.rules.highlight(message) is .Some(mark) { mark.notify } else { false }
+    if message.highlighted && (asked || m.settings.notifications.highlights) {
         m.jobs.push(.Notify { title: m.t("${message.author.display_name} in chat"), body: message.raw_text.clone() })
     }
 }

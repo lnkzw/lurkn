@@ -1,0 +1,210 @@
+/// The reader's rule lists: adding, removing, and changing one entry.
+namespace lurkn.state
+
+/// The rule lists, one entry each.
+@derive(Copy, Eq, Show)
+pub enum RuleList { Highlights, HighlightUsers, HighlightBadges, NeverHighlighted, IgnoredUsers, IgnoredPhrases, Filters, Commands }
+
+/// What of an entry is switched.
+@derive(Copy, Eq, Show)
+pub enum RuleFlag { Regex, Case, Notify, Replace, On, InMenu }
+
+/// The texts of an entry. `Second` is a filter's name, a command's template or a replacement.
+@derive(Copy, Eq, Show)
+pub enum RulePart { First, Second, Color }
+
+/// The entry that is open for changes, as it is being typed.
+@derive(Eq, Show)
+pub struct RuleEdit { pub list: RuleList, pub index: u64, pub first: str, pub second: str = "", pub color: str = "" }
+
+pub fn Model.rule_draft(m: Model, list: RuleList) -> str {
+    for d in m.drafts { if d.0 == list { return d.1.clone() } }
+    ""
+}
+
+fn set_draft(mut m: Model, list: RuleList, text: str) {
+    m.drafts = [(d.0, d.1.clone()) for d in m.drafts if d.0 != list]
+    if !text.is_empty() { m.drafts.push((list, text.clone())) }
+}
+
+/// The entries of a rule list as the settings show them.
+pub fn Model.rule_entries(m: Model, list: RuleList) -> Vec<str> {
+    match list {
+        .Highlights => [p.pattern.clone() for p in m.settings.highlights.phrases]
+        .HighlightUsers => [u.login.clone() for u in m.settings.highlights.users]
+        .HighlightBadges => [b.badge.clone() for b in m.settings.highlights.badges]
+        .NeverHighlighted => m.settings.highlights.excluded_users.clone()
+        .IgnoredUsers => m.settings.ignores.users.clone()
+        .IgnoredPhrases => [if p.action is .Replace { "${p.pattern} → ${p.replacement}" } else { p.pattern.clone() } for p in m.settings.ignores.phrases]
+        .Filters => [if f.name.is_empty() { f.expression.clone() } else { f.name.clone() } for f in m.settings.filters]
+        .Commands => ["${c.trigger} → ${c.template}" for c in m.settings.commands]
+    }
+}
+
+/// The colour a highlight has of its own.
+pub fn Model.rule_color(m: Model, list: RuleList, index: u64) -> Option<lurkn.core.Rgb> {
+    if index >= m.rule_entries(list).len() { return .None }
+    match list {
+        .Highlights => m.settings.highlights.phrases[index].color
+        .HighlightUsers => m.settings.highlights.users[index].color
+        .HighlightBadges => m.settings.highlights.badges[index].color
+        _ => .None
+    }
+}
+
+/// Whether an entry has a switch, and how it stands.
+pub fn Model.rule_flag(m: Model, list: RuleList, index: u64, which: RuleFlag) -> Option<bool> {
+    if index >= m.rule_entries(list).len() { return .None }
+    match (list, which) {
+        (.Highlights, .Regex) => .Some(m.settings.highlights.phrases[index].regex)
+        (.Highlights, .Case) => .Some(m.settings.highlights.phrases[index].case_sensitive)
+        (.Highlights, .Notify) => .Some(m.settings.highlights.phrases[index].notify)
+        (.HighlightUsers, .Notify) => .Some(m.settings.highlights.users[index].notify)
+        (.HighlightBadges, .Notify) => .Some(m.settings.highlights.badges[index].notify)
+        (.IgnoredPhrases, .Regex) => .Some(m.settings.ignores.phrases[index].regex)
+        (.IgnoredPhrases, .Case) => .Some(m.settings.ignores.phrases[index].case_sensitive)
+        (.IgnoredPhrases, .Replace) => .Some(m.settings.ignores.phrases[index].action is .Replace)
+        (.Filters, .On) => .Some(m.settings.filters[index].enabled)
+        (.Commands, .InMenu) => .Some(m.settings.commands[index].in_menu)
+        _ => .None
+    }
+}
+
+fn flip_rule(mut m: Model, list: RuleList, index: u64, which: RuleFlag) {
+    let .Some(now) = m.rule_flag(list, index, which) else { return }
+    let on = !now
+    match (list, which) {
+        (.Highlights, .Regex) => m.settings.highlights.phrases[index].regex = on
+        (.Highlights, .Case) => m.settings.highlights.phrases[index].case_sensitive = on
+        (.Highlights, .Notify) => m.settings.highlights.phrases[index].notify = on
+        (.HighlightUsers, .Notify) => m.settings.highlights.users[index].notify = on
+        (.HighlightBadges, .Notify) => m.settings.highlights.badges[index].notify = on
+        (.IgnoredPhrases, .Regex) => m.settings.ignores.phrases[index].regex = on
+        (.IgnoredPhrases, .Case) => m.settings.ignores.phrases[index].case_sensitive = on
+        (.IgnoredPhrases, .Replace) => m.settings.ignores.phrases[index].action = if on { .Replace } else { .Hide }
+        (.Filters, .On) => m.settings.filters[index].enabled = on
+        (.Commands, .InMenu) => m.settings.commands[index].in_menu = on
+        _ => ()
+    }
+    m.rule_error = if which is .Regex && on && !pattern_works(m, list, index) { NO_PATTERN } else { "" }
+    settled(mut m)
+}
+
+const NO_PATTERN: str = "This is no regular expression, so the rule does nothing"
+
+priv fn pattern_works(m: Model, list: RuleList, index: u64) -> bool {
+    match list {
+        .Highlights => lurkn.core.is_pattern(m.settings.highlights.phrases[index].pattern)
+        .IgnoredPhrases => lurkn.core.is_pattern(m.settings.ignores.phrases[index].pattern)
+        _ => true
+    }
+}
+
+fn add_rule(mut m: Model, list: RuleList) {
+    let text = m.rule_draft(list).trim().clone()
+    if text.is_empty() { return }
+    if m.rule_entries(list).len() >= lurkn.core.MAX_RULES { m.rule_error = "That list is full"; return }
+    let login = lurkn.core.normalize_login(text)
+    if (list is .HighlightUsers || list is .NeverHighlighted || list is .IgnoredUsers) && login.is_empty() { return }
+    match list {
+        .Highlights => m.settings.highlights.phrases.push(lurkn.core.HighlightPhrase { pattern: text })
+        .HighlightUsers => m.settings.highlights.users.push(lurkn.core.HighlightUser { login })
+        .HighlightBadges => m.settings.highlights.badges.push(lurkn.core.HighlightBadge { badge: std.text.ascii_lower_str(text) })
+        .NeverHighlighted => m.settings.highlights.excluded_users.push(login)
+        .IgnoredUsers => m.settings.ignores.users.push(login)
+        .IgnoredPhrases => m.settings.ignores.phrases.push(lurkn.core.IgnorePhrase { pattern: text })
+        .Filters => {
+            if filter_error(text) is .Some(why) { m.rule_error = why.clone(); return }
+            m.settings.filters.push(lurkn.core.ChatFilter { name: "", expression: text })
+        }
+        .Commands => {
+            let typed = lurkn.core.words(text)
+            if typed.len() < 2 { m.rule_error = "A command is a trigger and what it becomes: /hi Hello {1}"; return }
+            let template = text[typed[0].len()..text.len()].trim().clone()
+            m.settings.commands.push(lurkn.core.CustomCommand { trigger: typed[0].clone(), template })
+        }
+    }
+    set_draft(mut m, list, "")
+    m.rule_error = ""
+    settled(mut m)
+}
+
+priv fn filter_error(text: str) -> Option<str> {
+    try { let _ = lurkn.core.Filter.parse(text)?; .None } catch { e => .Some(e.message) }
+}
+
+fn remove_rule(mut m: Model, list: RuleList, index: u64) {
+    if index >= m.rule_entries(list).len() { return }
+    match list {
+        .Highlights => { let _ = try m.settings.highlights.phrases.remove(index) }
+        .HighlightUsers => { let _ = try m.settings.highlights.users.remove(index) }
+        .HighlightBadges => { let _ = try m.settings.highlights.badges.remove(index) }
+        .NeverHighlighted => { let _ = try m.settings.highlights.excluded_users.remove(index) }
+        .IgnoredUsers => { let _ = try m.settings.ignores.users.remove(index) }
+        .IgnoredPhrases => { let _ = try m.settings.ignores.phrases.remove(index) }
+        .Filters => { let _ = try m.settings.filters.remove(index) }
+        .Commands => { let _ = try m.settings.commands.remove(index) }
+    }
+    // The places after it moved.
+    m.edit = .None
+    m.rule_error = ""
+    settled(mut m)
+}
+
+/// Opens an entry for changes, or closes it without them.
+fn edit_rule(mut m: Model, list: RuleList, index: u64) {
+    m.rule_error = ""
+    if m.edit is .Some(e) && e.list == list && e.index == index { m.edit = .None; return }
+    if index >= m.rule_entries(list).len() { return }
+    let (first, second) = match list {
+        .IgnoredPhrases => (m.settings.ignores.phrases[index].pattern.clone(), m.settings.ignores.phrases[index].replacement.clone())
+        .Filters => (m.settings.filters[index].expression.clone(), m.settings.filters[index].name.clone())
+        .Commands => (m.settings.commands[index].trigger.clone(), m.settings.commands[index].template.clone())
+        _ => (m.rule_entries(list)[index].clone(), "")
+    }
+    let color = if m.rule_color(list, index) is .Some(c) { c.to_css() } else { "" }
+    m.edit = .Some(RuleEdit { list, index, first, second, color })
+}
+
+fn edit_text(mut m: Model, part: RulePart, text: str) {
+    let .Some(e) = m.edit else { return }
+    let next = e.clone()
+    match part { .First => next.first = text.clone(), .Second => next.second = text.clone(), .Color => next.color = text.clone() }
+    m.edit = .Some(next)
+    m.rule_error = ""
+}
+
+/// Takes the changes over, or says why they cannot be.
+fn save_rule(mut m: Model) {
+    let .Some(open) = m.edit else { return }
+    let e = open.clone()
+    let i = e.index
+    if i >= m.rule_entries(e.list).len() { m.edit = .None; return }
+    let first = e.first.trim().clone()
+    let color = lurkn.core.parse_color(e.color)
+    let who = e.list is .HighlightUsers || e.list is .NeverHighlighted || e.list is .IgnoredUsers
+    if first.is_empty() || (who && lurkn.core.normalize_login(first).is_empty()) { m.rule_error = "The rule is empty"; return }
+    if color is .None && !e.color.trim().is_empty() { m.rule_error = "Not a colour; write it as #rrggbb"; return }
+    if m.rule_flag(e.list, i, .Regex) == .Some(true) && !lurkn.core.is_pattern(first) { m.rule_error = "This is no regular expression"; return }
+    match e.list {
+        .Highlights => { m.settings.highlights.phrases[i].pattern = first; m.settings.highlights.phrases[i].color = color }
+        .HighlightUsers => { m.settings.highlights.users[i].login = lurkn.core.normalize_login(first); m.settings.highlights.users[i].color = color }
+        .HighlightBadges => { m.settings.highlights.badges[i].badge = std.text.ascii_lower_str(first); m.settings.highlights.badges[i].color = color }
+        .NeverHighlighted => m.settings.highlights.excluded_users[i] = lurkn.core.normalize_login(first)
+        .IgnoredUsers => m.settings.ignores.users[i] = lurkn.core.normalize_login(first)
+        .IgnoredPhrases => { m.settings.ignores.phrases[i].pattern = first; m.settings.ignores.phrases[i].replacement = e.second.clone() }
+        .Filters => {
+            if filter_error(first) is .Some(why) { m.rule_error = why.clone(); return }
+            m.settings.filters[i].expression = first
+            m.settings.filters[i].name = e.second.trim().clone()
+        }
+        .Commands => {
+            if lurkn.core.words(first).len() != 1 || e.second.trim().is_empty() { m.rule_error = "A command is a trigger and what it becomes: /hi Hello {1}"; return }
+            m.settings.commands[i].trigger = first
+            m.settings.commands[i].template = e.second.trim().clone()
+        }
+    }
+    m.edit = .None
+    m.rule_error = ""
+    settled(mut m)
+}

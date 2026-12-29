@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "packages"
-FILES = """app/view app/panels app/options state/options app/signs app/marking app/loop app/work state/model state/reader
+FILES = """app/view app/panels app/options state/options state/rules app/signs app/marking app/loop app/work state/model state/reader
 state/news core/model core/filter core/theme host/browser host/themes tray/scheme host/secrets net/error net/chat net/helix tray/menu
 pages/html""".split()
 # Names, keys, protocol and files.

@@ -41,10 +41,6 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .OverlayEmotes { size } => { m.settings.overlay.emote_size = size; settled(mut m) }
         .TestOverlay => m.jobs.push(.TestOverlay { name: if m.me is .Some(me) { me.display_name.clone() } else { "Lurkn" } })
         .PreviewOverlay => if !m.overlay_url.is_empty() { m.jobs.push(.OpenUrl { url: "${m.overlay_url}?demo" }) }
-        .FlipFilter { index } => if index < m.settings.filters.len() {
-            m.settings.filters[index].enabled = !m.settings.filters[index].enabled
-            settled(mut m)
-        }
         .ImportSettings => m.jobs.push(.ImportSettings)
         .Login { more } => { m.phase = .Contacting; m.jobs.push(.Login { more }) }
         .CancelLogin => { m.phase = .LoggedOut { why: "" }; m.jobs.push(.CancelLogin) }
@@ -167,12 +163,10 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .RuleDraft { list, text } => { set_draft(mut m, list, text); m.rule_error = "" }
         .AddRule { list } => add_rule(mut m, list)
         .RemoveRule { list, index } => remove_rule(mut m, list, index)
-        .OfferCommand { index } => {
-            if index < m.settings.commands.len() {
-                m.settings.commands[index].in_menu = !m.settings.commands[index].in_menu
-                settled(mut m)
-            }
-        }
+        .FlipRule { list, index, which } => flip_rule(mut m, list, index, which)
+        .EditRule { list, index } => edit_rule(mut m, list, index)
+        .EditText { part, text } => edit_text(mut m, part, text)
+        .SaveRule => save_rule(mut m)
         .RunOn { template, id } => run_on(mut m, template, id)
     }
 }
@@ -503,72 +497,4 @@ fn settled(mut m: Model) {
     m.rules = lurkn.core.ChatRules.compile(m.settings)
     m.filters = filters_of(m.settings)
     m.jobs.push(.SaveSettings { settings: m.settings.clone() })
-}
-
-pub fn Model.rule_draft(m: Model, list: RuleList) -> str {
-    match list {
-        .Highlights => m.drafts.highlights.clone()
-        .IgnoredUsers => m.drafts.ignored_users.clone()
-        .IgnoredPhrases => m.drafts.ignored_phrases.clone()
-        .Filters => m.drafts.filters.clone()
-        .Commands => m.drafts.commands.clone()
-    }
-}
-
-priv fn set_draft(mut m: Model, list: RuleList, text: str) {
-    match list {
-        .Highlights => m.drafts.highlights = text.clone()
-        .IgnoredUsers => m.drafts.ignored_users = text.clone()
-        .IgnoredPhrases => m.drafts.ignored_phrases = text.clone()
-        .Filters => m.drafts.filters = text.clone()
-        .Commands => m.drafts.commands = text.clone()
-    }
-}
-
-/// The entries of a rule list as the settings show them.
-pub fn Model.rule_entries(m: Model, list: RuleList) -> Vec<str> {
-    match list {
-        .Highlights => [p.pattern.clone() for p in m.settings.highlights.phrases]
-        .IgnoredUsers => m.settings.ignores.users.clone()
-        .IgnoredPhrases => [p.pattern.clone() for p in m.settings.ignores.phrases]
-        .Filters => [f.expression.clone() for f in m.settings.filters]
-        .Commands => ["${c.trigger} → ${c.template}" for c in m.settings.commands]
-    }
-}
-
-priv fn add_rule(mut m: Model, list: RuleList) {
-    let text = m.rule_draft(list).trim().clone()
-    if text.is_empty() { return }
-    if m.rule_entries(list).len() >= lurkn.core.MAX_RULES { m.rule_error = "That list is full"; return }
-    match list {
-        .Highlights => m.settings.highlights.phrases.push(lurkn.core.HighlightPhrase { pattern: text })
-        .IgnoredUsers => m.settings.ignores.users.push(lurkn.core.normalize_login(text))
-        .IgnoredPhrases => m.settings.ignores.phrases.push(lurkn.core.IgnorePhrase { pattern: text })
-        .Filters => {
-            let wrong: Option<str> = try { let _ = lurkn.core.Filter.parse(text)?; .None } catch { e => .Some(e.message) }
-            if wrong is .Some(why) { m.rule_error = why.clone(); return }
-            m.settings.filters.push(lurkn.core.ChatFilter { name: text.clone(), expression: text })
-        }
-        .Commands => {
-            let typed = lurkn.core.words(text)
-            if typed.len() < 2 { m.rule_error = "A command is a trigger and what it becomes: /hi Hello {1}"; return }
-            let template = text[typed[0].len()..text.len()].trim().clone()
-            m.settings.commands.push(lurkn.core.CustomCommand { trigger: typed[0].clone(), template })
-        }
-    }
-    set_draft(mut m, list, "")
-    m.rule_error = ""
-    settled(mut m)
-}
-
-priv fn remove_rule(mut m: Model, list: RuleList, index: u64) {
-    if index >= m.rule_entries(list).len() { return }
-    match list {
-        .Highlights => { let _ = try m.settings.highlights.phrases.remove(index) }
-        .IgnoredUsers => { let _ = try m.settings.ignores.users.remove(index) }
-        .IgnoredPhrases => { let _ = try m.settings.ignores.phrases.remove(index) }
-        .Filters => { let _ = try m.settings.filters.remove(index) }
-        .Commands => { let _ = try m.settings.commands.remove(index) }
-    }
-    settled(mut m)
 }

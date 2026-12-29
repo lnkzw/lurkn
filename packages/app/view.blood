@@ -913,7 +913,7 @@ fn app_entries(m: lurkn.state.Model) -> Vec<Entry> {
     out.push(Entry { label: "Activity", msg: .Show { panel: .Activity } })
     for i in 0..m.settings.filters.len() {
         let f = m.settings.filters[i].clone()
-        out.push(Entry { label: "Filter: ${if f.name.is_empty() { f.expression.clone() } else { f.name.clone() }}", on: .Some(f.enabled), msg: .FlipFilter { index: i } })
+        out.push(Entry { label: "Filter: ${if f.name.is_empty() { f.expression.clone() } else { f.name.clone() }}", on: .Some(f.enabled), msg: .FlipRule { list: .Filters, index: i, which: .On } })
     }
     out.push(Entry { label: "Pictures only in the list", on: .Some(m.settings.sidebar.collapsed), msg: .Flip { which: .ListCollapsed } })
     out.push(Entry { label: "Show header", on: .Some(m.settings.window.show_header), msg: .Flip { which: .Header } })

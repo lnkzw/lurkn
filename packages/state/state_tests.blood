@@ -690,7 +690,7 @@ test "a command from a message's menu is about that message, and its text gives 
         lurkn.core.CustomCommand { trigger: "/so", template: "!so {user.name}" }
     ]
     assert m.message_commands().is_empty()
-    m.act(.OfferCommand { index: 0 })
+    m.act(.FlipRule { list: .Commands, index: 0, which: .InMenu })
     assert m.message_commands().len() == 1 && m.quick_commands().is_empty()
     m.act(.Draft { text: "half" })
     let _ = m.take_jobs()
@@ -810,4 +810,73 @@ test "the overlay's hidden users, its test line and its preview" {
         if j is .TestOverlay { seen += 1 }
     }
     assert seen == 2
+}
+
+test "a highlight gets a colour, a regular expression and word of its hits" {
+    let m = ready()?
+    m.act(.RuleDraft { list: .Highlights, text: "boss" })
+    m.act(.AddRule { list: .Highlights })
+    m.act(.EditRule { list: .Highlights, index: 0 })
+    m.act(.EditText { part: .Color, text: "green" })
+    m.act(.SaveRule)
+    assert !m.rule_error.is_empty() && m.edit is .Some
+    m.act(.EditText { part: .Color, text: "#00ff00" })
+    m.act(.EditText { part: .First, text: "bo(ss" })
+    m.act(.FlipRule { list: .Highlights, index: 0, which: .Regex })
+    m.act(.SaveRule)
+    assert !m.rule_error.is_empty()
+    m.act(.EditText { part: .First, text: "^bo+ss" })
+    m.act(.SaveRule)
+    assert m.edit is .None && m.rule_error.is_empty()
+    let _ = m.take_jobs()
+    say_in(mut m, line("a", "10", "5", "chatter", "booooss time")?)
+    let seen = m.find("a") ?? fail lurkn.core.LoginError.TooShort
+    assert seen.highlighted && seen.highlight_color == .Some(lurkn.core.Rgb { r: 0, g: 255, b: 0 })
+    for j in m.take_jobs() { assert !(j is .Notify) }
+    m.act(.FlipRule { list: .Highlights, index: 0, which: .Notify })
+    say_in(mut m, line("b", "10", "5", "chatter", "boss")?)
+    let told = false
+    for j in m.take_jobs() { if j is .Notify { told = true } }
+    assert told
+}
+
+test "an ignored phrase can be replaced, and a filter can have a name" {
+    let m = ready()?
+    m.act(.RuleDraft { list: .IgnoredPhrases, text: "darn" })
+    m.act(.AddRule { list: .IgnoredPhrases })
+    m.act(.FlipRule { list: .IgnoredPhrases, index: 0, which: .Replace })
+    m.act(.EditRule { list: .IgnoredPhrases, index: 0 })
+    m.act(.EditText { part: .Second, text: "***" })
+    m.act(.SaveRule)
+    say_in(mut m, line("a", "10", "5", "chatter", "oh darn it")?)
+    assert (m.find("a") ?? fail lurkn.core.LoginError.TooShort).raw_text == "oh *** it"
+    m.act(.RuleDraft { list: .Filters, text: "message.length > 1" })
+    m.act(.AddRule { list: .Filters })
+    m.act(.EditRule { list: .Filters, index: 0 })
+    m.act(.EditText { part: .Second, text: "Long ones" })
+    m.act(.SaveRule)
+    assert m.filter_names() == ["Long ones"]
+    m.act(.EditRule { list: .Filters, index: 0 })
+    m.act(.EditText { part: .First, text: "message.length >" })
+    m.act(.SaveRule)
+    assert !m.rule_error.is_empty() && m.settings.filters[0].expression == "message.length > 1"
+    // Removing an entry never leaves another one open in its place.
+    m.act(.RemoveRule { list: .Filters, index: 0 })
+    assert m.edit is .None
+}
+
+test "chatters and badges can be highlighted, and somebody never" {
+    let m = ready()?
+    m.act(.RuleDraft { list: .HighlightUsers, text: "@Chatter" })
+    m.act(.AddRule { list: .HighlightUsers })
+    m.act(.RuleDraft { list: .HighlightBadges, text: "VIP" })
+    m.act(.AddRule { list: .HighlightBadges })
+    m.act(.RuleDraft { list: .NeverHighlighted, text: "quiet" })
+    m.act(.AddRule { list: .NeverHighlighted })
+    say_in(mut m, line("a", "10", "5", "chatter", "x")?)
+    let vip = line("b", "10", "6", "quiet", "x")?
+    vip.author.badges.push(lurkn.core.Badge { set_id: "vip", version: "1" })
+    say_in(mut m, vip)
+    assert (m.find("a") ?? fail lurkn.core.LoginError.TooShort).highlighted
+    assert !(m.find("b") ?? fail lurkn.core.LoginError.TooShort).highlighted
 }

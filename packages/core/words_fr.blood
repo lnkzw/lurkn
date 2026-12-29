@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const FRENCH: [(str, str); 318] = [
+const FRENCH: [(str, str); 345] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn ne tourne plus, cette fenêtre ne le suit donc plus. Le stream continue.")
     ("Dismiss", "Compris")
     ("Lurkn is reading", "Lurkn lit")
@@ -320,4 +320,31 @@ const FRENCH: [(str, str); 318] = [
     ("Another font, such as Inter", "Autre police, par exemple Inter")
     ("A port is a number from 1024 to 65535", "Un port est un nombre de 1024 à 65535")
     ("Chat", "Chat")
+    ("HIGHLIGHT", "SURLIGNER")
+    ("Highlight a user", "Surligner un utilisateur")
+    ("Highlight a badge, such as vip", "Surligner un badge, par exemple vip")
+    ("Never highlight a user", "Ne jamais surligner un utilisateur")
+    ("IGNORE", "IGNORER")
+    ("FILTERS", "FILTRES")
+    ("COMMANDS", "COMMANDES")
+    ("On", "Actif")
+    ("Edit", "Modifier")
+    ("Phrase", "Expression")
+    ("Login", "Identifiant")
+    ("Badge", "Badge")
+    ("Replacement", "Remplacement")
+    ("Expression", "Expression")
+    ("Name of the filter", "Nom du filtre")
+    ("Trigger", "Déclencheur")
+    ("Becomes", "Devient")
+    ("Colour", "Couleur")
+    ("Regex", "Regex")
+    ("Match case", "Casse")
+    ("Notify me", "M’avertir")
+    ("Replace it", "Remplacer")
+    ("Save", "Enregistrer")
+    ("The rule is empty", "La règle est vide")
+    ("Not a colour; write it as #rrggbb", "Pas une couleur ; écrivez-la en #rrggbb")
+    ("This is no regular expression", "Ce n’est pas une expression régulière")
+    ("This is no regular expression, so the rule does nothing", "Ce n’est pas une expression régulière, la règle ne fait donc rien")
 ]

@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const RUSSIAN: [(str, str); 318] = [
+const RUSSIAN: [(str, str); 345] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn больше не запущен, поэтому это окно за ним не следует. Стрим продолжается.")
     ("Dismiss", "Понятно")
     ("Lurkn is reading", "Lurkn читает")
@@ -320,4 +320,31 @@ const RUSSIAN: [(str, str); 318] = [
     ("Another font, such as Inter", "Другой шрифт, например Inter")
     ("A port is a number from 1024 to 65535", "Порт — это число от 1024 до 65535")
     ("Chat", "Чат")
+    ("HIGHLIGHT", "ВЫДЕЛЯТЬ")
+    ("Highlight a user", "Выделять пользователя")
+    ("Highlight a badge, such as vip", "Выделять значок, например vip")
+    ("Never highlight a user", "Никогда не выделять пользователя")
+    ("IGNORE", "ИГНОРИРОВАТЬ")
+    ("FILTERS", "ФИЛЬТРЫ")
+    ("COMMANDS", "КОМАНДЫ")
+    ("On", "Вкл.")
+    ("Edit", "Изменить")
+    ("Phrase", "Фраза")
+    ("Login", "Логин")
+    ("Badge", "Значок")
+    ("Replacement", "Замена")
+    ("Expression", "Выражение")
+    ("Name of the filter", "Название фильтра")
+    ("Trigger", "Триггер")
+    ("Becomes", "Превращается в")
+    ("Colour", "Цвет")
+    ("Regex", "Regex")
+    ("Match case", "Регистр")
+    ("Notify me", "Сообщать")
+    ("Replace it", "Заменять")
+    ("Save", "Сохранить")
+    ("The rule is empty", "Правило пустое")
+    ("Not a colour; write it as #rrggbb", "Не цвет; запишите его как #rrggbb")
+    ("This is no regular expression", "Это не регулярное выражение")
+    ("This is no regular expression, so the rule does nothing", "Это не регулярное выражение, поэтому правило не работает")
 ]
