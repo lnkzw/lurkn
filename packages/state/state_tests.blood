@@ -623,3 +623,13 @@ test "the stream's title shows whole until it is switched off" {
     m.act(.Flip { which: .StreamTitle })
     assert m.stream_title() == ""
 }
+
+test "ignoring somebody from the menu hides what they wrote, once in the list" {
+    let m = ready()?
+    say_in(mut m, line("m1", "10", "5", "carol", "hi")?)
+    m.act(.Menu { id: "m1" })
+    m.act(.Ignore { login: "Carol" })
+    m.act(.Ignore { login: "carol" })
+    assert m.menu is .None && m.settings.ignores.users == ["carol"]
+    assert m.find("m1") is .None
+}

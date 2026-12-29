@@ -225,7 +225,7 @@ priv fn moved(mut w: ui.Scene<Ui>, mut app: App, x: f32, y: f32) {
     w.input_with(mut app, ui.Input.Move { x, y }, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => { let _ = a; let _ = msg; cmds } })
 }
 
-test "the pointer is a hand over what can be clicked, a bar in fields, an arrow elsewhere" {
+test "the pointer is a hand over what can be clicked, a bar over text, an arrow elsewhere" {
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let settings = lurkn.core.Settings { chat: lurkn.core.ChatSettings { show_timestamps: false } }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
@@ -247,6 +247,8 @@ test "the pointer is a hand over what can be clicked, a bar in fields, an arrow 
     moved(mut w, mut app, row.x + PAD + 8.0, row.y + row.h / 2.0)
     assert shape_at(w) == .Pointer
     moved(mut w, mut app, row.right() - 20.0, row.y + row.h / 2.0)
+    assert shape_at(w) == .Text
+    moved(mut w, mut app, row.right() - 200.0, 10.0)
     assert shape_at(w) == .Default
     let .Some(field) = w.rect_of(composer_id()) else { std.test.fail_msg("no field"); return }
     moved(mut w, mut app, field.x + 40.0, field.y + field.h / 2.0)
@@ -271,4 +273,128 @@ test "a tile opens after a moment's rest, and closes with the pointer gone" {
     assert rest(mut app, .Some(("bob", row)), 1450) && app.m.peek is .None
     assert rest(mut app, .Some(("bob", row)), 1900)
     assert rest(mut app, .None, 1950) && app.m.peek is .None
+}
+
+/// Sends one input, as the window's loop would.
+priv fn sent(mut w: ui.Scene<Ui>, mut app: App, ev: ui.Input) {
+    w.input_with(mut app, ev, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => {
+        match msg {
+            .Act { msg: what } => a.m.act(what)
+            .At { msg: what, x, y } => { a.at_x = x; a.at_y = y; a.m.act(what) }
+            .Mark { at, width, start } => mark(mut a, at, width, start)
+            .MarkEnd => mark_end(mut a)
+            _ => ()
+        }
+        cmds
+    } })
+}
+
+priv fn chatting(lines: Vec<str>) -> App fails { lurkn.core.LoginError } {
+    let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
+    let settings = lurkn.core.Settings { chat: lurkn.core.ChatSettings { show_timestamps: false } }
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), settings, [], .Some(me.clone()), [])
+    m.hear(.LoggedIn { me: me.clone() })
+    let author = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "5" }, login: lurkn.core.Login.parse("carol")?, display_name: "Carol" }
+    for i in 0..lines.len() {
+        m.hear(.Chat { event: .Message { message: lurkn.core.ChatMessage {
+            id: lurkn.core.MessageId { text: "m$i" }, channel_id: me.id.clone(), author: author.clone()
+            tokens: [.Text { text: lines[i].clone() }], raw_text: lines[i].clone(), sent_at_ms: i.to_i64()
+        } } })
+    }
+    App { m, pictures: Map.new() }
+}
+
+test "a right click on a message opens its menu" {
+    provide { ui.WindowHost } {
+        let app = chatting(["one", "two"])?
+        let r = ui.app.Runner.open_headless<Win, Ui>(.Scale1x)
+        defer r.close()
+        r.set_idle_wait_ms(5)
+        let turns: u64 = 0
+        while turns < 12 && r.next(
+            mut app
+            { a, mut sh => declare(a, mut sh) }
+            { w, a, mut v => draw_window(w, a, mut v) }
+            { mut a, move msg, mut _cmds => if msg is .At { msg: what, x, y } { a.at_x = x; a.at_y = y; a.m.act(what) } }
+        ) {
+            turns += 1
+            if turns != 4 { continue }
+            let at: Option<ui.Rect> = .None
+            let ix = r.find_slot(.Main) ?? continue
+            let leased = r.take_slot(ix)
+            if move leased is .Some(lw) {
+                at = lw.session.scene.rect_of(ui.key("root").child("main").child("body").child("chat").child("log").child("m1"))
+                r.restore_slot(ix, move lw)
+            }
+            let .Some(row) = at else { std.test.fail_msg("no message"); return }
+            let right = (1u32 << ui.engine.BUTTON_SHIFT).to_u64()
+            let _ = ui.WindowHost.post_event(r.window_handle(.Main), ui.engine.EV_DOWN.to_u64(), right, ((row.x + 300.0) * 16.0).to_i64(), ((row.y + row.h / 2.0) * 16.0).to_i64())
+        }
+        assert app.m.menu == .Some("m1")
+        let labels = [e.label.clone() for e in message_entries(app.m, "m1", "")]
+        assert labels.contains("Reply to Carol") && labels.contains("Copy message") && !labels.contains("Copy selection")
+        assert message_entries(app.m, "m1", "words")[0].label == "Copy selection"
+    }
+}
+
+test "the wheel scrolls the chat, and a link in it opens on a click" {
+    let app = chatting(["line $i" for i in 0..60])?
+    let link = app.m.log[59].clone()
+    link.id = lurkn.core.MessageId { text: "link" }
+    link.tokens = [.Link { url: "https://example.com", display: "example.com" }]
+    app.m.hear(.Chat { event: .Message { message: link } })
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let log = ui.key("root").child("main").child("body").child("chat").child("log")
+    let .Some(row) = w.rect_of(log.child("link")) else { std.test.fail_msg("no message"); return }
+    let y = row.y + row.h / 2.0
+    let _ = app.m.take_jobs()
+    // Somewhere in the link, right after the name.
+    sent(mut w, mut app, .Down { x: row.x + PAD + 70.0, y })
+    sent(mut w, mut app, .Up { x: row.x + PAD + 70.0, y })
+    let opened: u64 = 0
+    for j in app.m.take_jobs() { if j is .OpenUrl { .. } { opened += 1 } }
+    assert opened == 1 && app.marking is .None
+    sent(mut w, mut app, .Wheel { x: row.x + 300.0, y, dy: -72.0 })
+    assert app.m.anchor is .Some
+}
+
+test "dragging marks chat across messages, and a click lets go of it" {
+    let app = chatting(["first words", "second words"])?
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let log = ui.key("root").child("main").child("body").child("chat").child("log")
+    let .Some(one) = w.rect_of(log.child("m0")) else { std.test.fail_msg("no first message"); return }
+    let .Some(two) = w.rect_of(log.child("m1")) else { std.test.fail_msg("no second message"); return }
+    let (x, y) = (one.right() - 30.0, two.y + two.h / 2.0)
+    sent(mut w, mut app, .Down { x, y })
+    sent(mut w, mut app, .Move { x: one.x + PAD, y })
+    assert app.marking is .Some
+    sent(mut w, mut app, .Up { x: one.x + PAD, y })
+    let .Some(k) = app.marking else { std.test.fail_msg("nothing marked"); return }
+    assert !k.held && k.from.id == "m1" && k.to.id == "m1" && k.to.x == 0.0
+    sent(mut w, mut app, .Down { x, y: one.y + one.h / 2.0 })
+    sent(mut w, mut app, .Up { x, y: one.y + one.h / 2.0 })
+    assert app.marking is .None
+}
+
+test "what is marked is copied in reading order, a line for each message" {
+    let app = chatting(["first words", "middle", "last words"])?
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let log = ui.key("root").child("main").child("body").child("chat").child("log")
+    let .Some(one) = w.rect_of(log.child("m0")) else { std.test.fail_msg("no first message"); return }
+    let .Some(two) = w.rect_of(log.child("m2")) else { std.test.fail_msg("no last message"); return }
+    // From the end of the last message up to the start of the first: the order does not matter.
+    sent(mut w, mut app, .Down { x: two.right() - 30.0, y: two.y + two.h / 2.0 })
+    sent(mut w, mut app, .Move { x: one.x + PAD, y: one.y + one.h / 2.0 })
+    sent(mut w, mut app, .Up { x: one.x + PAD, y: one.y + one.h / 2.0 })
+    shown(mut w, app)
+    w.input_with(mut app, .Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } }, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => {
+        if msg is .Act { msg: what } { a.m.act(what) }
+        cmds
+    } })
+    let copied = ""
+    for j in app.m.take_jobs() { if j is .Copy { text } { copied = text.clone() } }
+    assert copied == "Carol: first words\nCarol: middle\nCarol: last words"
 }

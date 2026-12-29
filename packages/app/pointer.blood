@@ -32,7 +32,10 @@ priv fn is_field(id: ui.Id) -> bool {
 /// The shape of the pointer: the toolkit knows what is under it, but leaves the arrow as it is.
 pub fn shape_at(w: ui.Scene<Ui>) -> ui.PointerCursor {
     let id = w.hovered()
-    if id.is_none() || w.rect_of(id.child("still")) is .Some { return .Default }
+    if id.is_none() || w.rect_of(id.child("still")) is .Some {
+        // The chat is such a container too, but its words can be marked.
+        return if id == ui.key("root").child("main").child("body").child("chat").child("log") { .Text } else { .Default }
+    }
     if is_field(id) { .Text } else { .Pointer }
 }
 

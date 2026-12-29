@@ -16,7 +16,8 @@ button and sent-message history at the message field · chat font · import of t
 settings · line above unread messages · pinned message, for moderators · jump to the message a reply
 answers · conversation around a chatter in their card · status bar with room modes, active filters and connection,
 above or below the chat · settings and activity in windows of their own · tile with a
-picture of the stream for a channel of the list.
+picture of the stream for a channel of the list · menu on a right click on a message · marking chat with
+the pointer and copying it.
 
 ## Missing because of the platform
 
@@ -33,8 +34,8 @@ picture of the stream for a channel of the list.
 - German translation; the window is in English only
 - Update check and packages for distributions
 - Following the system theme (`system` shows dark), theme files, header font
-- Settings and activity in windows of their own, hiding the title bar or scrollbars
-- Channel preview, keyboard settings
+- Hiding the title bar or scrollbars, keyboard settings
+- In a message's menu: own commands, unban, timeouts other than 10 minutes, a question before a ban
 - A log file and its view
 - Following and announcing your own stream
 - Overlay: test messages and preview

@@ -19,6 +19,10 @@ pub struct Atom {
     scale: f32 = 1.0
     /// A name on a ground of its own.
     chip: bool = false
+    /// What is copied for a picture or a chip.
+    word: str = ""
+    /// Not part of what one can mark.
+    aside: bool = false
     act: Option<lurkn.state.Msg> = .None
     /// The next atom may not start a new row, as the colon after a name.
     glued: bool = false

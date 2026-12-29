@@ -115,6 +115,8 @@ pub enum Msg {
     Dismiss
     Copy { text: str }
     OpenUrl { url: str }
+    /// Hides everything somebody writes, until it is undone in the settings.
+    Ignore { login: str }
     DeleteMessage { id: str }
     Ban { login: str, seconds: Option<u32> }
     Unban { login: str }

@@ -25,5 +25,8 @@ log a token.
 - Channels, sinks, tasks and `Shared` are linear: release each on every path. Do fallible work
   before creating them.
 - `std.sys.Clock.sleep` ignores cancelling; `std.tasks.sleep` does not.
+- `View.on_input` belongs to the container or node closed last: call it after the brace. Inside, before
+  any child, it does nothing, and after a child it lands on that child. `on_click` goes inside.
+- A left press reaches only the topmost node with any handler, even one whose mask leaves it out.
 - Only the body of `main` or a test may provide `ui.WindowHost`.
 - Definitions share one namespace per package, private ones and tests included.

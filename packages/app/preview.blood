@@ -74,6 +74,7 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
     let kai = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "51" }, login: lurkn.core.Login.parse("kai")?, display_name: "Kai" }
     [
         Shot { name: "chat", act: [] }
+        Shot { name: "marked", act: [] }
         Shot { name: "menu", act: [.Menu { id: "m1" }] }
         Shot { name: "settings", act: [.Dismiss, .Show { panel: .Settings }] }
         Shot { name: "emotes", act: [.Show { panel: .Emotes }] }
@@ -127,6 +128,12 @@ pub fn main() -> u8 {
                 if at == list.len() { return 0 }
             }
             for msg in list[at].act { app.m.act(msg) }
+            // 823 is the width of the chat in this window, less its margins.
+            app.marking = if list[at].name == "marked" {
+                .Some(lurkn.app.Marking {
+                    from: lurkn.app.Spot { id: "m4", row: 0, x: 180.0 }, to: lurkn.app.Spot { id: "m6", row: 0, x: 250.0 }, width: 823.0, held: false
+                })
+            } else { .None }
             app.resting = .Some(lurkn.app.Resting { login: "pixelforge", since_ms: 0, row: ui.Rect { x: 0.0, y: 90.0, w: 48.0, h: 36.0 } })
             // For the card, with an emote for a face.
             let faces = app.m.picker()

@@ -53,6 +53,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .Insert { word } => {
             m.draft = std.text.concat("${m.draft.trim()} $word ".trim(), " ")
             m.completions.clear()
+            m.menu = .None
             m.jobs.push(.FocusComposer)
         }
         .Reply { id } => { m.reply_to = .Some(id.clone()); m.menu = .None; m.jobs.push(.FocusComposer) }
@@ -83,7 +84,18 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .Dismiss => dismiss(mut m)
         .Rest => ()
         .Copy { text } => { m.menu = .None; m.jobs.push(.Copy { text: text.clone() }) }
-        .OpenUrl { url } => m.jobs.push(.OpenUrl { url: url.clone() })
+        .Ignore { login } => {
+            m.menu = .None
+            let who = lurkn.core.normalize_login(login)
+            if m.settings.ignores.users.contains(who) { return }
+            if m.settings.ignores.users.len() >= lurkn.core.MAX_RULES { m.error = "The list of ignored users is full"; return }
+            // What they wrote goes now, not only what they write from here on.
+            m.log = [x.clone() for x in m.log if x.author.login.as_str() != who]
+            if m.anchor is .Some(id) && m.find(id) is .None { m.anchor = .None }
+            m.settings.ignores.users.push(who)
+            settled(mut m)
+        }
+        .OpenUrl { url } => { m.menu = .None; m.jobs.push(.OpenUrl { url: url.clone() }) }
         .DeleteMessage { id } => {
             m.menu = .None
             if m.channel is .Some(c) {

@@ -7,6 +7,9 @@ pub enum Ui {
     /// Like `Act`, for what opens a menu where the pointer is.
     At { msg: lurkn.state.Msg, x: f32, y: f32 }
     CloseWindow
+    /// The pointer marks chat: it went down on a spot, or was dragged to one.
+    Mark { at: Spot, width: f32, start: bool }
+    MarkEnd
     /// The message field gained or lost the caret.
     Typing { on: bool }
     Focused { on: bool }
@@ -42,6 +45,7 @@ pub struct App {
     settings_opened: bool = false
     activity_opened: bool = false
     resting: Option<Resting> = .None
+    marking: Option<Marking> = .None
     /// The caret is in the message field.
     typing: bool = false
 }
@@ -227,6 +231,8 @@ pub fn draw(app: App, mut v: ui.View<Ui>) {
         }
     }
     v.key(.Escape, ui.Mods {}, act(.Dismiss))
+    let marked = marked_text(mut v, app, l)
+    if !marked.is_empty() { v.key(.Char { ch: 'c' }, ui.Mods { cmd: true }, act(.Copy { text: marked })) }
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, act(.Show { panel: .Search }))
     v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, act(.Show { panel: .Settings }))
     v.key(.Char { ch: '+' }, ui.Mods { cmd: true }, act(.FontStep { bigger: true }))
@@ -287,7 +293,8 @@ fn chat_width(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 {
     v.width() - list_width(m)
 }
 
-/// Opens a menu at the pointer on a right click.
+/// Opens a menu at the pointer on a right click. Call it after the container it is for has closed:
+/// an input handler belongs to what was closed last, and does nothing before that.
 fn menu_on(mut v: ui.View<Ui>, msg: lurkn.state.Msg) {
     v.on_input_masked(ui.InputMask.from_kind(.Down { button: .Right, clicks: 1 }), { move e => match e.kind {
         .Down { button: .Right, .. } => .Send(.At { msg: msg.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y })
@@ -358,11 +365,11 @@ fn rail_picture(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: 
     v.col(login, ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fixed { pt: HEADER_H }, align: .Center, justify: .Center, style: st }) { mut v =>
         v.on_click(act(.Pick { login: login.clone() }))
         v.describe_label(f.channel.user.display_name)
-        menu_on(mut v, .Open { popup: .Channel { login: login.clone() } })
         v.col("ring", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: edge }) { mut v =>
             avatar(mut v, app, f.channel.user.avatar_url, 28.0, l)
         }
     }
+    menu_on(mut v, .Open { popup: .Channel { login: login.clone() } })
 }
 
 fn follow_row(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: Look) {
@@ -375,7 +382,6 @@ fn follow_row(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: Lo
     })
     v.row(login, ui.Box { h: .Fixed { pt: 42.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(6.0, 0.0), style: st }) { mut v =>
         v.on_click(act(.Pick { login: login.clone() }))
-        menu_on(mut v, .Open { popup: .Channel { login: login.clone() } })
         avatar(mut v, app, f.channel.user.avatar_url, 28.0, l)
         v.col("text", ui.Box {}) { mut v =>
             say_line(mut v, "name", f.channel.user.display_name, l.p.text, 13.0, ui.FACE_SEMIBOLD, .Fill)
@@ -392,6 +398,7 @@ fn follow_row(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: Lo
             sign_button(mut v, "watch", .Tv, "Watch the stream", false, l, .Watch { login: login.clone() })
         }
     }
+    menu_on(mut v, .Open { popup: .Channel { login: login.clone() } })
 }
 
 // ---- Chat ----
@@ -554,39 +561,38 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
     let width = chat_width(mut v, m) - 2.0 * PAD
     let height = v.height() - (if m.settings.window.show_header { HEADER_H } else { 0.0 }) - (if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }) - COMPOSER_H - 12.0
     let clip = v.style(ui.Style { clip_children: true })
+    // From the bottom up, for as many as fit.
+    let end = m.log.len()
+    if m.anchor is .Some(id) { for i in 0..m.log.len() { if m.log[i].id.text == id { end = i + 1 } } }
+    let unread = m.unread_at()
+    let picked: Vec<(u64, Vec<FlowRow>)> = []
+    let standing: Vec<Standing> = []
+    let used: f32 = 0.0
+    let i = end
+    while i > 0 && used < height {
+        i -= 1
+        if !m.shows(m.log[i]) { continue }
+        let rows = line_rows(mut v, app, m.log[i], width, l)
+        let h: f32 = 6.0
+        for r in rows { h += r.h }
+        if m.history_end is .Some(id) && id == m.log[i].id.text { h += NOTE_H }
+        if unread == .Some(i) { h += NOTE_H }
+        if used + h > height && !picked.is_empty() { break }
+        used += h
+        standing.push(Standing {
+            id: m.log[i].id.text.clone(), rows: [r.h for r in rows], mute: m.log[i].kind is .System
+            above: if unread == .Some(i) { NOTE_H } else { 0.0 }
+            below: if m.history_end == .Some(m.log[i].id.text.clone()) { NOTE_H } else { 0.0 }
+        })
+        picked.push((i, rows))
+    }
     v.col("log", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(0.0, 6.0), style: clip }) { mut v =>
         still(mut v)
-        v.on_input({ move e => match e.kind {
-            .Wheel { dy, .. } => {
-                // Whole messages: up is towards the older ones.
-                let steps = std.num.clamp((dy / 24.0).to_i64(), -8, 8)
-                let by = if steps == 0 { if dy < 0.0 { 1 } else { -1 } } else { -steps }
-                .Send(act(.Scroll { by }))
-            }
-            .Down { button: .Right, .. } => .Send(.At { msg: .Open { popup: .App }, x: e.rect.x + e.x, y: e.rect.y + e.y })
-            _ => .Pass
-        } })
-        if m.channel is .None { say(mut v, "empty", "  Pick a channel to read its chat.", l.p.text_dim, 14.0, 0); return }
-        // From the bottom up, for as many as fit.
-        let end = m.log.len()
-        if m.anchor is .Some(id) { for i in 0..m.log.len() { if m.log[i].id.text == id { end = i + 1 } } }
-        let unread = m.unread_at()
-        let picked: Vec<(u64, Vec<FlowRow>)> = []
-        let used: f32 = 0.0
-        let i = end
-        while i > 0 && used < height {
-            i -= 1
-            if !m.shows(m.log[i]) { continue }
-            let rows = line_rows(mut v, app, m.log[i], width, l)
-            let h: f32 = 6.0
-            for r in rows { h += r.h }
-            if m.history_end is .Some(id) && id == m.log[i].id.text { h += NOTE_H }
-            if unread == .Some(i) { h += NOTE_H }
-            if used + h > height && !picked.is_empty() { break }
-            used += h
-            picked.push((i, rows))
+        if m.channel is .None {
+            say(mut v, "empty", "  Pick a channel to read its chat.", l.p.text_dim, 14.0, 0)
+        } else if picked.is_empty() {
+            say(mut v, "empty", "  No messages yet.", l.p.text_dim, 14.0, 0)
         }
-        if picked.is_empty() { say(mut v, "empty", "  No messages yet.", l.p.text_dim, 14.0, 0); return }
         let n = picked.len()
         while n > 0 {
             n -= 1
@@ -600,6 +606,25 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
             }
         }
     }
+    // After the brace: an input handler belongs to what was closed last. Presses on messages are
+    // handled here as well: the toolkit gives a left press to the topmost handler only.
+    let held = if app.marking is .Some(k) { k.held } else { false }
+    v.on_input({ move e => match e.kind {
+        .Wheel { dy, .. } => {
+            // Whole messages: up is towards the older ones.
+            let steps = std.num.clamp((dy / 24.0).to_i64(), -8, 8)
+            let by = if steps == 0 { if dy < 0.0 { 1 } else { -1 } } else { -steps }
+            .Send(act(.Scroll { by }))
+        }
+        .Down { button: .Right, .. } => {
+            let msg: lurkn.state.Msg = if message_at(standing, e.rect.h - 6.0 - e.y) is .Some(id) { .Menu { id } } else { .Open { popup: .App } }
+            .Send(.At { msg, x: e.rect.x + e.x, y: e.rect.y + e.y })
+        }
+        .Down { button: .Left, .. } => if spot_at(standing, e.x - PAD, e.rect.h - 6.0 - e.y) is .Some(at) { .Send(.Mark { at, width, start: true }) } else { .Pass }
+        .Move => if held { if spot_at(standing, e.x - PAD, e.rect.h - 6.0 - e.y) is .Some(at) { .Send(.Mark { at, width, start: false }) } else { .Pass } } else { .Pass }
+        .Up { button: .Left } | .Cancel => if held { .Send(.MarkEnd) } else { .Pass }
+        _ => .Pass
+    } })
 }
 
 fn clock_text(ms: i64, zone_s: i64) -> str {
@@ -646,7 +671,7 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
         if s.show_badges {
             for b in m.author.badges {
                 let small = b.url_1x.clone() ?? continue
-                out.push(Atom { url: b.url_2x.clone() ?? small, ink: l.p.text, w: l.size * 1.5, h: l.size * 1.1 + 2.0, gap: l.size * 0.4 })
+                out.push(Atom { url: b.url_2x.clone() ?? small, ink: l.p.text, w: l.size * 1.5, h: l.size * 1.1 + 2.0, gap: l.size * 0.4, aside: true })
             }
         }
         let color = lurkn.core.readable(m.author.color ?? lurkn.core.fallback_color(m.author.login), l.p.background)
@@ -665,7 +690,7 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
         let room = width - l.size
         let n = fits_in(mut v, about, l.chat(0), room, l.size * SMALL)
         let shown = if n < about.len() { "${about[0..n]}…" } else { about.clone() }
-        rows.push(FlowRow { atoms: [Atom { text: shown, ink: l.p.text_dim, w: width, scale: SMALL, act: jump_to(app.m, m.reply_to) }], h: l.line * SMALL })
+        rows.push(FlowRow { atoms: [Atom { text: shown, ink: l.p.text_dim, w: width, scale: SMALL, aside: true, act: jump_to(app.m, m.reply_to) }], h: l.line * SMALL })
     }
     for r in flow(out, width, l.line, { text, face, room => fits_in(mut v, text, l.chat(face), room, l.size) }) { rows.push(FlowRow { atoms: r.atoms.clone(), h: r.h }) }
     rows
@@ -718,7 +743,7 @@ fn body_into(mut v: ui.View<Ui>, mut out: Vec<Atom>, app: App, m: lurkn.core.Cha
                 let who = lurkn.core.ChatAuthor { id: id.clone(), login: login.clone(), display_name: display.clone() }
                 let font = ui.Font { size_pt: l.size, face: l.chat(ui.FACE_SEMIBOLD), explicit_face: true }
                 let w = v.measure_text(display, font) + 2.0 * CHIP_PAD
-                out.push(Atom { text: display.clone(), ink: plain.ink, face: ui.FACE_SEMIBOLD, chip: true, w, act: .Some(.Card { user: who }) })
+                out.push(Atom { text: display.clone(), ink: plain.ink, face: ui.FACE_SEMIBOLD, chip: true, word: "@$display", w, act: .Some(.Card { user: who }) })
             }
             .Emote { emote } => {
                 let url = lurkn.state.emote_url(emote)
@@ -727,7 +752,7 @@ fn body_into(mut v: ui.View<Ui>, mut out: Vec<Atom>, app: App, m: lurkn.core.Cha
                 let shape = if emote.height == 0 { 1.0 } else { emote.width.to_f32() / emote.height.to_f32() }
                 if app.pictures.get_view_str(url) is .Some(p) && p.is_here() { shape = p.aspect }
                 last_emote = .Some(out.len())
-                out.push(Atom { url, ink: l.p.text, w: l.emote * std.num.clamp(shape, 0.25, 6.0) + 2.0, h: l.emote + 2.0 })
+                out.push(Atom { url, word: emote.name.clone(), ink: l.p.text, w: l.emote * std.num.clamp(shape, 0.25, 6.0) + 2.0, h: l.emote + 2.0 })
             }
         }
     }
@@ -746,7 +771,7 @@ fn message(mut v: ui.View<Ui>, app: App, at: u64, rows: Vec<FlowRow>, l: Look) {
     let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.04)) })
     v.stack(m.id.text, ui.Box { style: st }) { mut v =>
         still(mut v)
-        if !(m.kind is .System) { menu_on(mut v, .Menu { id: m.id.text.clone() }) }
+        marked_ground(mut v, app, at, rows, l)
         v.col("rows", ui.Box { pad: ui.Insets.xy(PAD, 3.0) }) { mut v =>
             for r in 0..rows.len() {
                 v.row_ix(r, ui.Box { h: .Fixed { pt: rows[r].h }, align: .Center }) { mut v =>
@@ -763,7 +788,9 @@ fn message(mut v: ui.View<Ui>, app: App, at: u64, rows: Vec<FlowRow>, l: Look) {
 
 /// Does `msg` on a click. A card opens where the pointer is.
 fn follow(mut v: ui.View<Ui>, msg: lurkn.state.Msg) {
-    if !(msg is .Card) { v.on_click(act(msg)); return }
+    // The chat takes presses for marking, and an input handler comes before any click: so what can
+    // be followed has one as well. The click stays for the keyboard.
+    if !(msg is .Card) { v.on_click(act(msg)) }
     v.on_input_masked(ui.InputMask.from_kind(.Down { button: .Left, clicks: 1 }), { move e => match e.kind {
         .Down { button: .Left, .. } => .Send(.At { msg: msg.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y })
         _ => .Pass
@@ -831,7 +858,7 @@ fn popups(mut v: ui.View<Ui>, app: App, l: Look) {
     let top = if m.settings.sidebar.position is .Top { RAIL_W } else { 0.0 }
     let right = v.width() - (if m.settings.sidebar.position is .Right { list_width(m) } else { 0.0 }) - 8.0
     let (x, y) = (app.at_x, app.at_y)
-    if m.menu is .Some(id) { menu(mut v, message_entries(m, id), x, y, l); return }
+    if m.menu is .Some(id) { menu(mut v, message_entries(m, id, marked_text(mut v, app, l)), x, y, l); return }
     match m.popup {
         .None => ()
         .App => {
@@ -873,15 +900,30 @@ fn app_entries(m: lurkn.state.Model) -> Vec<Entry> {
     out
 }
 
-fn message_entries(m: lurkn.state.Model, id: str) -> Vec<Entry> {
+/// What can be done with a message; `marked` is the text marked in the chat.
+pub fn message_entries(m: lurkn.state.Model, id: str, marked: str) -> Vec<Entry> {
     let .Some(message) = m.find(id) else { return [] }
     let who = message.author.clone()
     let login = who.login.as_str().to_owned()
-    let out: Vec<Entry> = [
-        Entry { label: "Reply", msg: .Reply { id: id.clone() } }
-        Entry { label: "Copy", msg: .Copy { text: message.raw_text.clone() } }
-        Entry { label: "About ${who.display_name}", msg: .Card { user: who.clone() } }
-    ]
+    let name = who.display_name.clone()
+    let out: Vec<Entry> = []
+    if !marked.is_empty() { out.push(Entry { label: "Copy selection", hint: "Ctrl C", msg: .Copy { text: marked.clone() } }) }
+    for t in message.tokens {
+        if t is .Link { url, .. } {
+            out.push(Entry { label: "Open link", msg: .OpenUrl { url: url.clone() } })
+            out.push(Entry { label: "Copy link", msg: .Copy { text: url.clone() } })
+            break
+        }
+    }
+    let peer = lurkn.core.User { id: who.id.clone(), login: who.login.clone(), display_name: name.clone() }
+    out.push(Entry { label: "Reply to $name", msg: .Reply { id: id.clone() } })
+    out.push(Entry { label: "Mention $name", msg: .Insert { word: "@$name" } })
+    out.push(Entry { label: "Open user card", msg: .Card { user: who.clone() } })
+    out.push(Entry { label: "Whisper $name", msg: .WhisperTo { peer } })
+    out.push(Entry { label: "Copy message", msg: .Copy { text: message.raw_text.clone() } })
+    out.push(Entry { label: "Copy @$name", msg: .Copy { text: "@$name" } })
+    out.push(Entry { label: "Open channel on Twitch", msg: .OpenUrl { url: lurkn.core.twitch_channel_url(who.login) } })
+    out.push(Entry { label: "Ignore $name", msg: .Ignore { login: login.clone() } })
     if m.can_moderate() {
         out.push(Entry { label: "Pin message", msg: .PinMessage { id: id.clone() } })
         out.push(Entry { label: "Delete message", danger: true, msg: .DeleteMessage { id: id.clone() } })

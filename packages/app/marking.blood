@@ -1,0 +1,174 @@
+/// Marking chat with the pointer and copying it. The toolkit has no text one can select, so the
+/// marking lives here: two spots, and what lies between them.
+namespace lurkn.app
+
+/// A point in the chat: a row of a message and how far into it. It moves along with its message.
+@derive(Eq, Show)
+pub struct Spot { id: str, row: u64, x: f32 }
+
+/// `width` is that of the chat when it was marked: in another one the rows break elsewhere.
+pub struct Marking { from: Spot, to: Spot, width: f32, held: bool = true }
+
+/// A message in view, for finding the row under the pointer: its height and what lies around it.
+/// A `mute` one is from no chatter and has no menu.
+struct Standing { id: str, rows: Vec<f32>, above: f32, below: f32, mute: bool = false }
+
+/// The message `up` points above the end of the chat, when it has a menu.
+fn message_at(list: Vec<Standing>, up: f32) -> Option<str> {
+    let from: f32 = 0.0
+    for s in list {
+        let tall: f32 = 6.0
+        for h in s.rows { tall += h }
+        from += s.below
+        if up >= from && up < from + tall { return if s.mute { .None } else { .Some(s.id.clone()) } }
+        from += tall + s.above
+    }
+    .None
+}
+
+/// The spot at `x`, `up` points above the end of the chat. `list` goes from the last message up.
+fn spot_at(list: Vec<Standing>, x: f32, up: f32) -> Option<Spot> {
+    if list.is_empty() { return .None }
+    if up < 0.0 { return .Some(Spot { id: list[0].id.clone(), row: list[0].rows.len() - 1, x: 1.0e6 }) }
+    let from: f32 = 0.0
+    for s in list {
+        let tall: f32 = 6.0
+        for h in s.rows { tall += h }
+        from += s.below
+        if up < from + tall {
+            // From the message's upper edge down to the pointer.
+            let down = from + tall - up - 3.0
+            let row: u64 = 0
+            while row + 1 < s.rows.len() && down > s.rows[row] { down -= s.rows[row]; row += 1 }
+            return .Some(Spot { id: s.id.clone(), row, x: std.num.max(x, 0.0) })
+        }
+        from += tall + s.above
+    }
+    .Some(Spot { id: list[list.len() - 1].id.clone(), row: 0, x: 0.0 })
+}
+
+/// Both ends in reading order, with the places of their messages in the log.
+struct Ends { first: u64, last: u64, from: Spot, to: Spot }
+
+fn ends(app: App, width: f32) -> Option<Ends> {
+    let .Some(k) = app.marking else { return .None }
+    if (k.width - width).abs() > 0.5 || k.from == k.to { return .None }
+    let a: Option<u64> = .None
+    let b: Option<u64> = .None
+    for i in 0..app.m.log.len() {
+        if app.m.log[i].id.text == k.from.id { a = .Some(i) }
+        if app.m.log[i].id.text == k.to.id { b = .Some(i) }
+    }
+    let one = a ?? return .None
+    let two = b ?? return .None
+    let turned = two < one || (two == one && (k.to.row < k.from.row || (k.to.row == k.from.row && k.to.x < k.from.x)))
+    .Some(if turned { Ends { first: two, last: one, from: k.to.clone(), to: k.from.clone() } } else { Ends { first: one, last: two, from: k.from.clone(), to: k.to.clone() } })
+}
+
+/// What is marked of a row: from where to where, and its words.
+struct Marked { left: f32, right: f32, text: str }
+
+/// The marked part of one row of the message at `at`.
+fn marked_row(mut v: ui.View<Ui>, e: Ends, at: u64, row: u64, atoms: Vec<Atom>, l: Look) -> Option<Marked> {
+    if at < e.first || at > e.last || (at == e.first && row < e.from.row) || (at == e.last && row > e.to.row) { return .None }
+    let lo = if at == e.first && row == e.from.row { e.from.x } else { 0.0 }
+    let hi = if at == e.last && row == e.to.row { e.to.x } else { 1.0e6 }
+    let out: Option<Marked> = .None
+    let left: f32 = 0.0
+    for a in atoms {
+        let wide = if a.url.is_empty() && !a.chip { a.w + 0.5 } else { a.w }
+        if !a.aside && part_of(mut v, a, lo - left, hi - left, l) is .Some(p) {
+            out = .Some(if out is .Some(o) {
+                Marked { left: o.left, right: left + p.right, text: std.text.concat(o.text, p.text) }
+            } else { Marked { left: left + p.left, right: left + p.right, text: p.text.clone() } })
+        }
+        left += wide
+    }
+    out
+}
+
+priv fn part_of(mut v: ui.View<Ui>, a: Atom, lo: f32, hi: f32, l: Look) -> Option<Marked> {
+    if hi <= 0.0 || lo >= a.w { return .None }
+    if !a.word.is_empty() {
+        // A picture or a chip is marked whole.
+        return if lo <= a.w / 2.0 && hi >= a.w / 2.0 { .Some(Marked { left: 0.0, right: a.w, text: a.word.clone() }) } else { .None }
+    }
+    let from = char_at(mut v, a, lo, l)
+    let to = char_at(mut v, a, hi, l)
+    if to <= from { return .None }
+    let font = ui.Font { size_pt: l.size * a.scale, face: l.chat(a.face), explicit_face: true }
+    let left = if from == 0 { 0.0 } else { v.measure_text(a.text[0..from].clone(), font) }
+    let right = if to == a.text.len() { a.w } else { v.measure_text(a.text[0..to].clone(), font) }
+    .Some(Marked { left, right, text: a.text[from..to].clone() })
+}
+
+/// The gap between two characters that is nearest to `x`.
+priv fn char_at(mut v: ui.View<Ui>, a: Atom, x: f32, l: Look) -> u64 {
+    if x <= 0.0 { return 0 }
+    if x >= a.w { return a.text.len() }
+    let face = l.chat(a.face)
+    let size = l.size * a.scale
+    let n = fits_in(mut v, a.text, face, x, size)
+    if n >= a.text.len() { return n }
+    let next = n + 1
+    while next < a.text.len() && a.text.byte(next) & 192 == 128 { next += 1 }
+    let font = ui.Font { size_pt: size, face, explicit_face: true }
+    let before = if n == 0 { 0.0 } else { v.measure_text(a.text[0..n].clone(), font) }
+    if x - before > v.measure_text(a.text[0..next].clone(), font) - x { next } else { n }
+}
+
+/// What is marked, a line for each message. Empty when nothing is.
+fn marked_text(mut v: ui.View<Ui>, app: App, l: Look) -> str {
+    let m = app.m
+    let width = chat_width(mut v, m) - 2.0 * PAD
+    let .Some(e) = ends(app, width) else { return "" }
+    let lines: Vec<str> = []
+    for at in e.first..e.last + 1 {
+        if !m.shows(m.log[at]) { continue }
+        if at > e.first && at < e.last { lines.push(whole_line(app, m.log[at])); continue }
+        let rows = line_rows(mut v, app, m.log[at], width, l)
+        let line = ""
+        for r in 0..rows.len() { if marked_row(mut v, e, at, r, rows[r].atoms, l) is .Some(p) { line.push(p.text) } }
+        if !line.trim().is_empty() { lines.push(line.trim().clone()) }
+    }
+    std.text.join(lines, "\n")
+}
+
+/// A message as a line of text, for the ones marked from end to end.
+priv fn whole_line(app: App, x: lurkn.core.ChatMessage) -> str {
+    let parts: Vec<str> = []
+    if app.m.settings.chat.show_timestamps { parts.push(clock_text(x.sent_at_ms, app.zone_s)) }
+    if x.event is .Some(e) && !e.text.is_empty() { parts.push(e.text.clone()) }
+    if !(x.kind is .System) && (!x.tokens.is_empty() || x.event is .None) {
+        parts.push("${x.author.display_name}: ${if x.state is .Deleted { "message removed" } else { x.raw_text.clone() }}")
+    }
+    std.text.join(parts, " ")
+}
+
+/// The ground under what is marked of a message, row by row.
+fn marked_ground(mut v: ui.View<Ui>, app: App, at: u64, rows: Vec<FlowRow>, l: Look) {
+    let .Some(e) = ends(app, chat_width(mut v, app.m) - 2.0 * PAD) else { return }
+    if at < e.first || at > e.last { return }
+    let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(ink(l.p.background), ink(l.p.accent), 0.45)), radius: 2.0 })
+    v.col("marked", ui.Box { pad: ui.Insets.xy(PAD, 3.0) }) { mut v =>
+        for r in 0..rows.len() {
+            v.row_ix(r, ui.Box { h: .Fixed { pt: rows[r].h } }) { mut v =>
+                if marked_row(mut v, e, at, r, rows[r].atoms, l) is .Some(p) {
+                    v.rect("before", ui.Box { w: .Fixed { pt: p.left }, h: .Fill })
+                    v.rect("part", ui.Box { w: .Fixed { pt: p.right - p.left }, h: .Fill, style: st })
+                }
+            }
+        }
+    }
+}
+
+/// The pointer went down on a spot, which lets go of the last marking, or was dragged to one.
+fn mark(mut app: App, at: Spot, width: f32, start: bool) {
+    if start { app.marking = .Some(Marking { from: at.clone(), to: at.clone(), width }); return }
+    if app.marking is .Some(k) { app.marking = .Some(Marking { from: k.from.clone(), to: at.clone(), width: k.width }) }
+}
+
+fn mark_end(mut app: App) {
+    let .Some(k) = app.marking else { return }
+    app.marking = if k.from == k.to { .None } else { .Some(Marking { from: k.from.clone(), to: k.to.clone(), width: k.width, held: false }) }
+}
