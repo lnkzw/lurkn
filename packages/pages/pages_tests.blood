@@ -204,3 +204,9 @@ test "a served window answers its page, guards it and follows the channel" {
         assert result == "ok"
     }
 }
+
+test "the synced page speaks German where it speaks at all" {
+    let page = watch_html("t", "n", .None, "{}", .De)
+    for english in WATCH_WORDS { assert !page.contains(english) }
+    assert page.contains("lang=\"de\"") && page.contains("Wähle einen Kanal in Lurkn.") && page.contains("id=\"dismiss\">Verstanden<")
+}

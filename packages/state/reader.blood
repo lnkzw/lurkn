@@ -95,6 +95,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             m.settings.ignores.users.push(who)
             settled(mut m)
         }
+        .Speak { language } => { m.settings.language = language; settled(mut m) }
         .SignInBrowser => m.jobs.push(.SignInBrowser { browser: m.settings.browser.clone() })
         .OpenUrl { url } => { m.menu = .None; m.jobs.push(.OpenUrl { url: url.clone() }) }
         .DeleteMessage { id } => {

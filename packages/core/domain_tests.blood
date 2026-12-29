@@ -127,3 +127,14 @@ test "a stream's picture: sized, fresh every minute, only from Twitch" {
     s.thumbnail = ""
     assert s.picture(440, 248, 0) is .None
 }
+
+test "words in another language: whole, with gaps, and nested" {
+    assert in_language(.De, "Settings") == "Einstellungen" && in_language(.En, "Settings") == "Settings"
+    assert in_language(.De, "Reply to Settings") == "Settings antworten"
+    assert in_language(.De, "Whisper from kai") == "Flüsternachricht von kai"
+    assert in_language(.De, "Could not open the browser: could not start fire") == "Browser ließ sich nicht öffnen: fire ließ sich nicht starten"
+    assert in_language(.De, "Followed Kai's raid with 7 viewers") == "Dem Raid von Kai mit 7 Zuschauern gefolgt"
+    assert in_language(.De, "nobody wrote this down") == "nobody wrote this down"
+    let s = std.json.decode<Settings>("{\"language\":\"de\"}")?
+    assert s.language is .De
+}

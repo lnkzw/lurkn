@@ -17,7 +17,7 @@ fn sign_button(mut v: ui.View<Ui>, key: str, sign: Sign, name: str, on: bool, l:
     let line = if accent { lurkn.core.readable(l.p.accent, l.p.surface) } else if on { l.p.text } else { l.p.text_dim }
     v.stack(key, ui.Box { w: .Fixed { pt: SIGN_SIDE }, h: .Fixed { pt: SIGN_SIDE } }) { mut v =>
         v.button_box("press", "", .Fill, .Fill, st, act(msg))
-        v.describe_label(name)
+        v.describe_label(l.t(name))
         v.canvas_static("sign", ui.Size { w: SIGN_SIDE, h: SIGN_SIDE }) { mut c => paint(mut c, sign, ink(line)) }
     }
 }

@@ -48,3 +48,10 @@ test "the socket comes out of the bus address" {
 }
 
 test "a name's underscore is not a shortcut" { assert label_of(100, look()) == "Amy__x — Chess" }
+
+test "the menu speaks German, but leaves a channel's name alone" {
+    let l = look()
+    l.language = .De
+    assert label_of(ID_QUIT, l) == "Beenden" && label_of(ID_WHISPERS, l) == "Flüstern (2)"
+    assert label_of(100, l) == "Amy__x — Chess"
+}

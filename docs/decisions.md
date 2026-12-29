@@ -31,3 +31,7 @@
     twitch.tv, not by Lurkn's, and shows ads without it. An option gives streams a profile of
     their own in the installed browser, one folder for each, off by default. Fetching a Chromium
     was left out: some 420 MB, and its security updates would be ours.
+13. **The code speaks English, the table German.** `core/words.blood` has the English text as its key,
+    with gaps (`Reply to {}`), and is asked only when a text is shown. So errors from any package
+    need no codes. `scripts/check-words.py` in the gates finds texts without an entry, and entries
+    nobody uses. Only Lurkn's own words may go through it, never what somebody wrote.

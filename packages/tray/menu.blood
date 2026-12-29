@@ -11,7 +11,7 @@ pub const MAX_LIVE: u64 = 12
 pub struct LiveChannel { pub login: str, pub label: str }
 
 @derive(Eq, Show)
-pub struct Look { pub unread: u64 = 0, pub live: Vec<LiveChannel> = [] }
+pub struct Look { pub unread: u64 = 0, pub live: Vec<LiveChannel> = [], pub language: lurkn.core.Language = .En }
 
 /// Square pictures as D-Bus wants them: alpha, red, green, blue per pixel.
 @derive(Eq, Show)
@@ -71,11 +71,11 @@ priv fn label_of(id: i64, look: Look) -> str {
         ID_NOBODY => "Nobody is live"
         _ => {
             let i = id - ID_CHANNEL
-            if i >= 0 && i.to_u64() < look.live.len() { look.live[i.to_u64()].label.clone() } else { "" }
+            // A single underscore would mark a shortcut letter.
+            return if i >= 0 && i.to_u64() < look.live.len() { look.live[i.to_u64()].label.replace("_", "__") } else { "" }
         }
     }
-    // A single underscore would mark a shortcut letter.
-    label.replace("_", "__")
+    lurkn.core.in_language(look.language, label)
 }
 
 priv fn children(id: i64, look: Look) -> Vec<i64> {
@@ -161,7 +161,7 @@ priv fn property(mut o: Out, name: str, path: str, look: Look, icon: Icon) -> bo
             o.align(8)
             o.text("")
             pictures(mut o, .None)
-            o.text(tooltip(look.unread))
+            o.text(lurkn.core.in_language(look.language, tooltip(look.unread)))
             o.text("")
         }
         "ItemIsMenu" => o.flag_value(false)

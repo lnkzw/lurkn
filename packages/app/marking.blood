@@ -140,7 +140,7 @@ priv fn whole_line(app: App, x: lurkn.core.ChatMessage) -> str {
     if app.m.settings.chat.show_timestamps { parts.push(clock_text(x.sent_at_ms, app.zone_s)) }
     if x.event is .Some(e) && !e.text.is_empty() { parts.push(e.text.clone()) }
     if !(x.kind is .System) && (!x.tokens.is_empty() || x.event is .None) {
-        parts.push("${x.author.display_name}: ${if x.state is .Deleted { "message removed" } else { x.raw_text.clone() }}")
+        parts.push("${x.author.display_name}: ${if x.state is .Deleted { app.m.t("message removed") } else { x.raw_text.clone() }}")
     }
     std.text.join(parts, " ")
 }

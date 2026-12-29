@@ -8,6 +8,7 @@ echo "== check"; blood check
 echo "== lint"; blood lint --format=compact
 echo "== dead code"; blood lint --dead --entry lurkn.app.main --entry lurkn.app.preview.main >/dev/null
 echo "== page scripts"; python3 -I scripts/check-pages.py
+echo "== words"; python3 -I scripts/check-words.py
 echo "== test"; blood test
 echo "== build"; mkdir -p build; blood build lurkn.app.main -o build/lurkn --dev
 echo "All gates passed."

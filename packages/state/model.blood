@@ -194,6 +194,9 @@ pub fn Model.can_moderate(m: Model) -> bool {
 
 /// Whether a message shows: channel events can be switched off, and every filter that is on
 /// has to let it through.
+/// Lurkn's own words in the language of the settings.
+pub fn Model.t(m: Model, english: str) -> str { lurkn.core.in_language(m.settings.language, english) }
+
 pub fn Model.shows(m: Model, message: lurkn.core.ChatMessage) -> bool {
     if message.event is .Some(e) && !(e.kind is .Cheer) && !m.settings.chat.show_channel_events { return false }
     if m.filters.is_empty() || message.kind is .System { return true }

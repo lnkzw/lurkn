@@ -88,7 +88,11 @@ struct Look {
     emote: f32
     /// Whether chat has a typeface of its own.
     own_face: bool
+    language: lurkn.core.Language
 }
+
+/// Lurkn's own words as the reader wants them. What people wrote never goes through here.
+fn Look.t(l: Look, english: str) -> str { lurkn.core.in_language(l.language, english) }
 
 /// The slots the reader's chat font is registered in.
 const CHAT_FACE: u8 = ui.FACE_USER
@@ -120,7 +124,7 @@ fn look_of(m: lurkn.state.Model) -> Look {
     Look {
         p, danger: lurkn.core.readable(lurkn.core.Rgb { r: 220, g: 40, b: 40 }, p.surface)
         theme: if light { .Light } else { .Dark }
-        size, line: size * 1.45, emote: size * m.settings.chat.emote_size.scale(), own_face: !chat_family(m.settings.chat).is_empty()
+        size, line: size * 1.45, emote: size * m.settings.chat.emote_size.scale(), own_face: !chat_family(m.settings.chat).is_empty(), language: m.settings.language
     }
 }
 
@@ -161,7 +165,7 @@ fn press(mut v: ui.View<Ui>, key: str, label: str, weight: Weight, l: Look, msg:
         color: .Some(ink(fg)), border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets { left, top: 5.0, right: 9.0, bottom: 5.0 }
         font: ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM, explicit_face: true }
     })
-    v.button_styled(key, label, st, act(msg))
+    v.button_styled(key, l.t(label), st, act(msg))
 }
 
 /// The look of a text field: a frame that takes the accent colour while one types in it.
@@ -243,12 +247,12 @@ pub fn draw(app: App, mut v: ui.View<Ui>) {
 fn login(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     v.col("login", ui.Box { h: .Fill, gap: 14.0, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
         match m.phase {
-            .Starting => say(mut v, "wait", "Starting…", l.p.text_dim, 14.0, 0)
-            .Contacting => say(mut v, "wait", "Contacting Twitch…", l.p.text_dim, 14.0, 0)
+            .Starting => say(mut v, "wait", l.t("Starting…"), l.p.text_dim, 14.0, 0)
+            .Contacting => say(mut v, "wait", l.t("Contacting Twitch…"), l.p.text_dim, 14.0, 0)
             .Code { code, .. } => {
-                say(mut v, "title", "Enter this code on Twitch", l.p.text, 20.0, ui.FACE_SEMIBOLD)
+                say(mut v, "title", l.t("Enter this code on Twitch"), l.p.text, 20.0, ui.FACE_SEMIBOLD)
                 say(mut v, "code", code, l.p.accent, 34.0, ui.FACE_MONO)
-                say(mut v, "hint", "This window continues on its own once you are done.", l.p.text_dim, 13.0, 0)
+                say(mut v, "hint", l.t("This window continues on its own once you are done."), l.p.text_dim, 13.0, 0)
                 v.row("actions", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
                     press(mut v, "open", "Open Twitch", .Main, l, .OpenActivation)
                     press(mut v, "copy", "Copy code", .Plain, l, .Copy { text: code.clone() })
@@ -256,16 +260,16 @@ fn login(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
                 }
             }
             .LoggedOut { why } => {
-                say(mut v, "title", "Welcome to Lurkn", l.p.text, 22.0, ui.FACE_SEMIBOLD)
-                say(mut v, "hint", "Log in with Twitch to see who is live, read chat and join in.", l.p.text_dim, 14.0, 0)
+                say(mut v, "title", l.t("Welcome to Lurkn"), l.p.text, 22.0, ui.FACE_SEMIBOLD)
+                say(mut v, "hint", l.t("Log in with Twitch to see who is live, read chat and join in."), l.p.text_dim, 14.0, 0)
                 if !why.is_empty() { say(mut v, "why", why, l.p.warn, 13.0, 0) }
                 press(mut v, "go", "Log in with Twitch", .Main, l, .Login { more: false })
                 press(mut v, "more", "Log in, with whispers and moderation", .Quiet, l, .Login { more: true })
-                say(mut v, "fine", "Lurkn never sees your password, and video stays in your own browser.", l.p.text_dim, 12.0, 0)
+                say(mut v, "fine", l.t("Lurkn never sees your password, and video stays in your own browser."), l.p.text_dim, 12.0, 0)
             }
             .Ready => ()
         }
-        if !m.error.is_empty() { say(mut v, "error", m.error, l.p.warn, 13.0, 0) }
+        if !m.error.is_empty() { say(mut v, "error", l.t(m.error), l.p.warn, 13.0, 0) }
     }
 }
 
@@ -319,16 +323,16 @@ fn sidebar(mut v: ui.View<Ui>, app: App, l: Look) {
     }
     v.col("sidebar", ui.Box { w: .Fixed { pt: LIST_W }, h: .Fill, style: st }) { mut v =>
         v.row("head", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, pad: ui.Insets.xy(PAD, 0.0), gap: 4.0 }) { mut v =>
-            say_line(mut v, "title", if m.loading { "Loading…" } else { "Following" }, l.p.text, 14.0, ui.FACE_SEMIBOLD, .Fill)
+            say_line(mut v, "title", l.t(if m.loading { "Loading…" } else { "Following" }), l.p.text, 14.0, ui.FACE_SEMIBOLD, .Fill)
             glyph(mut v, "refresh", "↻", "Refresh", false, l, .Refresh)
             glyph(mut v, "narrower", "☰", "Pictures only", false, l, .Flip { which: .ListCollapsed })
         }
         if !m.stale.is_empty() {
-            v.col("stale", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", m.stale, l.p.warn, 12.0, 0) }
+            v.col("stale", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", l.t(m.stale), l.p.warn, 12.0, 0) }
         }
         v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
             if m.follows.is_empty() && !m.loading {
-                say(mut v, "empty", "You are not following anyone yet.", l.p.text_dim, 13.0, 0)
+                say(mut v, "empty", l.t("You are not following anyone yet."), l.p.text_dim, 13.0, 0)
             }
             let live = [f.clone() for f in m.follows if f.is_live()]
             let off = [f.clone() for f in m.follows if !f.is_live()]
@@ -425,8 +429,8 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
         rule_across(mut v, "over-field", l)
         if m.reply_to is .Some(id) {
             v.row("reply", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v =>
-                let about = if m.find(id) is .Some(parent) { "@${parent.author.display_name}: ${parent.raw_text}" } else { "a message no longer shown" }
-                say_line(mut v, "about", "Replying to $about", l.p.text_dim, 12.0, 0, .Fill)
+                let about = if m.find(id) is .Some(parent) { "@${parent.author.display_name}: ${parent.raw_text}" } else { l.t("a message no longer shown") }
+                say_line(mut v, "about", l.t("Replying to $about"), l.p.text_dim, 12.0, 0, .Fill)
                 button(mut v, "cancel", "Cancel", l, .Dismiss)
             }
         }
@@ -434,7 +438,7 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
         if app.typing { hints(mut v, m, l) }
         composer(mut v, m, window, if app.typing && !m.hints().is_empty() { 6.0 } else { FIELD_GAP })
         if !m.error.is_empty() {
-            v.col("error", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", m.error, l.p.warn, 12.5, 0) }
+            v.col("error", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", l.t(m.error), l.p.warn, 12.5, 0) }
         }
     }
 }
@@ -448,7 +452,7 @@ fn glyph(mut v: ui.View<Ui>, key: str, sign: str, name: str, on: bool, l: Look, 
         color: .Some(ink(l.p.text)), radius: 6.0, pad: ui.Insets.xy(7.0, 4.0), font: ui.Font { size_pt: 14.0 }
     })
     v.button_styled(key, sign, st, act(msg))
-    v.describe_label(name)
+    v.describe_label(l.t(name))
 }
 
 /// One line: who, what, and the way to everything else.
@@ -458,7 +462,7 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
     v.row("header", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 0.0), style: st }) { mut v =>
         if m.channel is .Some(c) {
             say(mut v, "name", c.channel.user.display_name, l.p.text, 14.0, l.chat(ui.FACE_SEMIBOLD))
-            say_line(mut v, "about", if c.stream is .Some { "" } else { "Offline" }, l.p.text_dim, 12.0, l.chat(0), .Fill)
+            say_line(mut v, "about", l.t(if c.stream is .Some { "" } else { "Offline" }), l.p.text_dim, 12.0, l.chat(0), .Fill)
             if c.stream is .Some(s) { say(mut v, "viewers", "● ${viewers_text(s.viewer_count)}", l.p.live, 12.0, 0) }
             sign_button(mut v, "watch", .Tv, "Watch the stream", false, l, .Watch { login: c.channel.user.login.as_str().to_owned() })
         } else {
@@ -483,16 +487,16 @@ fn title_bar(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
 struct Pill { text: str, ink: lurkn.core.Rgb }
 
 fn pills(m: lurkn.state.Model, l: Look) -> Vec<Pill> {
-    let out: Vec<Pill> = [Pill { text: std.text.upper(name), ink: l.p.text_dim } for name in m.room.labels()]
+    let out: Vec<Pill> = [Pill { text: std.text.upper(l.t(name)), ink: l.p.text_dim } for name in m.room.labels()]
     let accent = lurkn.core.readable(l.p.accent, l.p.surface)
     let filters = m.filter_names()
     // A filtered chat that goes quiet looks like a broken one.
-    if !filters.is_empty() { out.push(Pill { text: "FILTERED: ${std.text.join(filters, ", ")}", ink: accent }) }
+    if !filters.is_empty() { out.push(Pill { text: l.t("FILTERED: ${std.text.join(filters, ", ")}"), ink: accent }) }
     match m.link {
         .Idle | .Connected => ()
-        .Connecting => out.push(Pill { text: "CONNECTING…", ink: accent })
-        .Waiting { attempt } => out.push(Pill { text: "RECONNECTING… ($attempt)", ink: accent })
-        .Stopped { why } => out.push(Pill { text: why.clone(), ink: l.p.warn })
+        .Connecting => out.push(Pill { text: l.t("CONNECTING…"), ink: accent })
+        .Waiting { attempt } => out.push(Pill { text: l.t("RECONNECTING… ($attempt)"), ink: accent })
+        .Stopped { why } => out.push(Pill { text: l.t(why), ink: l.p.warn })
     }
     out
 }
@@ -539,7 +543,7 @@ fn pinned(mut v: ui.View<Ui>, app: App, l: Look) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.accent), 0.12)) })
     v.col("pin", ui.Box { pad: ui.Insets.xy(PAD, 5.0), gap: 3.0, style: st }) { mut v =>
         v.row("head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            say_line(mut v, "title", "Pinned message", l.p.text_dim, 12.0, ui.FACE_SEMIBOLD, .Fill)
+            say_line(mut v, "title", l.t("Pinned message"), l.p.text_dim, 12.0, ui.FACE_SEMIBOLD, .Fill)
             press(mut v, "fold", if folded { "Show" } else { "Hide" }, .Quiet, l, .FoldPin)
         }
         if !folded { say(mut v, "text", "${pin.name}: ${pin.text}", l.p.text, l.size, l.chat(0)) }
@@ -551,7 +555,7 @@ fn unread_line(mut v: ui.View<Ui>, l: Look) {
     let line = v.style(ui.Style { bg: .Some(ink(l.danger)) })
     v.row("unread", ui.Box { h: .Fixed { pt: NOTE_H }, align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
         v.rect("before", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
-        say(mut v, "text", "New messages", l.danger, 11.0, ui.FACE_SEMIBOLD)
+        say(mut v, "text", l.t("New messages"), l.danger, 11.0, ui.FACE_SEMIBOLD)
         v.rect("after", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
     }
 }
@@ -589,9 +593,9 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
     v.col("log", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(0.0, 6.0), style: clip }) { mut v =>
         still(mut v)
         if m.channel is .None {
-            say(mut v, "empty", "  Pick a channel to read its chat.", l.p.text_dim, 14.0, 0)
+            say(mut v, "empty", std.text.concat("  ", l.t("Pick a channel to read its chat.")), l.p.text_dim, 14.0, 0)
         } else if picked.is_empty() {
-            say(mut v, "empty", "  No messages yet.", l.p.text_dim, 14.0, 0)
+            say(mut v, "empty", std.text.concat("  ", l.t("No messages yet.")), l.p.text_dim, 14.0, 0)
         }
         let n = picked.len()
         while n > 0 {
@@ -601,7 +605,7 @@ fn log(mut v: ui.View<Ui>, app: App, l: Look) {
             message(mut v, app, at, rows, l)
             if m.history_end is .Some(id) && id == m.log[at].id.text {
                 v.row("history", ui.Box { h: .Fixed { pt: NOTE_H }, justify: .Center, align: .Center }) { mut v =>
-                    say(mut v, "note", "Older messages above are from recent-messages.robotty.de", l.p.text_dim, 11.0, 0)
+                    say(mut v, "note", l.t("Older messages above are from recent-messages.robotty.de"), l.p.text_dim, 11.0, 0)
                 }
             }
         }
@@ -681,7 +685,7 @@ fn line_rows(mut v: ui.View<Ui>, app: App, m: lurkn.core.ChatMessage, width: f32
         words_into(mut v, mut out, ": ", dim, l)
         out[out.len() - 1].w += 4.0
         if m.event is .Some(e) && e.kind is .Cheer && e.count is .Some(n) {
-            words_into(mut v, mut out, "$n bits ", Atom { ink: l.p.warn, face: ui.FACE_SEMIBOLD }, l)
+            words_into(mut v, mut out, "${l.t("$n bits")} ", Atom { ink: l.p.warn, face: ui.FACE_SEMIBOLD }, l)
         }
         body_into(mut v, mut out, app, m, color, l)
     }
@@ -711,7 +715,7 @@ pub fn reply_line(m: lurkn.state.Model, message: lurkn.core.ChatMessage) -> Opti
     if name.is_empty() {
         if m.find(id.text) is .Some(p) { name = p.author.display_name.clone(); text = p.raw_text.clone() }
     }
-    .Some(if name.is_empty() { "↩ a message no longer shown" } else { "↩ @$name: $text" })
+    .Some(if name.is_empty() { std.text.concat("↩ ", m.t("a message no longer shown")) } else { "↩ @$name: $text" })
 }
 
 fn event_ink(kind: lurkn.core.ChannelEventKind, l: Look) -> lurkn.core.Rgb {
@@ -724,7 +728,7 @@ fn event_ink(kind: lurkn.core.ChannelEventKind, l: Look) -> lurkn.core.Rgb {
 }
 
 fn body_into(mut v: ui.View<Ui>, mut out: Vec<Atom>, app: App, m: lurkn.core.ChatMessage, color: lurkn.core.Rgb, l: Look) {
-    if m.state is .Deleted { words_into(mut v, mut out, "message removed", Atom { ink: l.p.text_dim }, l); return }
+    if m.state is .Deleted { words_into(mut v, mut out, l.t("message removed"), Atom { ink: l.p.text_dim }, l); return }
     let plain = Atom { ink: if m.kind is .Action { color } else { l.p.text } }
     let accent = lurkn.core.readable(l.p.accent, l.p.background)
     let last_emote: Option<u64> = .None
@@ -954,8 +958,8 @@ fn menu(mut v: ui.View<Ui>, list: Vec<Entry>, x: f32, y: f32, l: Look) {
                 let row = v.style(ui.Style { overlay: true, bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.1)), radius: 5.0 })
                 v.row_ix(i, ui.Box { h: .Fixed { pt: MENU_ROW }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: row }) { mut v =>
                     v.on_click(act(e.msg))
-                    if e.on is .Some(on) { say_line(mut v, "mark", if on { "✓" } else { "" }, l.p.text, 13.0, 0, .Fixed { pt: 14.0 }) }
-                    say_line(mut v, "label", e.label, if e.danger { l.danger } else { l.p.text }, 13.0, 0, .Fill)
+                    if e.on is .Some(on) { say_line(mut v, "mark", l.t(if on { "✓" } else { "" }), l.p.text, 13.0, 0, .Fixed { pt: 14.0 }) }
+                    say_line(mut v, "label", l.t(e.label), if e.danger { l.danger } else { l.p.text }, 13.0, 0, .Fill)
                     if !e.hint.is_empty() { say(mut v, "hint", e.hint, l.p.text_dim, 11.5, 0) }
                 }
             }
@@ -980,7 +984,7 @@ fn hints(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
             let (key, what) = list[i].clone()
             v.row_ix(i, ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v =>
                 v.col("key", ui.Box { w: .Hug, style: cap }) { mut v => say(mut v, "text", key, l.p.text, 11.0, ui.FACE_MONO) }
-                say(mut v, "what", what, l.p.text_dim, 11.0, 0)
+                say(mut v, "what", l.t(what), l.p.text_dim, 11.0, 0)
             }
         }
     }
@@ -993,7 +997,7 @@ fn composer(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look, above: f32) {
         let commands = s.show_command_button && !m.quick_commands().is_empty()
         v.stack("box", ui.Box { h: .Fixed { pt: FIELD_H } }) { mut v =>
             let spec = framed(mut v, l, if commands { 2.0 * SIGN_SIDE } else { SIGN_SIDE })
-            v.field("draft", if m.sending { "Sending…" } else { "Send a message" }, m.draft, spec, { move text => act(.Draft { text }) })
+            v.field("draft", l.t(if m.sending { "Sending…" } else { "Send a message" }), m.draft, spec, { move text => act(.Draft { text }) })
             v.on_input_masked(ui.InputMask.focus_change(), { move e => match e.kind {
                 .Focus => .Send(.Typing { on: true })
                 .Blur => .Send(.Typing { on: false })

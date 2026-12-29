@@ -14,13 +14,13 @@ fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
             let bottom = COMPOSER_H + 2.0
             let h = std.num.min(SHEET_H, v.height() - top - bottom - 4.0)
             let place = ui.Insets { left: v.width() - right - PAD - w, top: v.height() - bottom - h, right: 0.0, bottom: 0.0 }
-            sheet(mut v, "emotes", "Emotes", w, h, place, l, .Show { panel: .Emotes }) { mut v => emotes(mut v, app, l) }
+            sheet(mut v, "emotes", l.t("Emotes"), w, h, place, l, .Show { panel: .Emotes }) { mut v => emotes(mut v, app, l) }
             return
         }
-        .Settings => "Settings"
-        .Search => "Find a channel"
-        .Whispers => "Whispers"
-        .Activity => "Activity"
+        .Settings => l.t("Settings")
+        .Search => l.t("Find a channel")
+        .Whispers => l.t("Whispers")
+        .Activity => l.t("Activity")
     }
     let w = std.num.min(PANEL_W, chat_width(mut v, m))
     // Only the panel takes clicks: chat beside it stays in use.
@@ -82,11 +82,11 @@ fn sheet(mut v: ui.View<Ui>, key: str, title: str, w: f32, h: f32, place: ui.Ins
 }
 
 fn heading(mut v: ui.View<Ui>, key: str, text: str, l: Look) {
-    v.col(key, ui.Box { pad: ui.Insets.xy(0.0, 6.0) }) { mut v => say(mut v, "text", text, l.p.text_dim, 12.0, ui.FACE_SEMIBOLD) }
+    v.col(key, ui.Box { pad: ui.Insets.xy(0.0, 6.0) }) { mut v => say(mut v, "text", l.t(text), l.p.text_dim, 12.0, ui.FACE_SEMIBOLD) }
 }
 
 fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
-    v.field("query", "Channel name", m.search, framed(mut v, l, 0.0), { move text => act(.SearchDraft { text }) })
+    v.field("query", l.t("Channel name"), m.search, framed(mut v, l, 0.0), { move text => act(.SearchDraft { text }) })
     v.on_key(.Enter, ui.Mods {}, act(.Search))
     button(mut v, "go", if m.searching { "Searching…" } else { "Search" }, l, .Search)
     if m.search.trim().is_empty() && !m.hits.is_empty() { heading(mut v, "why", "Like what you follow", l) }
@@ -103,9 +103,9 @@ fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
 }
 
 fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
-    v.field("query", "Search emotes", app.m.emote_query, framed(mut v, l, 0.0), { move text => act(.EmoteQuery { text }) })
+    v.field("query", l.t("Search emotes"), app.m.emote_query, framed(mut v, l, 0.0), { move text => act(.EmoteQuery { text }) })
     let list = app.m.picker()
-    if list.is_empty() { say(mut v, "none", "No emote matches that.", l.p.text_dim, 13.0, 0) }
+    if list.is_empty() { say(mut v, "none", l.t("No emote matches that."), l.p.text_dim, 13.0, 0) }
     let base = ink(l.p.surface)
     let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
     let at: u64 = 0
@@ -129,7 +129,7 @@ fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
 fn activity(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let list = m.activity()
-    if list.is_empty() { say(mut v, "empty", "Subs, raids and bits show up here.", l.p.text_dim, 13.0, 0) }
+    if list.is_empty() { say(mut v, "empty", l.t("Subs, raids and bits show up here."), l.p.text_dim, 13.0, 0) }
     for a in list {
         let .Some(e) = a.event else { continue }
         let what = if e.kind is .Cheer { "${a.author.display_name}: ${e.count ?? 0} bits" } else { e.text.clone() }
@@ -144,7 +144,7 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let .Some(peer) = m.peer else {
         let list = m.conversations()
-        if list.is_empty() { say(mut v, "empty", "No whispers yet. Start one with /w name message.", l.p.text_dim, 13.0, 0) }
+        if list.is_empty() { say(mut v, "empty", l.t("No whispers yet. Start one with /w name message."), l.p.text_dim, 13.0, 0) }
         let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: 6.0 })
         for w in list {
             let peer = lurkn.core.User { id: w.peer_id.clone(), login: w.peer_login.clone(), display_name: w.peer_name.clone() }
@@ -158,7 +158,7 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
     }
     button(mut v, "back", "All whispers", l, .WhisperList)
     say(mut v, "with", peer.display_name, l.p.text, 14.0, ui.FACE_SEMIBOLD)
-    v.field("draft", "Whisper", m.whisper_draft, framed(mut v, l, 0.0), { move text => act(.WhisperDraft { text }) })
+    v.field("draft", l.t("Whisper"), m.whisper_draft, framed(mut v, l, 0.0), { move text => act(.WhisperDraft { text }) })
     v.on_key(.Enter, ui.Mods {}, act(.WhisperSend))
     // The newest on top, next to where one types.
     let i = m.whispers.len()
@@ -169,7 +169,7 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
         if w.peer_id != peer.id { continue }
         shown += 1
         v.col(w.id, ui.Box {}) { mut v =>
-            let who = if w.outgoing { "You" } else { w.peer_name.clone() }
+            let who = if w.outgoing { l.t("You") } else { w.peer_name.clone() }
             say(mut v, "who", "$who · ${clock_text(w.sent_at_ms, app.zone_s)}", l.p.text_dim, 11.5, 0)
             say(mut v, "body", w.body, l.p.text, 13.0, 0)
         }
@@ -204,7 +204,7 @@ pub fn draw_out(app: App, mut v: ui.View<Ui>, panel: lurkn.state.Panel) {
     let root = v.style(ui.Style { bg: .Some(ink(l.p.surface)), color: .Some(ink(l.p.text)) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         let back = Way { sign: .In, name: "Back over the chat", msg: .Show { panel } }
-        titled(mut v, if panel is .Settings { "Settings" } else { "Activity" }, l, .Shut { panel }, .Some(back)) { mut v =>
+        titled(mut v, l.t(if panel is .Settings { "Settings" } else { "Activity" }), l, .Shut { panel }, .Some(back)) { mut v =>
             if panel is .Settings { settings(mut v, app, l) } else { activity(mut v, app, l) }
         }
     }
@@ -221,7 +221,7 @@ fn chatter(
     if profile is .Some(p) {
         picture_in(mut v, "avatar", placed, p.user.avatar_url.clone() ?? "", 72.0, 72.0, l, 36.0)
         if !p.description.is_empty() { say(mut v, "about", p.description, l.p.text, 13.0, 0) }
-        if p.created_at_ms is .Some(at) { say(mut v, "since", "On Twitch since ${std.time.utc(std.time.Timestamp { ns: at * 1_000_000 }).date.year}", l.p.text_dim, 12.0, 0) }
+        if p.created_at_ms is .Some(at) { say(mut v, "since", l.t("On Twitch since ${std.time.utc(std.time.Timestamp { ns: at * 1_000_000 }).date.year}"), l.p.text_dim, 12.0, 0) }
     }
     v.row("actions", ui.Box { gap: 6.0 }) { mut v =>
         let peer = lurkn.core.User { id: a.id.clone(), login: a.login.clone(), display_name: a.display_name.clone() }
@@ -240,7 +240,7 @@ fn chatter(
     let list = m.exchange(a.id, if popped { lurkn.state.MAX_POPPED } else { lurkn.state.MAX_EXCHANGE })
     // A window that stays open shows what comes in without scrolling.
     if popped { list.reverse() }
-    if list.is_empty() { say(mut v, "none", "Nothing in the messages loaded here.", l.p.text_dim, 12.5, 0) }
+    if list.is_empty() { say(mut v, "none", l.t("Nothing in the messages loaded here."), l.p.text_dim, 12.5, 0) }
     let base = ink(l.p.surface)
     let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
     for x in list {
@@ -249,7 +249,7 @@ fn chatter(
             if reply_line(m, x) is .Some(about) { say_line(mut v, "about", about, l.p.text_dim, 11.5, 0, .Fill) }
             let color = lurkn.core.readable(x.author.color ?? lurkn.core.fallback_color(x.author.login), l.p.surface)
             say(mut v, "who", "${x.author.display_name} · ${clock_text(x.sent_at_ms, app.zone_s)}", color, 12.0, ui.FACE_SEMIBOLD)
-            say(mut v, "text", if x.state is .Deleted { "message removed" } else { x.raw_text.clone() }, l.p.text, 12.5, 0)
+            say(mut v, "text", if x.state is .Deleted { l.t("message removed") } else { x.raw_text.clone() }, l.p.text, 12.5, 0)
         }
     }
 }
@@ -266,7 +266,7 @@ fn switch(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, which: lu
     let knob = v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.srgb(255, 255, 255, 1.0)) })
     let edge = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 6.0, bottom: 0.0 } })
     v.stack(key, ui.Box { h: .Fixed { pt: 28.0 } }) { mut v =>
-        v.button_box("action", label, .Fill, .Fill, clear, act(.Flip { which }))
+        v.button_box("action", l.t(label), .Fill, .Fill, clear, act(.Flip { which }))
         v.describe_switch(on)
         v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .End, style: edge }) { mut v =>
             v.row("track", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 16.0 }, justify: if on { .End } else { .Start }, style: track }) { mut v =>
@@ -279,16 +279,21 @@ fn switch(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, which: lu
 fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     let s = m.settings.clone()
+    heading(mut v, "h-language", "LANGUAGE", l)
+    v.row("language", ui.Box { gap: 6.0 }) { mut v =>
+        chosen(mut v, "en", "English", s.language is .En, l, .Speak { language: .En })
+        chosen(mut v, "de", "Deutsch", s.language is .De, l, .Speak { language: .De })
+    }
     heading(mut v, "h-chat", "CHAT", l)
     switch(mut v, "light", "Light theme", s.theme is .Light, l, .LightTheme)
     v.row("font", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-        say_line(mut v, "label", "Text size ${s.chat.font_size}", l.p.text, 13.0, 0, .Fill)
+        say_line(mut v, "label", l.t("Text size ${s.chat.font_size}"), l.p.text, 13.0, 0, .Fill)
         button(mut v, "smaller", "−", l, .FontStep { bigger: false })
         button(mut v, "bigger", "+", l, .FontStep { bigger: true })
     }
     v.row("emote", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         let size = match s.chat.emote_size { .Small => "small", .Medium => "medium", .Large => "large" }
-        say_line(mut v, "label", "Emotes: $size", l.p.text, 13.0, 0, .Fill)
+        say_line(mut v, "label", l.t("Emotes: $size"), l.p.text, 13.0, 0, .Fill)
         button(mut v, "next", "Change", l, .EmoteStep)
     }
     switch(mut v, "time", "Timestamps", s.chat.show_timestamps, l, .Timestamps)
@@ -301,7 +306,7 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     switch(mut v, "header", "Header", s.window.show_header, l, .Header)
     switch(mut v, "stream-title", "Stream title in a bar of its own", s.window.show_title, l, .StreamTitle)
     v.row("face", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-        v.field("name", "Chat font, such as Inter", m.font_name, framed(mut v, l, 0.0), { move text => act(.FontDraft { text }) })
+        v.field("name", l.t("Chat font, such as Inter"), m.font_name, framed(mut v, l, 0.0), { move text => act(.FontDraft { text }) })
         v.on_key(.Enter, ui.Mods {}, act(.UseFont))
         button(mut v, "use", "Use", l, .UseFont)
     }
@@ -319,7 +324,7 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     }
     heading(mut v, "h-history", "HISTORY", l)
     switch(mut v, "history", "Load recent messages", s.chat.history_on_join, l, .History)
-    say(mut v, "history-note", "Recent messages come from recent-messages.robotty.de, which then learns the channel you open.", l.p.text_dim, 11.5, 0)
+    say(mut v, "history-note", l.t("Recent messages come from recent-messages.robotty.de, which then learns the channel you open."), l.p.text_dim, 11.5, 0)
     heading(mut v, "h-list", "CHANNEL LIST", l)
     v.row("where", ui.Box { gap: 6.0 }) { mut v =>
         chosen(mut v, "left", "Left", s.sidebar.position is .Left, l, .ListAt { position: .Left })
@@ -356,18 +361,18 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
         switch(mut v, "o-commands", "Hide !commands", s.overlay.hide_commands, l, .OverlayHideCommands)
     }
     heading(mut v, "h-rules", "RULES", l)
-    if !m.rule_error.is_empty() { say(mut v, "rule-error", m.rule_error, l.p.warn, 12.0, 0) }
+    if !m.rule_error.is_empty() { say(mut v, "rule-error", l.t(m.rule_error), l.p.warn, 12.0, 0) }
     rules(mut v, m, "highlights", "Highlight a word", .Highlights, l)
     rules(mut v, m, "users", "Ignore a user", .IgnoredUsers, l)
     rules(mut v, m, "phrases", "Ignore a phrase", .IgnoredPhrases, l)
     rules(mut v, m, "filters", "Filter expression", .Filters, l)
     rules(mut v, m, "commands", "Command: /hi Hello {1}", .Commands, l)
     heading(mut v, "h-original", "ORIGINAL LURKN", l)
-    say(mut v, "original-note", "Replaces the settings here with those of the original. Its files are only read.", l.p.text_dim, 11.5, 0)
+    say(mut v, "original-note", l.t("Replaces the settings here with those of the original. Its files are only read."), l.p.text_dim, 11.5, 0)
     button(mut v, "original", "Take over its settings", l, .ImportSettings)
     heading(mut v, "h-account", "ACCOUNT", l)
-    if m.me is .Some(me) { say(mut v, "me", "Logged in as ${me.display_name}", l.p.text, 13.0, 0) }
-    if app.in_file { say(mut v, "place", "No keyring was found, so your session is kept in a file only your account can read.", l.p.warn, 12.0, 0) }
+    if m.me is .Some(me) { say(mut v, "me", l.t("Logged in as ${me.display_name}"), l.p.text, 13.0, 0) }
+    if app.in_file { say(mut v, "place", l.t("No keyring was found, so your session is kept in a file only your account can read."), l.p.warn, 12.0, 0) }
     press(mut v, "logout", "Log out", .Danger, l, .Logout)
 }
 
@@ -382,7 +387,7 @@ fn browsers(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
             chosen(mut v, "b$i", one.name, on, l, .UseBrowser { choice: .Installed { id: one.id.clone() } })
         }
         v.row("own", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.field("line", "Own command, %u is the address", m.browser_line, framed(mut v, l, 0.0), { move text => act(.CommandDraft { text }) })
+            v.field("line", l.t("Own command, %u is the address"), m.browser_line, framed(mut v, l, 0.0), { move text => act(.CommandDraft { text }) })
             let mine: lurkn.state.Msg = .UseBrowser { choice: .Command { line: m.browser_line.trim().clone() } }
             if !m.browser_line.trim().is_empty() {
                 v.on_key(.Enter, ui.Mods {}, act(mine))
@@ -394,20 +399,20 @@ fn browsers(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
             chosen(mut v, "app", "App", b.mode is .App, l, .UseMode { mode: .App })
             chosen(mut v, "kiosk", "Full screen", b.mode is .Kiosk, l, .UseMode { mode: .Kiosk })
         }
-        say(mut v, "mode-note", "App hides tabs and address bar. Firefox has no such mode and goes full screen instead.", l.p.text_dim, 11.5, 0)
+        say(mut v, "mode-note", l.t("App hides tabs and address bar. Firefox has no such mode and goes full screen instead."), l.p.text_dim, 11.5, 0)
         if b.choice is .Command { return }
         switch(mut v, "profile", "A profile of its own for streams", b.own_profile, l, .OwnProfile)
         if b.own_profile {
             v.row("sign-in", ui.Box {}) { mut v => button(mut v, "open", "Sign in to Twitch there", l, .SignInBrowser) }
         }
-        say(mut v, "profile-note", "Keeps streams apart from your other tabs. Each browser has its own and needs one login to Twitch, or you see ads despite Turbo.", l.p.text_dim, 11.5, 0)
+        say(mut v, "profile-note", l.t("Keeps streams apart from your other tabs. Each browser has its own and needs one login to Twitch, or you see ads despite Turbo."), l.p.text_dim, 11.5, 0)
     }
 }
 
 fn rules(mut v: ui.View<Ui>, m: lurkn.state.Model, key: str, label: str, list: lurkn.state.RuleList, l: Look) {
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
         v.row("add", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.field("text", label, m.rule_draft(list), framed(mut v, l, 0.0), { move text => act(.RuleDraft { list, text }) })
+            v.field("text", l.t(label), m.rule_draft(list), framed(mut v, l, 0.0), { move text => act(.RuleDraft { list, text }) })
             v.on_key(.Enter, ui.Mods {}, act(.AddRule { list }))
             button(mut v, "go", "Add", l, .AddRule { list })
         }

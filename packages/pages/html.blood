@@ -10,9 +10,14 @@ priv fn script_json(json: str) -> str { json.replace("<", "\\u003c") }
 
 /// The synced window. `token` and `nonce` are hex; the look goes in last, so nothing in it can
 /// be taken for another placeholder.
-pub fn watch_html(token: str, nonce: str, channel: Option<lurkn.core.Login>, look_json: str) -> str {
+pub fn watch_html(token: str, nonce: str, channel: Option<lurkn.core.Login>, look_json: str, language: lurkn.core.Language = .En) -> str {
     let initial = match channel { .Some(login) => std.json.encode(login.as_str()), .None => "null" }
-    WATCH_PAGE
+    let page: str = WATCH_PAGE
+    if language is .De {
+        page = page.replace("lang=\"en\"", "lang=\"de\"")
+        for words in WATCH_WORDS { page = page.replace(words, lurkn.core.in_language(language, words)) }
+    }
+    page
         .replace("__IMAGE_HOSTS__", IMAGE_HOSTS)
         .replace("__NONCE__", nonce)
         .replace("__TOKEN__", token)
@@ -29,6 +34,13 @@ pub fn overlay_html(nonce: str, look_json: str) -> str {
         .replace("__NONCE__", nonce)
         .replace("__LOOK__", script_json(look_json))
 }
+
+/// The words of the page. None is a part of another, or of its script.
+const WATCH_WORDS: [str; 9] = [
+    "Pick a channel in Lurkn.", "Drag to move chat", "Drag to move · resize at the corner", "Hide chat", "Show chat"
+    "Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Dismiss"
+    "Lurkn is reading", ", not this stream."
+]
 
 const WATCH_PAGE: str = r##"<!doctype html>
 <html lang="en" class="collapsed">

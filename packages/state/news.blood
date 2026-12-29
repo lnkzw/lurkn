@@ -40,7 +40,7 @@ pub fn Model.hear(mut m: Model, news: News) {
         .Moderates { channels } => m.moderates = channels.clone()
         .Chat { event } => chat(mut m, event)
         .Link { state } => m.link = state.clone()
-        .NotJoined { channel, why } => if is_open(m, channel) { say(mut m, "join", "Could not join this chat: $why", .Other) }
+        .NotJoined { channel, why } => if is_open(m, channel) { say(mut m, "join", m.t("Could not join this chat: $why"), .Other) }
         .Sent => m.sending = false
         .SendFailed { text, why } => {
             m.sending = false
@@ -49,7 +49,7 @@ pub fn Model.hear(mut m: Model, news: News) {
         }
         .WhisperSent { whisper } => { m.sending = false; keep_whisper(mut m, whisper) }
         .Hits { query, list } => if query == m.search.trim() { m.searching = false; m.hits = list.clone() }
-        .StartedAgain => m.jobs.push(.Notify { title: "Lurkn is already running", body: "Its window is open." })
+        .StartedAgain => m.jobs.push(.Notify { title: m.t("Lurkn is already running"), body: m.t("Its window is open.") })
         .Profile { card } => {
             if m.card is .Some(c) && c.id == card.user.id { m.profile = .Some(card.clone()) }
             if m.popout is .Some(p) && p.who.id == card.user.id { m.popout = .Some(Popout { who: p.who.clone(), profile: .Some(card.clone()) }) }
@@ -163,11 +163,11 @@ priv fn live(mut m: Model, streams: Vec<lurkn.core.Stream>) {
     for f in m.follows { if f.is_live() && !before.contains(f.channel.user.id.text) { fresh.push(f.clone()) } }
     if fresh.len() > 4 {
         let names: Vec<str> = [f.channel.user.display_name.clone() for f in fresh]
-        m.jobs.push(.Notify { title: "${fresh.len()} channels went live", body: std.text.join(names, ", ") })
+        m.jobs.push(.Notify { title: m.t("${fresh.len()} channels went live"), body: std.text.join(names, ", ") })
         return
     }
     for f in fresh {
-        m.jobs.push(.Notify { title: "${f.channel.user.display_name} is live", body: f.channel.title.clone() ?? "" })
+        m.jobs.push(.Notify { title: m.t("${f.channel.user.display_name} is live"), body: f.channel.title.clone() ?? "" })
     }
 }
 
@@ -200,7 +200,7 @@ priv fn chat(mut m: Model, event: lurkn.wire.ChatEvent) {
                 m.last_seen = .None
                 m.anchor = .None
                 m.unseen = 0
-                say(mut m, "clear", "A moderator cleared the chat", .Other)
+                say(mut m, "clear", m.t("A moderator cleared the chat"), .Other)
             }
         }
         .UserCleared { channel, user } => {
@@ -223,13 +223,13 @@ priv fn chat(mut m: Model, event: lurkn.wire.ChatEvent) {
             let open = m.panel is .Whispers && peer_is(m, whisper.peer_id)
             // Saved first: Twitch will not deliver it a second time.
             if m.settings.notifications.whispers && !open {
-                m.jobs.push(.Notify { title: "Whisper from ${whisper.peer_name}", body: whisper.body.clone() })
+                m.jobs.push(.Notify { title: m.t("Whisper from ${whisper.peer_name}"), body: whisper.body.clone() })
             }
         }
         .Raided { raid } => {
             if !is_open(m, raid.from_id) { return }
             open_channel(mut m, blank_channel(raid.to), true)
-            say(mut m, "raid", "Followed ${raid.from_name}'s raid with ${raid.viewers} viewers", .Raid)
+            say(mut m, "raid", m.t("Followed ${raid.from_name}'s raid with ${raid.viewers} viewers"), .Raid)
         }
     }
 }
@@ -243,7 +243,7 @@ priv fn heard(mut m: Model, raw: lurkn.core.ChatMessage) {
     if !here { return }
     append(mut m, message)
     if message.highlighted && m.settings.notifications.highlights {
-        m.jobs.push(.Notify { title: "${message.author.display_name} in chat", body: message.raw_text.clone() })
+        m.jobs.push(.Notify { title: m.t("${message.author.display_name} in chat"), body: message.raw_text.clone() })
     }
 }
 

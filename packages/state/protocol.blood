@@ -77,6 +77,7 @@ pub enum Msg {
     ListAt { position: lurkn.core.ListPosition }
     StatusBarAt { position: lurkn.core.StatusBarPosition }
     UseBrowser { choice: lurkn.core.BrowserChoice }
+    Speak { language: lurkn.core.Language }
     /// Opens Twitch's login in the browser profile that is Lurkn's.
     SignInBrowser
     UseMode { mode: lurkn.core.LaunchMode }

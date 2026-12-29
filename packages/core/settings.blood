@@ -204,6 +204,7 @@ pub struct Settings {
     /// Whether the settings of the original Lurkn were taken over, which happens once.
     pub imported: bool = false
     pub theme: ThemePreference = .Dark
+    pub language: Language = .En
     pub window: WindowSettings = WindowSettings {}
     pub chat: ChatSettings = ChatSettings {}
     pub sidebar: SidebarSettings = SidebarSettings {}

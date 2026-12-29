@@ -17,7 +17,7 @@ settings · line above unread messages · pinned message, for moderators · jump
 answers · conversation around a chatter in their card · status bar with room modes, active filters and connection,
 above or below the chat · settings and activity in windows of their own · tile with a
 picture of the stream for a channel of the list · menu on a right click on a message · marking chat with
-the pointer and copying it. Beyond the original: a browser profile of Lurkn's own for streams.
+the pointer and copying it. Beyond the original: a browser profile of Lurkn's own for streams, and the whole window in German, not only its menus.
 
 ## Missing because of the platform
 
@@ -31,7 +31,7 @@ the pointer and copying it. Beyond the original: a browser profile of Lurkn's ow
 
 ## Missing because it was not ported
 
-- German translation; the window is in English only
+- Languages other than English and German. What Twitch writes itself, such as "X subscribed", stays as it comes
 - Update check and packages for distributions
 - Following the system theme (`system` shows dark), theme files, header font
 - Hiding the title bar or scrollbars, keyboard settings

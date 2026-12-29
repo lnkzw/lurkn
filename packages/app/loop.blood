@@ -18,10 +18,10 @@ fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
         beside(app, mut sh, .Card, if app.card_opened { "${p.who.display_name} — Lurkn" } else { "Lurkn card" }, 380.0, 560.0, .PopIn)
     }
     if app.m.is_out(.Settings) {
-        beside(app, mut sh, .Settings, if app.settings_opened { "Settings — Lurkn" } else { "Lurkn settings" }, 440.0, 680.0, .Shut { panel: .Settings })
+        beside(app, mut sh, .Settings, if app.settings_opened { "${app.m.t("Settings")} — Lurkn" } else { "Lurkn settings" }, 440.0, 680.0, .Shut { panel: .Settings })
     }
     if app.m.is_out(.Activity) {
-        beside(app, mut sh, .Activity, if app.activity_opened { "Activity — Lurkn" } else { "Lurkn activity" }, 380.0, 560.0, .Shut { panel: .Activity })
+        beside(app, mut sh, .Activity, if app.activity_opened { "${app.m.t("Activity")} — Lurkn" } else { "Lurkn activity" }, 380.0, 560.0, .Shut { panel: .Activity })
     }
 }
 
@@ -134,7 +134,7 @@ fn set_font(app: App, before: str, mut r: ui.app.Runner<Win, Ui>) -> str needs {
 
 /// What the tray shows: the busiest live channels and how many whispers wait.
 pub fn tray_look(m: lurkn.state.Model) -> lurkn.tray.Look {
-    let out = lurkn.tray.Look { unread: m.unread_whispers() }
+    let out = lurkn.tray.Look { unread: m.unread_whispers(), language: m.settings.language }
     // The follows are sorted, the busiest live ones first.
     for f in m.follows {
         let .Some(s) = f.stream else { continue }

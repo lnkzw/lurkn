@@ -87,6 +87,8 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "tile", act: [.PopIn, .Peek { login: "pixelforge" }] }
         Shot { name: "settings-out", act: [.Unpeek, .Detach { panel: .Settings }], win: .Settings }
         Shot { name: "activity-out", act: [.Detach { panel: .Activity }], win: .Activity }
+        Shot { name: "german", act: [.Unpeek, .Shut { panel: .Settings }, .Shut { panel: .Activity }, .Speak { language: .De }, .Menu { id: "m1" }] }
+        Shot { name: "german-settings", act: [.Dismiss, .Detach { panel: .Settings }], win: .Settings }
         Shot { name: "login", act: [.Logout] }
     ]
 }

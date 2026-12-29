@@ -232,7 +232,7 @@ priv layer PageRoutes(watch: bool): http.Exchange needs { PageState, http.SseHub
             return .Reply(http.Response.status(status))
         }
         if meta.route_id == ROUTE_PAGE {
-            let body = if b.watch { watch_html(b.token, b.nonce, b.playing, b.look) } else { overlay_html(b.nonce, b.look) }
+            let body = if b.watch { watch_html(b.token, b.nonce, b.playing, b.look, b.settings.language) } else { overlay_html(b.nonce, b.look) }
             return .Reply(http.Response.text(200, body).with_content_type("text/html; charset=utf-8"))
         }
         if meta.route_id == ROUTE_EVENTS {
