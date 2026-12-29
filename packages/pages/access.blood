@@ -1,0 +1,24 @@
+/// Who may read a page. The access rules are the whole security story of a server on loopback,
+/// so they are plain functions.
+namespace lurkn.pages
+
+/// Whether the `Host` header names this machine and this port.
+///
+/// A site can point its own name at 127.0.0.1 and then talk to this server as a same-origin
+/// page. The browser still sends the site's name in `Host`, so anything but a loopback name is
+/// refused; the token alone would not be enough, because a rebound page can read responses.
+pub fn host_is_local(host: str, port: u16) -> bool {
+    for name in ["127.0.0.1", "localhost", "[::1]"] {
+        if host == name || host == "$name:$port" { return true }
+    }
+    false
+}
+
+/// The value of `key` in a query string. Tokens and steps are plain words, so nothing is decoded.
+pub fn query_value(query: str, key: str) -> Option<str> {
+    for pair in query.split("&") {
+        let at = pair.find("=") ?? continue
+        if pair[0..at] == key { return .Some(pair[at + 1..pair.len()].clone()) }
+    }
+    .None
+}

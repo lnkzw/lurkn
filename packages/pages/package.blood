@@ -1,0 +1,10 @@
+/// The pages Lurkn serves to a browser on this machine: the synced window and the OBS overlay.
+Package {
+    name: "lurkn.pages"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "lurkn.core", caps: [] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

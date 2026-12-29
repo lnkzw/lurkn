@@ -1,0 +1,186 @@
+/// What the pages are sent. Pure functions over core types, so the rules for what reaches a
+/// stream are tested without a socket or a browser.
+namespace lurkn.pages
+
+@derive(Eq, Show, std.Json)
+pub struct PageBadge { pub url: str, pub title: str }
+
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "kind", rename_all: "camelCase", rename_all_fields: "camelCase")
+pub enum Part {
+    Text { text: str }
+    Emote { name: str, url: str, aspect: Vec<u32>, zero_width: bool }
+    Mention { text: str }
+}
+
+/// One line in the synced window. Every string is untrusted; the page only assigns them to
+/// `textContent` or to an image attribute.
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct WatchLine {
+    pub id: str
+    pub login: str
+    pub name: str
+    pub color: Option<str>
+    pub badges: Vec<PageBadge>
+    pub kind: lurkn.core.MessageKind
+    pub parts: Vec<Part>
+    pub text: str
+    pub at: i64
+    pub deleted: bool
+    pub marked: bool
+    pub mark: Option<str>
+    pub reply_to: Option<str>
+    pub event: Option<lurkn.core.ChannelEvent>
+}
+
+/// One line on the overlay.
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct OverlayLine {
+    pub id: str
+    pub login: str
+    pub name: str
+    pub color: Option<str>
+    pub badges: Vec<PageBadge>
+    pub action: bool
+    pub parts: Vec<Part>
+    pub at: i64
+}
+
+/// Whether a message belongs on the overlay: chat only. A cheer is a chatter's own message;
+/// every other channel event belongs to the activity feed.
+pub fn admits(m: lurkn.core.ChatMessage, settings: lurkn.core.OverlaySettings) -> bool {
+    if m.kind is .System || m.state is .Deleted { return false }
+    if m.event is .Some(e) && !(e.kind is .Cheer) { return false }
+    let text = m.raw_text.trim()
+    if text.is_empty() || (settings.hide_commands && text.starts_with("!")) { return false }
+    for hidden in settings.hidden_users {
+        if hidden.eq_ignore_ascii_case(m.author.login.as_str()) { return false }
+    }
+    true
+}
+
+priv fn css(color: Option<lurkn.core.Rgb>) -> Option<str> {
+    match color { .Some(c) => .Some(c.to_css()), .None => .None }
+}
+
+/// `large` picks the biggest picture there is: OBS draws the overlay big and scales it.
+priv fn parts_of(m: lurkn.core.ChatMessage, large: bool) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for token in m.tokens {
+        match token {
+            .Text { text } => out.push(.Text { text: text.clone() })
+            // Nobody clicks a link on a stream or across the room; its text is what it is.
+            .Link { display, .. } => out.push(.Text { text: display.clone() })
+            .Mention { display, .. } => out.push(.Mention { text: if large { "@$display" } else { display.clone() } })
+            .Emote { emote } => {
+                let medium = emote.url_2x.clone() ?? emote.url_1x.clone()
+                let url = if large { emote.url_3x.clone() ?? medium } else { medium }
+                out.push(.Emote {
+                    name: emote.name.clone(), url, aspect: [emote.width, emote.height], zero_width: emote.zero_width
+                })
+            }
+        }
+    }
+    out
+}
+
+priv fn badges_of(m: lurkn.core.ChatMessage) -> Vec<PageBadge> {
+    let out: Vec<PageBadge> = []
+    for badge in m.author.badges {
+        let small = badge.url_1x.clone() ?? ""
+        let url = badge.url_2x.clone() ?? small
+        if !url.is_empty() { out.push(PageBadge { url, title: badge.title.clone() }) }
+    }
+    out
+}
+
+/// `None` for what Lurkn says itself: it belongs to the app, not to the stream.
+pub fn watch_line(m: lurkn.core.ChatMessage) -> Option<WatchLine> {
+    if m.kind is .System { return .None }
+    let reply_to: Option<str> = match m.reply_to { .Some(id) => .Some(id.text.clone()), .None => .None }
+    .Some(WatchLine {
+        id: m.id.text.clone(), login: m.author.login.as_str().to_owned(), name: m.author.display_name.clone()
+        color: css(m.author.color), badges: badges_of(m), kind: m.kind, parts: parts_of(m, false)
+        text: m.raw_text.clone(), at: m.sent_at_ms, deleted: m.state is .Deleted
+        marked: m.highlighted, mark: css(m.highlight_color), reply_to, event: m.event.clone()
+    })
+}
+
+pub fn overlay_line(m: lurkn.core.ChatMessage) -> OverlayLine {
+    OverlayLine {
+        id: m.id.text.clone(), login: m.author.login.as_str().to_owned(), name: m.author.display_name.clone()
+        color: css(m.author.color), badges: badges_of(m), action: m.kind is .Action, parts: parts_of(m, true)
+        at: m.sent_at_ms
+    }
+}
+
+const FONT: str = "system-ui, sans-serif"
+
+/// How the chat in the synced window looks, as the page applies it.
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct WatchLook {
+    pub scheme: str
+    pub background: str
+    pub surface: str
+    pub border: str
+    pub text: str
+    pub text_dim: str
+    pub accent: str
+    pub highlight: str
+    pub ok: str
+    pub warn: str
+    pub font: str
+    pub font_size: u8
+    pub timestamps: bool
+    pub badges: bool
+    pub emote_scale: f32
+    pub alternate: bool
+    pub channel_events: bool
+    pub replies: bool
+    pub chat_overlay: bool
+}
+
+pub fn watch_look(s: lurkn.core.Settings, p: lurkn.core.Palette) -> WatchLook {
+    WatchLook {
+        scheme: if p.light { "light" } else { "dark" }
+        background: p.background.to_css(), surface: p.surface.to_css(), border: p.border.to_css()
+        text: p.text.to_css(), text_dim: p.text_dim.to_css(), accent: p.accent.to_css()
+        highlight: p.highlight.to_css(), ok: p.ok.to_css(), warn: p.warn.to_css(), font: FONT
+        font_size: s.chat.font_size, timestamps: s.chat.show_timestamps, badges: s.chat.show_badges
+        emote_scale: s.chat.emote_size.scale(), alternate: s.chat.alternate_backgrounds
+        channel_events: s.chat.show_channel_events, replies: true
+        chat_overlay: s.browser.sync_chat_layout is .Overlay
+    }
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct OverlayLook {
+    pub layout: lurkn.core.OverlayLayout
+    pub font: str
+    pub font_size: u8
+    pub text_color: str
+    pub bubble_color: str
+    pub bubble_opacity: f32
+    pub radius: u8
+    pub name_color: Option<str>
+    pub outline: bool
+    pub badges: bool
+    pub emote_scale: f32
+    pub max_messages: u8
+    pub fade_after: u16
+    pub animate: bool
+}
+
+pub fn overlay_look(o: lurkn.core.OverlaySettings) -> OverlayLook {
+    OverlayLook {
+        layout: o.layout, font: FONT, font_size: o.font_size, text_color: o.text_color.to_css()
+        bubble_color: o.bubble_color.to_css(), bubble_opacity: o.bubble_opacity.to_f32() / 100.0
+        radius: o.corner_radius, name_color: .None, outline: o.outline, badges: o.show_badges
+        emote_scale: o.emote_size.scale(), max_messages: o.max_messages, fade_after: o.fade_after_seconds
+        animate: true
+    }
+}

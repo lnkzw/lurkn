@@ -1,0 +1,316 @@
+/// One loopback server per page. The app talks to it through an inbox; the server's own thread
+/// drains the inbox on its tick, so state and streams are only ever touched in one place and a
+/// new connection's replay cannot race a live line.
+namespace lurkn.pages
+
+pub enum PageKind {
+    /// The synced window: a free port and a fresh token for every session.
+    Watch
+    /// The OBS overlay: a fixed port and no token, because OBS keeps the address in a saved
+    /// scene and everything the page shows is public on twitch.tv anyway.
+    Overlay { port: u16 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum FontStep { Bigger, Smaller }
+
+/// What the app tells a page.
+pub enum PageNews {
+    /// The stream the player shows.
+    Channel(lurkn.core.Login)
+    /// The channel the chat reads. What was said in the last one goes.
+    Reading(Option<lurkn.core.Login>)
+    Look { settings: lurkn.core.Settings, palette: lurkn.core.Palette }
+    Messages(Vec<lurkn.core.ChatMessage>)
+    /// Backfill, oldest first. It goes above what has arrived live.
+    History(Vec<lurkn.core.ChatMessage>)
+    Delete(str)
+    ClearUser(str)
+    Clear
+    Stop
+}
+
+/// What a page tells the app.
+@derive(Eq, Show)
+pub enum PageReport {
+    /// Serving. For the synced window the address carries the token: it is a credential.
+    Ready { url: str }
+    /// How many windows a channel switch reached. Zero means one has to be opened.
+    Switched { login: lurkn.core.Login, windows: u64 }
+    Font(FontStep)
+    /// The server ended. `reason` is `None` after a `Stop`.
+    Ended { reason: Option<str> }
+}
+
+const REPLAY: u64 = 150
+const TICK_MS: u64 = 80
+const TOPIC: str = "page"
+
+struct Board {
+    watch: bool
+    token: str
+    nonce: str
+    port: u16
+    playing: Option<lurkn.core.Login>
+    reading: Option<lurkn.core.Login>
+    settings: lurkn.core.Settings
+    look: str
+    recent: Vec<lurkn.core.ChatMessage>
+    stopping: bool
+}
+
+/// What one piece of news asks the server to do once the state has changed.
+struct Step {
+    frames: Vec<http.SseFrame>
+    switched: Option<lurkn.core.Login>
+}
+
+priv fn frame(event: str, data: str) -> http.SseFrame {
+    http.SseFrame { event: event.clone(), data: data.clone() }
+}
+
+priv fn login_json(login: Option<lurkn.core.Login>) -> str {
+    match login { .Some(l) => std.json.encode(l.as_str()), .None => "null" }
+}
+
+priv fn look_json(watch: bool, settings: lurkn.core.Settings, palette: lurkn.core.Palette) -> str {
+    if watch { std.json.encode(watch_look(settings, palette)) } else { std.json.encode(overlay_look(settings.overlay)) }
+}
+
+/// The frames that draw `messages`: one batch for the window, one frame a line for the overlay.
+priv fn message_frames(b: Board, messages: Vec<lurkn.core.ChatMessage>, event: str) -> Vec<http.SseFrame> {
+    let out: Vec<http.SseFrame> = []
+    if b.watch {
+        let lines: Vec<WatchLine> = []
+        for m in messages {
+            if watch_line(m) is .Some(line) { lines.push(line.clone()) }
+        }
+        if !lines.is_empty() { out.push(frame(event, std.json.encode(lines))) }
+        return out
+    }
+    for m in messages {
+        if admits(m, b.settings.overlay) { out.push(frame("message", std.json.encode(overlay_line(m)))) }
+    }
+    out
+}
+
+/// Everything a new connection needs to look like one that was there all along.
+priv fn replay_frames(b: Board) -> Vec<http.SseFrame> {
+    let out: Vec<http.SseFrame> = []
+    if b.watch {
+        if b.playing is .Some(login) { out.push(frame("channel", login.as_str().to_owned())) }
+    }
+    out.push(frame("look", b.look))
+    if b.watch { out.push(frame("chat", login_json(b.reading))) }
+    out.append_cloned(message_frames(b, b.recent, "messages"))
+    out
+}
+
+priv fn trim_recent(mut b: Board) {
+    if b.recent.len() > REPLAY { b.recent = b.recent[b.recent.len() - REPLAY..b.recent.len()].to_vec() }
+}
+
+priv fn take(mut b: Board, news: PageNews) -> Step {
+    let frames: Vec<http.SseFrame> = []
+    let switched: Option<lurkn.core.Login> = .None
+    match news {
+        .Channel(login) => {
+            b.playing = .Some(login.clone())
+            switched = .Some(login.clone())
+            if b.watch { frames.push(frame("channel", login.as_str().to_owned())) }
+        }
+        .Reading(login) => {
+            if b.reading != login {
+                b.reading = login.clone()
+                b.recent.clear()
+                frames.push(if b.watch { frame("chat", login_json(login)) } else { frame("clear", "null") })
+            }
+        }
+        .Look { settings, palette } => {
+            let look = look_json(b.watch, settings, palette)
+            b.settings = settings.clone()
+            if look != b.look {
+                b.look = look.clone()
+                frames.push(frame("look", look))
+            }
+        }
+        .Messages(messages) => {
+            b.recent.append_cloned(messages)
+            trim_recent(mut b)
+            frames = message_frames(b, messages, "messages")
+        }
+        .History(messages) => {
+            // The overlay shows what is said on stream now, not what was said before.
+            if b.watch {
+                let all = messages.clone()
+                all.append_cloned(b.recent)
+                b.recent = all
+                trim_recent(mut b)
+                frames = message_frames(b, messages, "history")
+            }
+        }
+        .Delete(id) => {
+            for i in 0..b.recent.len() {
+                if b.recent[i].id.text == id { b.recent[i].state = .Deleted }
+            }
+            frames.push(frame("delete", std.json.encode(id)))
+        }
+        .ClearUser(login) => {
+            for i in 0..b.recent.len() {
+                if b.recent[i].author.login.as_str().eq_ignore_ascii_case(login) { b.recent[i].state = .Deleted }
+            }
+            frames.push(frame("user", std.json.encode(std.text.lower(login))))
+        }
+        .Clear => {
+            b.recent.clear()
+            frames.push(frame("clear", "null"))
+        }
+        .Stop => b.stopping = true
+    }
+    Step { frames, switched }
+}
+
+priv shareable service PageState {
+    fn read() -> Board
+    fn take(news: PageNews) -> Step
+    fn report(r: PageReport)
+    fn drain() -> Vec<PageNews>
+}
+
+priv fn board_mutex(b: Board) -> std.sync.Mutex<Board> { std.sync.Mutex.new(b.clone()) }
+
+priv layer PageState.Live(board: Board, inbox: std.sync.Channel<PageNews>, say: std.sync.Sink<PageReport>): PageState {
+    let state: std.sync.Mutex<Board> = board_mutex(board)
+    fn read() -> Board { std.sync.Mutex.with(state) { b => b.clone() } }
+    fn take(news: PageNews) -> Step { std.sync.Mutex.with(state) { mut b => lurkn.pages.take(mut b, news) } }
+    fn report(r: PageReport) { let _ = say.send(r.clone()) }
+    fn drain() -> Vec<PageNews> {
+        let out: Vec<PageNews> = []
+        let _ = inbox.drain(mut out)
+        if out.is_empty() && inbox.is_closed() { out.push(.Stop) }
+        out
+    }
+}
+
+priv layer PageTicker: http.Ticker needs { PageState, http.SseHub } {
+    fn on_tick(_now_ms: u64) -> http.TickAction {
+        for news in PageState.drain() {
+            let step = PageState.take(news)
+            for f in step.frames { let _ = http.SseHub.publish(TOPIC, f) }
+            if step.switched is .Some(login) {
+                PageState.report(.Switched { login: login.clone(), windows: http.SseHub.subscriber_count(TOPIC) })
+            }
+        }
+        if PageState.read().stopping { .Stop } else { .Continue }
+    }
+}
+
+const ROUTE_PAGE: u32 = 1
+const ROUTE_EVENTS: u32 = 2
+const ROUTE_FONT: u32 = 3
+
+/// The status a request is refused with, `None` when it may pass.
+priv fn refusal(b: Board, host: str, query: str) -> Option<u16> {
+    if !host_is_local(host, b.port) { return .Some(421) }
+    if b.watch && query_value(query, "t") != .Some(b.token.clone()) { return .Some(403) }
+    .None
+}
+
+priv fn query_of(req: http.Request) -> str { std.text.from_utf8_lossy(req.query()) }
+
+priv layer PageRoutes(watch: bool): http.Exchange needs { PageState, http.SseHub } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", ROUTE_PAGE)?
+        b.add_stream(.Get, "/events", ROUTE_EVENTS)?
+        if watch { b.add(.Post, "/font", ROUTE_FONT)? }
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let b = PageState.read()
+        let query = query_of(req)
+        if refusal(b, req.header("host") ?? "", query) is .Some(status) {
+            return .Reply(http.Response.status(status))
+        }
+        if meta.route_id == ROUTE_PAGE {
+            let body = if b.watch { watch_html(b.token, b.nonce, b.playing, b.look) } else { overlay_html(b.nonce, b.look) }
+            return .Reply(http.Response.text(200, body).with_content_type("text/html; charset=utf-8"))
+        }
+        if meta.route_id == ROUTE_EVENTS {
+            if !http.SseHub.subscribe(meta.conn_id, TOPIC) { return .Reply(http.Response.status(503)) }
+            for f in replay_frames(b) { let _ = http.SseHub.push_to(meta.conn_id, f) }
+            return .Sse {
+                head: http.ResponseHead.sse()
+                config: http.SseConfig { max_queue_bytes: 1_048_576, heartbeat_ms: 15_000 }
+                flight: http.FlightId.new(1)
+            }
+        }
+        if meta.route_id == ROUTE_FONT {
+            match query_value(query, "step") ?? "" {
+                "bigger" => PageState.report(.Font(.Bigger))
+                "smaller" => PageState.report(.Font(.Smaller))
+                _ => return .Reply(http.Response.status(404))
+            }
+            return .Reply(http.Response.no_content())
+        }
+        .Reply(http.Response.status(if meta.match_status == 0 { 404 } else { meta.match_status }))
+    }
+
+    fn on_send(_meta: http.RequestMeta, mut head: http.ResponseHead) {
+        head.headers.set("Cache-Control", "no-store") ?? ()
+        head.headers.set("X-Content-Type-Options", "nosniff") ?? ()
+        head.headers.set("Referrer-Policy", "no-referrer") ?? ()
+    }
+}
+
+priv fn random_hex() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    std.text.to_hex(std.sys.Random.bytes(16)?)
+}
+
+/// Serves one page until its inbox says `Stop` or is closed. The port is free when this returns.
+pub fn run_page(
+    kind: PageKind,
+    settings: lurkn.core.Settings,
+    palette: lurkn.core.Palette,
+    inbox: std.sync.Channel<PageNews>,
+    say: std.sync.Sink<PageReport>,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let reason: Option<str> = try {
+        serve_page(kind, settings, palette, inbox, say)?
+        .None
+    } catch {
+        std.sys.IoError { kind, .. } => .Some("the local port could not be used ($kind)")
+        std.os.Errno => .Some("the system gave no random bytes")
+        e => .Some("the page's routes conflict: $e")
+    }
+    let _ = say.send(.Ended { reason })
+}
+
+priv fn serve_page(
+    kind: PageKind,
+    settings: lurkn.core.Settings,
+    palette: lurkn.core.Palette,
+    inbox: std.sync.Channel<PageNews>,
+    say: std.sync.Sink<PageReport>,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, std.os.Errno, http.RouteConflict } {
+    let watch = kind is .Watch
+    let wanted: u16 = match kind { .Watch => 0, .Overlay { port } => port }
+    let token = random_hex()?
+    let nonce = random_hex()?
+    // The hub first: building it can fail, and by then no port may be bound.
+    provide { http.SseHub.Memory(http.SseHubConfig {}) } {
+        let (server, handle) = http.BoundServer.bind(http.ServerConfig { port: wanted, tick_ms: .Some(TICK_MS), drain_ms: 200 })?
+        defer handle.release()
+        let port = server.port()
+        let board = Board {
+            watch, token: token.clone(), nonce, port, playing: .None, reading: .None
+            settings: settings.clone(), look: look_json(watch, settings, palette), recent: [], stopping: false
+        }
+        let url = if watch { "http://127.0.0.1:$port/?t=$token" } else { "http://127.0.0.1:$port/" }
+        let _ = say.send(.Ready { url })
+        provide { PageState.Live(board, inbox, say) } {
+            provide { PageTicker, PageRoutes(watch), http.WorkerLane.None, http.PipeLane.None } {
+                server.run()?
+            }
+        }
+    }
+}

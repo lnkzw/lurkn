@@ -1,0 +1,206 @@
+namespace lurkn.pages
+
+priv fn login_of(name: str) -> lurkn.core.Login fails { lurkn.core.LoginError } {
+    lurkn.core.Login.parse(name)?
+}
+
+priv fn said(id: str, who: str, text: str) -> lurkn.core.ChatMessage fails { lurkn.core.LoginError } {
+    lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: id.clone() }
+        channel_id: lurkn.core.UserId { text: "1" }
+        author: lurkn.core.ChatAuthor {
+            id: lurkn.core.UserId { text: "2" }, login: login_of(who)?, display_name: who.clone()
+        }
+        tokens: [.Text { text: text.clone() }], raw_text: text.clone(), sent_at_ms: 1000
+    }
+}
+
+priv fn board(watch: bool) -> Board {
+    let settings = lurkn.core.Settings {}
+    Board {
+        watch, token: "tok", nonce: "n0nce", port: 4000, playing: .None, reading: .None
+        look: look_json(watch, settings, lurkn.core.DARK), settings, recent: [], stopping: false
+    }
+}
+
+test "only this machine's names on this port pass the host check" {
+    for host in ["127.0.0.1", "127.0.0.1:4000", "localhost:4000", "[::1]:4000"] { assert host_is_local(host, 4000) }
+    for host in ["", "evil.example", "evil.example:4000", "127.0.0.1:4001", "127.0.0.1.evil.example", "localhost:", "[::1]x"] {
+        assert !host_is_local(host, 4000)
+    }
+}
+
+test "the window needs its token, the overlay does not" {
+    let watch = board(true)
+    assert refusal(watch, "127.0.0.1:4000", "t=tok") is .None
+    assert refusal(watch, "127.0.0.1:4000", "t=wrong") == .Some(403)
+    assert refusal(watch, "127.0.0.1:4000", "") == .Some(403)
+    assert refusal(watch, "evil.example", "t=tok") == .Some(421)
+    let overlay = board(false)
+    assert refusal(overlay, "127.0.0.1:4000", "") is .None
+    assert refusal(overlay, "evil.example", "") == .Some(421)
+}
+
+test "a look cannot end its script or pull in the token" {
+    let page = watch_html("SECRET", "n0nce", .None, r#"{"font":"</script><script>alert(1)//__TOKEN__"}"#)
+    assert !page.contains("</script><script>alert")
+    assert page.contains("alert(1)//__TOKEN__")
+    assert page.contains("var TOKEN = \"SECRET\"")
+}
+
+test "neither page has a placeholder left or writes markup" {
+    let look = look_json(true, lurkn.core.Settings {}, lurkn.core.DARK)
+    for page in [watch_html("t", "n", .Some(login_of("alice")?), look), overlay_html("n", look)] {
+        for left in ["__NONCE__", "__TOKEN__", "__PARENTS__", "__INITIAL__", "__LOOK__", "__IMAGE_HOSTS__", "innerHTML", "document.write"] {
+            assert !page.contains(left)
+        }
+        assert page.contains("default-src 'none'")
+    }
+}
+
+test "the overlay shows chat and nothing else" {
+    let settings = lurkn.core.OverlaySettings {}
+    assert admits(said("1", "alice", "hello")?, settings)
+    assert !admits(said("2", "alice", "  !uptime")?, settings)
+    assert !admits(said("3", "nightbot", "hello")?, settings)
+    assert !admits(said("4", "alice", "   ")?, settings)
+    let sub = said("5", "alice", "hi")?
+    sub.event = .Some(lurkn.core.ChannelEvent { kind: .Resub, text: "resubscribed" })
+    assert !admits(sub, settings)
+    sub.event = .Some(lurkn.core.ChannelEvent { kind: .Cheer, text: "", count: .Some(100) })
+    assert admits(sub, settings)
+}
+
+test "a switch of the read channel drops the old channel's lines" {
+    let b = board(true)
+    let _ = take(mut b, .Reading(.Some(login_of("alice")?)))
+    let _ = take(mut b, .Messages([said("1", "bob", "one")?]))
+    assert b.recent.len() == 1
+    let again = take(mut b, .Reading(.Some(login_of("alice")?)))
+    assert again.frames.is_empty()
+    let step = take(mut b, .Reading(.Some(login_of("carol")?)))
+    assert b.recent.is_empty()
+    assert step.frames[0].event == "chat"
+    assert step.frames[0].data == "\"carol\""
+}
+
+test "a new connection is replayed the channel, the look and what was said" {
+    let b = board(true)
+    let _ = take(mut b, .Channel(login_of("alice")?))
+    let _ = take(mut b, .Messages([said("2", "bob", "two")?]))
+    let _ = take(mut b, .History([said("1", "bob", "one")?]))
+    let _ = take(mut b, .ClearUser("BOB"))
+    let frames = replay_frames(b)
+    let events: Vec<str> = []
+    for f in frames { events.push(f.event.clone()) }
+    assert events == ["channel", "look", "chat", "messages"]
+    let first = frames[3].data.find("\"id\":\"1\"") ?? 9999
+    let second = frames[3].data.find("\"id\":\"2\"") ?? 0
+    assert first < second
+    assert frames[3].data.contains("\"deleted\":true")
+}
+
+test "the replay is bounded" {
+    let b = board(true)
+    let many: Vec<lurkn.core.ChatMessage> = []
+    for i in 0..REPLAY + 20 { many.push(said("m$i", "bob", "x")?) }
+    let _ = take(mut b, .Messages(many))
+    assert b.recent.len() == REPLAY
+    assert b.recent[0].id.text == "m20"
+}
+
+test "an unchanged look is not sent twice" {
+    let b = board(true)
+    let settings = lurkn.core.Settings {}
+    assert take(mut b, .Look { settings: settings.clone(), palette: lurkn.core.DARK }).frames.is_empty()
+    assert take(mut b, .Look { settings, palette: lurkn.core.LIGHT }).frames.len() == 1
+}
+
+/// Reads until `needle` arrives, the peer closes, or five seconds pass.
+priv fn read_until(fd: std.os.Fd, needle: str) -> str needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    let deadline = std.sys.Clock.now() + 5_000_000_000
+    while std.sys.Clock.now() < deadline {
+        let got = std.sys.Net.recv_upto(fd, mut buf, 65536)?
+        let text = std.text.from_utf8_lossy(buf.view_of())
+        if text.contains(needle) || got == 0 { return text }
+    }
+    std.text.from_utf8_lossy(buf.view_of())
+}
+
+priv fn ask(port: u16, request: str, needle: str) -> str needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd, request)?
+    read_until(fd, needle)?
+}
+
+/// Drives a served window as a browser would. Answers the first thing that went wrong.
+priv fn drive(inbox: std.sync.Sink<PageNews>, reports: std.sync.Channel<PageReport>) -> str
+    needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, lurkn.core.LoginError } {
+    let url = match (reports.recv_timeout(5_000_000_000)) {
+        .Ok(.Ready { url }) => url.clone()
+        _ => return "never ready"
+    }
+    let parsed = std.url.parse(url) ?? return "bad url"
+    let port = parsed.port ?? return "no port"
+    let at = url.find("?t=") ?? return "no token"
+    let token = url[at + 3..url.len()].clone()
+    let host = "Host: 127.0.0.1:$port\r\n"
+
+    let page = ask(port, "GET /?t=$token HTTP/1.1\r\n$host\r\n", "</html>")?
+    if !page.contains("200 OK") || !page.contains("no-store") { return "page: $page" }
+    if !ask(port, "GET /?t=nope HTTP/1.1\r\n$host\r\n", "\r\n\r\n")?.contains(" 403 ") { return "a wrong token passed" }
+    if !ask(port, "GET /?t=$token HTTP/1.1\r\nHost: evil.example\r\n\r\n", "\r\n\r\n")?.contains(" 421 ") { return "a foreign host passed" }
+    if ask(port, "GET /font?t=$token&step=bigger HTTP/1.1\r\n$host\r\n", "\r\n\r\n")?.contains(" 204 ") { return "a GET changed the font" }
+    let step = "POST /font?t=$token&step=bigger HTTP/1.1\r\n${host}Content-Length: 0\r\n\r\n"
+    if !ask(port, step, "\r\n\r\n")?.contains(" 204 ") { return "the font step was refused" }
+    match (reports.recv_timeout(5_000_000_000)) {
+        .Ok(.Font(.Bigger)) => ()
+        _ => return "no font step"
+    }
+
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd, "GET /events?t=$token HTTP/1.1\r\n$host\r\n")?
+    let head = read_until(fd, "event: chat")?
+    if !head.contains("event: look") { return "no look: $head" }
+    let _ = inbox.send(.Channel(login_of("alice")?))
+    let live = read_until(fd, "event: channel\ndata: alice\n\n")?
+    if !live.contains("data: alice") { return "no switch: $live" }
+    match (reports.recv_timeout(5_000_000_000)) {
+        .Ok(.Switched { windows, .. }) => if windows != 1 { return "reached $windows" }
+        _ => return "no switch report"
+    }
+    let _ = inbox.send(.Stop)
+    match (reports.recv_timeout(5_000_000_000)) {
+        .Ok(.Ended { reason: .None }) => "ok"
+        _ => "did not end"
+    }
+}
+
+test "a served window answers its page, guards it and follows the channel" {
+    provide {
+        std.tasks.Tasks = std.tasks.PoolTasks, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live,
+    } {
+        let inbox: std.sync.Channel<PageNews> = std.sync.Channel.new(16)
+        let reports: std.sync.Channel<PageReport> = std.sync.Channel.new(16)
+        let to = inbox.sink()
+        let say = reports.sink()
+        let result = scope {
+            let client = fork {
+                let r = drive(to, reports) catch { _ => "io error" }
+                to.close()
+                r
+            }
+            run_page(.Watch, lurkn.core.Settings {}, lurkn.core.DARK, inbox, say)
+            match std.tasks.Task.join<str, std.tasks.NoError>(move client) { .Ok(v) => v, .Err => "task error" }
+        }
+        to.release()
+        say.release()
+        inbox.release()
+        reports.release()
+        if result != "ok" { std.test.fail_msg(result) }
+        assert result == "ok"
+    }
+}
