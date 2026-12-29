@@ -52,7 +52,11 @@ pub enum Toggle {
 
 /// A menu that lies over the window. The menu of a message is `Model.menu`.
 @derive(Eq, Show)
-pub enum Popup { None, App, Commands, Languages, Channel { login: str } }
+pub enum Popup { None, App, Commands, Languages, List, Channel { login: str } }
+
+/// What the menu of a message shows.
+@derive(Copy, Eq, Show)
+pub enum MenuPart { Main, Commands, Timeouts }
 
 /// The message a moderator pinned.
 @derive(Eq, Show)
@@ -100,7 +104,7 @@ pub enum Msg {
     Use { which: Blank }
     UseFont { which: Blank, font: lurkn.core.ChatFont, name: str }
     Adjust { which: Amount, more: bool }
-    /// Unfolds a part of the settings, or folds it.
+    /// Shows a part of the settings.
     Unfold { section: Section }
     /// Shows a login on the overlay again.
     Unhide { index: u64 }
@@ -132,10 +136,15 @@ pub enum Msg {
     Newest
     /// Brings a message of the log into view and marks it.
     Jump { id: str }
-    /// Folds the pinned message away, or back out.
+    /// Shows the whole title of the stream, or one line of it.
+    UnfoldTitle
+    /// Shows the whole pinned message, or one line of it.
     FoldPin
     PinMessage { id: str }
     Menu { id: str }
+    MenuPart { part: MenuPart }
+    /// Opens the settings at one of their parts.
+    Manage { section: Section }
     Card { user: lurkn.core.ChatAuthor }
     /// Moves the open card into a window of its own, in place of the one there.
     PopOut
@@ -176,7 +185,9 @@ pub enum Msg {
     WhisperSend
     Flip { which: Toggle }
     FontStep { bigger: bool }
-    EmoteStep
+    EmotesAt { size: lurkn.core.EmoteSize }
+    SettingsQuery { text: str }
+    RuleKind { list: RuleList }
     RuleDraft { list: RuleList, text: str }
     AddRule { list: RuleList }
     RemoveRule { list: RuleList, index: u64 }

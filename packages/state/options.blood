@@ -9,9 +9,9 @@ pub enum Blank { ChatFont, HeaderFont, OverlayFont, OverlayPort, OverlayText, Ov
 @derive(Copy, Eq, Show)
 pub enum Amount { HeaderSize, OverlaySize, OverlayOpacity, OverlayRadius, OverlayMessages, OverlayFade }
 
-/// The parts of the settings. One of them is unfolded.
+/// The parts of the settings. One of them shows.
 @derive(Copy, Eq, Show)
-pub enum Section { None, Look, Chat, Channels, Notify, Streams, Overlay, Rules, Keys, More, Account }
+pub enum Section { Look, Chat, Notify, Rules, Streams, Account }
 
 /// What a field shows: what is being typed, or else what is set.
 pub fn Model.blank(m: Model, which: Blank) -> str {

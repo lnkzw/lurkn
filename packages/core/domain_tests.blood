@@ -146,7 +146,7 @@ test "every language has a name, a code the settings keep, and a word for Settin
     }
     assert in_language(.Fr, "Reply to Settings") == "Répondre à Settings"
     assert in_language(.Es, "Ban Kai from this channel?") == "¿Banear a Kai de este canal?"
-    assert in_language(.It, "Emotes: large") == "Emote: grandi"
+    assert in_language(.It, "Twitch said: Settings") == "Twitch dice: Impostazioni"
     assert in_language(.Ru, "7 new messages") == "Новых сообщений: 7"
 }
 

@@ -1,0 +1,44 @@
+/// What a sign is called, shown while the pointer is on it.
+namespace lurkn.app
+
+/// The sign under the pointer, if it is one without words.
+fn tip_at(w: ui.Scene<Ui>, m: lurkn.state.Model) -> Option<(str, ui.Rect)> {
+    let id = w.hovered()
+    if id.is_none() { return .None }
+    let main = ui.key("root").child("main")
+    let list = if m.settings.sidebar.position is .Top { main.child("strip") } else { main.child("body").child("sidebar") }
+    for (key, name) in [("find", "Find a channel"), ("whispers", "Whispers"), ("activity", "Activity"), ("settings", "Settings")] {
+        for place in [list, list.child("places")] { if id == place.child(key).child("sign").child("button").child("press") { return named(w, id, name) } }
+    }
+    let header = main.child("body").child("chat").child("header")
+    let inside = main.child("body").child("chat").child("composer").child("box").child("inside")
+    for (sign, name) in [
+        (header.child("watch"), "Watch the stream"), (header.child("more"), "Menu")
+        (inside.child("emotes"), "Emotes"), (inside.child("commands"), "Channel commands")
+    ] { if id == sign.child("press") { return named(w, id, name) } }
+    .None
+}
+
+priv fn named(w: ui.Scene<Ui>, id: ui.Id, name: str) -> Option<(str, ui.Rect)> {
+    let .Some(at) = w.rect_of(id) else { return .None }
+    // A button with words says it itself.
+    if at.w > 40.0 { .None } else { .Some((name.clone(), at)) }
+}
+
+fn tip(mut v: ui.View<Ui>, app: App, l: Look) {
+    let .Some((name, at)) = app.tip else { return }
+    if app.m.menu is .Some || !(app.m.popup is .None) { return }
+    let text = l.t(name)
+    let w = v.measure_text(text, ui.Font { size_pt: 12.0, face: 0, explicit_face: true }) + 18.0
+    let left = std.num.clamp(at.x + at.w / 2.0 - w / 2.0, 4.0, std.num.max(v.width() - w - 4.0, 4.0))
+    let top = if at.y > 60.0 { at.y - 30.0 } else { at.bottom() + 6.0 }
+    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
+    let base = ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.12)
+    let frame = v.style(ui.Style {
+        overlay: true, blocks_input: false, bg: .Some(base), radius: 5.0, border_w: 1.0
+        border: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.2)), pad: ui.Insets.xy(8.0, 3.0)
+    })
+    v.col("over-sign", ui.Box { h: .Fill, style: place }) { mut v =>
+        v.col("tip", ui.Box { w: .Fixed { pt: w }, style: frame }) { mut v => say(mut v, "text", text, l.p.text, 12.0, 0) }
+    }
+}

@@ -1,0 +1,208 @@
+/// The list of channels: with names, or as pictures along an edge. Above it the search, below it
+/// the places that belong to no channel.
+namespace lurkn.app
+
+pub fn viewers_text(n: u32) -> str {
+    if n < 1000 { return "$n" }
+    let tenths = n / 100
+    if tenths < 1000 { "${tenths / 10}.${tenths % 10}K" } else { "${n / 1000}K" }
+}
+
+pub fn uptime_text(started_ms: i64, now_ms: i64) -> str {
+    let minutes = std.num.max(now_ms - started_ms, 0) / 60_000
+    let rest = minutes % 60
+    let pad = if rest < 10 { "0" } else { "" }
+    "${minutes / 60}:$pad$rest"
+}
+
+/// Below this width names would take the chat's room, so the list shows pictures only.
+const NARROW: f32 = 560.0
+
+fn is_rail(mut v: ui.View<Ui>, m: lurkn.state.Model) -> bool { m.settings.sidebar.collapsed || v.width() < NARROW }
+
+/// How much of the window's width the list of channels takes.
+fn list_width(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 {
+    if m.settings.sidebar.position is .Top { 0.0 } else if is_rail(mut v, m) { RAIL_W + 1.0 } else { LIST_W + 1.0 }
+}
+
+fn chat_width(mut v: ui.View<Ui>, m: lurkn.state.Model) -> f32 { v.width() - list_width(mut v, m) }
+
+/// Opens a menu at the pointer on a right click. Call it after the container it is for has closed:
+/// an input handler belongs to what was closed last, and does nothing before that.
+fn menu_on(mut v: ui.View<Ui>, msg: lurkn.state.Msg) {
+    v.on_input_masked(ui.InputMask.from_kind(.Down { button: .Right, clicks: 1 }), { move e => match e.kind {
+        .Down { button: .Right, .. } => .Send(.At { msg: msg.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y })
+        _ => .Pass
+    } })
+}
+
+fn listed(m: lurkn.state.Model) -> Vec<lurkn.core.FollowedChannel> {
+    [f.clone() for f in m.follows if f.is_live() || m.settings.sidebar.show_offline]
+}
+
+/// One line in `room`, with an ellipsis where it does not fit.
+fn say_short(mut v: ui.View<Ui>, key: str, text: str, c: lurkn.core.Rgb, size: f32, face: u8, room: f32) {
+    let n = fits_in(mut v, text, face, room, size)
+    // Room for the ellipsis is taken from the text.
+    let shown = if n < text.len() { "${text[0..fits_in(mut v, text, face, std.num.max(room - size, 0.0), size)]}…" } else { text.clone() }
+    say_line(mut v, key, shown, c, size, face, .Fixed { pt: std.num.max(room, 0.0) })
+}
+
+/// A place that belongs to no channel, as a sign. A dot on it counts what is unread.
+fn tool(mut v: ui.View<Ui>, key: str, sign: Sign, name: str, on: bool, count: u64, l: Look, msg: lurkn.state.Msg) {
+    v.stack(key, ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 30.0 } }) { mut v =>
+        v.row("sign", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => sign_button(mut v, "button", sign, name, on, l, msg) }
+        if count == 0 { return }
+        // Clicks go through to the sign.
+        let dot = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(ink(l.p.accent)), radius: 7.0, pad: ui.Insets.xy(4.0, 0.0) })
+        v.row("over", ui.Box { justify: .End }) { mut v =>
+            v.row("dot", ui.Box { w: .Hug, h: .Fixed { pt: 14.0 }, align: .Center, style: dot }) { mut v =>
+                say(mut v, "count", if count > 99 { "99+" } else { "$count" }, lurkn.core.readable(l.p.on_accent, l.p.accent), 10.0, ui.FACE_SEMIBOLD)
+            }
+        }
+    }
+}
+
+fn find_tool(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) { tool(mut v, "find", .Glass, "Find a channel", m.panel is .Search, 0, l, .Show { panel: .Search }) }
+
+fn place_tools(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    tool(mut v, "whispers", .Mail, "Whispers", m.panel is .Whispers, m.unread_whispers(), l, .Show { panel: .Whispers })
+    tool(mut v, "activity", .Pulse, "Activity", m.panel is .Activity || m.is_out(.Activity), 0, l, .Show { panel: .Activity })
+    tool(mut v, "settings", .Sliders, "Settings", m.panel is .Settings || m.is_out(.Settings), 0, l, .Show { panel: .Settings })
+}
+
+fn sidebar(mut v: ui.View<Ui>, app: App, l: Look) {
+    let m = app.m
+    let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
+    if is_rail(mut v, m) {
+        v.col("sidebar", ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fill, align: .Center, pad: ui.Insets.xy(0.0, 6.0), gap: 4.0, style: st }) { mut v =>
+            find_tool(mut v, m, l)
+            v.scroll("list", ui.Box { h: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                for f in listed(m) { rail_picture(mut v, app, f, l) }
+            }
+            place_tools(mut v, m, l)
+        }
+        menu_on(mut v, .Open { popup: .List })
+        return
+    }
+    v.col("sidebar", ui.Box { w: .Fixed { pt: LIST_W }, h: .Fill, style: st }) { mut v =>
+        v.col("top", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => find_field(mut v, l) }
+        if !m.stale.is_empty() {
+            v.col("stale", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", l.t(m.stale), l.p.warn, 12.0, 0) }
+        }
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+            if m.follows.is_empty() {
+                say(mut v, "empty", l.t(if m.loading { "Loading…" } else { "You are not following anyone yet." }), l.p.text_dim, 13.0, 0)
+            }
+            let live = [f.clone() for f in m.follows if f.is_live()]
+            let off = [f.clone() for f in m.follows if !f.is_live()]
+            if !live.is_empty() { heading(mut v, "h-live", "LIVE · ${live.len()}", l) }
+            for f in live { follow_row(mut v, app, f, l) }
+            if !off.is_empty() {
+                let open = m.settings.sidebar.show_offline
+                fold(mut v, "h-off", "OFFLINE · ${off.len()}", open, l, .Flip { which: .ShowOffline })
+                if open { for f in off { follow_row(mut v, app, f, l) } }
+            }
+        }
+        rule_across(mut v, "over-places", l)
+        v.row("places", ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => place_tools(mut v, m, l) }
+    }
+    menu_on(mut v, .Open { popup: .List })
+}
+
+/// Looks like the field it opens.
+fn find_field(mut v: ui.View<Ui>, l: Look) {
+    let ground = ink(l.p.background)
+    let st = v.style(ui.Style {
+        bg: .Some(ground), hover_bg: .Some(ui.Color.over_srgb(ground, ink(l.p.text), 0.06)), radius: l.radius
+        border_w: 1.0, border: .Some(ink(lurkn.core.visible(l.p.border, l.p.background)))
+    })
+    v.row("find", ui.Box { h: .Fixed { pt: FIELD_H }, align: .Center, gap: 6.0, pad: ui.Insets.xy(10.0, 0.0), style: st }) { mut v =>
+        v.on_click(act(.Show { panel: .Search }))
+        v.describe_label(l.t("Find a channel"))
+        say_line(mut v, "text", l.t("Find a channel"), l.p.text_dim, 13.0, 0, .Fill)
+        say(mut v, "keys", "Ctrl K", l.p.text_dim, 11.0, 0)
+    }
+}
+
+/// A heading that folds what is under it.
+fn fold(mut v: ui.View<Ui>, key: str, text: str, open: bool, l: Look, msg: lurkn.state.Msg) {
+    let base = ink(l.p.surface)
+    let st = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.06)), radius: l.radius })
+    v.row(key, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 6.0, bottom: 0.0 }, style: st }) { mut v =>
+        v.on_click(act(msg))
+        v.describe(if open { ui.EXPANDED } else { 0u8 }, l.t(text))
+        say_line(mut v, "text", l.t(text), l.p.text_dim, 12.0, ui.FACE_SEMIBOLD, .Fill)
+        v.canvas_static(if open { "down" } else { "right" }, ui.Size { w: 10.0, h: 10.0 }) { mut c => paint_fold(mut c, open, ink(l.p.text_dim)) }
+    }
+}
+
+/// The list along the top edge: pictures only.
+fn strip(mut v: ui.View<Ui>, app: App, l: Look) {
+    let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
+    let clip = v.style(ui.Style { clip_children: true })
+    v.row("strip", ui.Box { h: .Fixed { pt: RAIL_W }, gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
+        find_tool(mut v, app.m, l)
+        v.row("list", ui.Box { h: .Fill, gap: 6.0, align: .Center, style: clip }) { mut v =>
+            for f in listed(app.m) { rail_picture(mut v, app, f, l) }
+        }
+        place_tools(mut v, app.m, l)
+    }
+    menu_on(mut v, .Open { popup: .List })
+}
+
+fn is_open(m: lurkn.state.Model, f: lurkn.core.FollowedChannel) -> bool {
+    if m.channel is .Some(c) { c.channel.user.id == f.channel.user.id } else { false }
+}
+
+/// A channel as its picture: a ring while live, dimmed while not.
+fn rail_picture(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: Look) {
+    let login = f.channel.user.login.as_str().to_owned()
+    let base = ink(l.p.surface)
+    let ring = if f.is_live() { ink(l.p.live) } else { base }
+    let seat = if is_open(app.m, f) { ui.Color.over_srgb(base, ink(l.p.text), 0.2) } else { base }
+    let st = v.style(ui.Style { bg: .Some(seat), hover_bg: .Some(ui.Color.over_srgb(seat, ink(l.p.text), 0.08)) })
+    let edge = v.style(ui.Style { border_w: 2.0, border: .Some(ring), radius: 17.0, opacity: if f.is_live() { 1.0 } else { 0.55 } })
+    v.col(login, ui.Box { w: .Fixed { pt: RAIL_W }, h: .Fixed { pt: FACE_H }, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(act(.Pick { login: login.clone() }))
+        v.describe_label(f.channel.user.display_name)
+        v.col("ring", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: edge }) { mut v =>
+            avatar(mut v, app, f.channel.user.avatar_url, 28.0, l)
+        }
+    }
+    menu_on(mut v, .Open { popup: .Channel { login: login.clone() } })
+}
+
+fn follow_row(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: Look) {
+    let login = f.channel.user.login.as_str().to_owned()
+    let base = ink(l.p.surface)
+    let bg = if is_open(app.m, f) { ui.Color.over_srgb(base, ink(l.p.text), 0.12) } else { base }
+    let st = v.style(ui.Style {
+        bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.06)), radius: l.radius
+        opacity: if f.is_live() { 1.0 } else { 0.6 }
+    })
+    v.row(login, ui.Box { h: .Fixed { pt: 42.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(6.0, 0.0), style: st }) { mut v =>
+        v.on_click(act(.Pick { login: login.clone() }))
+        avatar(mut v, app, f.channel.user.avatar_url, 28.0, l)
+        let live = f.stream
+        let viewers = if live is .Some(s) { "● ${viewers_text(s.viewer_count)}" } else { "" }
+        let meta = if viewers.is_empty() { 0.0 } else { v.measure_text(viewers, ui.Font { size_pt: 11.5, face: 0, explicit_face: true }) + 9.0 }
+        // The list less its margins, the picture and the numbers.
+        let room = LIST_W - 12.0 - 12.0 - 28.0 - 8.0 - meta
+        v.col("text", ui.Box {}) { mut v =>
+            say_short(mut v, "name", f.channel.user.display_name, l.p.text, 13.0, ui.FACE_SEMIBOLD, room)
+            if live is .Some(s) {
+                let game = if s.category is .Some(c) { c.name.clone() } else { "Live" }
+                say_short(mut v, "game", game, l.p.text_dim, 11.5, 0, room)
+            }
+        }
+        if live is .Some(s) {
+            v.col("meta", ui.Box { w: .Hug, align: .End }) { mut v =>
+                say(mut v, "viewers", viewers, l.p.live, 11.5, 0)
+                say(mut v, "uptime", uptime_text(s.started_at_ms, app.m.now_ms), l.p.text_dim, 11.0, 0)
+            }
+        }
+    }
+    menu_on(mut v, .Open { popup: .Channel { login: login.clone() } })
+}
+

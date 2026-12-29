@@ -60,98 +60,240 @@ fn language_row(mut v: ui.View<Ui>, key: str, one: lurkn.core.Language, edge: Op
     }
 }
 
-fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
+/// The parts of the settings, and in a word what each holds.
+const PARTS: [(lurkn.state.Section, str, str); 6] = [
+    (.Look, "Appearance", "Theme, text, channel list"), (.Chat, "Chat", "Messages, field, history"), (.Notify, "Notifications", "Live, whispers, activity")
+    (.Rules, "Rules", "Highlight, ignore, filter"), (.Streams, "Streams", "Browser, OBS overlay"), (.Account, "Account and system", "Language, keyboard, log")
+]
+
+/// Below this width the parts stand above their content instead of beside it.
+const NAV_FROM: f32 = 560.0
+const NAV_W: f32 = 200.0
+
+/// The settings in `width`: the parts, and beside or below them the open one.
+fn settings(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
+    let m = app.m
+    let beside = width >= NAV_FROM
+    if beside {
+        v.row("parts", ui.Box { h: .Fill }) { mut v =>
+            v.col("nav", ui.Box { w: .Fixed { pt: NAV_W }, h: .Fill, gap: 2.0, pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
+                settings_search(mut v, m, l)
+                for i in 0..PARTS.len() { let (which, name, about) = PARTS[i]; part_row(mut v, i, which, name, about, m, l) }
+            }
+            rule_down(mut v, "between", l)
+            settings_body(mut v, app, width, l)
+        }
+        return
+    }
+    v.col("parts", ui.Box { h: .Fill }) { mut v =>
+        v.col("nav", ui.Box { gap: 6.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v =>
+            settings_search(mut v, m, l)
+            let list: Vec<Chip> = [Chip { label: PARTS[i].1.clone(), on: m.section == PARTS[i].0, msg: .Unfold { section: PARTS[i].0 } } for i in 0..PARTS.len()]
+            chips(mut v, "names", list, width - 2.0 * PAD, l)
+        }
+        rule_across(mut v, "between", l)
+        settings_body(mut v, app, width, l)
+    }
+}
+
+priv fn settings_body(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
+    v.scroll("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v =>
+        trouble(mut v, app.m, l)
+        if app.m.settings_query.trim().is_empty() { open_part(mut v, app, width, l) } else { settings_found(mut v, app.m, l) }
+    }
+}
+
+priv fn settings_search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    v.field("query", l.t("Search settings"), m.settings_query, framed(mut v, l, 0.0), { move text => act(.SettingsQuery { text }) })
+}
+
+priv fn part_row(mut v: ui.View<Ui>, i: u64, which: lurkn.state.Section, name: str, about: str, m: lurkn.state.Model, l: Look) {
+    let base = ink(l.p.surface)
+    let open = m.section == which
+    let bg = if open { ui.Color.over_srgb(base, ink(l.p.text), 0.12) } else { base }
+    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(ui.Color.over_srgb(bg, ink(l.p.text), 0.07)), radius: l.radius })
+    v.col_ix(i, ui.Box { pad: ui.Insets.xy(9.0, 6.0), style: st }) { mut v =>
+        v.on_click(act(.Unfold { section: which }))
+        v.describe(if open { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, l.t(name))
+        say_short(mut v, "name", l.t(name), l.p.text, 13.0, ui.FACE_SEMIBOLD, NAV_W - 34.0)
+        say_short(mut v, "about", l.t(about), l.p.text_dim, 11.5, 0, NAV_W - 34.0)
+    }
+}
+
+/// One choice of several.
+struct Chip { label: str, on: bool, msg: lurkn.state.Msg }
+
+/// Choices side by side, in as many rows as they need.
+fn chips(mut v: ui.View<Ui>, key: str, list: Vec<Chip>, room: f32, l: Look) {
+    let font = ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM, explicit_face: true }
+    let rows: Vec<Vec<Chip>> = []
+    let used: f32 = 0.0
+    for c in list {
+        let w = v.measure_text(l.t(c.label), font) + 22.0
+        if rows.is_empty() || used + w > room { rows.push([]); used = 0.0 }
+        used += w
+        rows[rows.len() - 1].push(c.clone())
+    }
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        for r in 0..rows.len() {
+            v.row_ix(r, ui.Box { gap: 4.0 }) { mut v => for i in 0..rows[r].len() { chosen(mut v, "c$i", rows[r][i].label, rows[r][i].on, l, rows[r][i].msg) } }
+        }
+    }
+}
+
+/// Where each setting is, by the words on it.
+const WHERE: [(str, lurkn.state.Section); 51] = [
+    ("Like the system", .Look), ("Open themes folder", .Look), ("Pictures only", .Look), ("Show offline channels", .Look)
+    ("Emotes", .Look), ("Another font, such as Inter", .Look), ("Show header", .Look), ("Show stream title", .Look)
+    ("Timestamps", .Chat), ("Badges", .Chat), ("Alternating rows", .Chat), ("Subs, raids and announcements", .Chat)
+    ("Highlight my name", .Chat), ("Show what a reply answers", .Chat), ("Line above unread messages", .Chat), ("Show its keys while it is empty", .Chat)
+    ("Button for channel commands", .Chat), ("Send button", .Chat), ("Show room modes and connection", .Chat), ("Load recent messages", .Chat)
+    ("A channel goes live", .Notify), ("Whispers", .Notify), ("Highlights", .Notify), ("Tell me when it starts and ends", .Notify)
+    ("Open my chat when I go live", .Notify), ("Gifted subs", .Notify), ("Raids", .Notify), ("Bits", .Notify)
+    ("Announcements", .Notify), ("Anything a moderator says", .Notify), ("Highlight a word", .Rules), ("Highlight a user", .Rules)
+    ("Highlight a badge", .Rules), ("Never highlight a user", .Rules), ("Ignore a user", .Rules), ("Ignore a phrase", .Rules)
+    ("Filter", .Rules), ("Command", .Rules), ("System default", .Streams), ("Own command, %u is the address", .Streams)
+    ("A profile of its own for streams", .Streams), ("One window that follows the channel", .Streams), ("Player only", .Streams), ("New browser window", .Streams)
+    ("Watching opens the chat too", .Streams), ("Serve my chat to OBS", .Streams), ("Hide a user", .Streams), ("Log out", .Account)
+    ("Take over its settings", .Account), ("Add its whispers", .Account), ("Show log", .Account)
+]
+
+/// The settings whose words hold what is typed. A click opens their part.
+priv fn settings_found(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    let query = std.text.lower(m.settings_query.trim())
+    let base = ink(l.p.surface)
+    let st = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: l.radius })
+    let none = true
+    for i in 0..WHERE.len() {
+        let (label, which) = WHERE[i]
+        if !std.text.lower(l.t(label)).contains(query) { continue }
+        none = false
+        let part = ""
+        for p in PARTS { if p.0 == which { part = p.1.clone() } }
+        v.col_ix(i, ui.Box { pad: ui.Insets.xy(8.0, 5.0), style: st }) { mut v =>
+            v.on_click(act(.Unfold { section: which }))
+            say(mut v, "label", l.t(label), l.p.text, 13.0, 0)
+            say(mut v, "part", l.t(part), l.p.text_dim, 11.5, 0)
+        }
+    }
+    if none { say(mut v, "none", l.t("No setting matches that."), l.p.text_dim, 13.0, 0) }
+}
+
+priv fn open_part(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
     let m = app.m
     let s = m.settings.clone()
-    languages(mut v, s.language, m.popup is .Languages, l)
-    part(mut v, "p-look", "Appearance", .Look, m, l) { mut v => look_part(mut v, m, l) }
-    part(mut v, "p-chat", "Chat", .Chat, m, l) { mut v => chat_part(mut v, m, l) }
-    part(mut v, "p-list", "Channel list", .Channels, m, l) { mut v =>
-        v.row("where", ui.Box { gap: 6.0 }) { mut v =>
-            chosen(mut v, "left", "Left", s.sidebar.position is .Left, l, .ListAt { position: .Left })
-            chosen(mut v, "right", "Right", s.sidebar.position is .Right, l, .ListAt { position: .Right })
-            chosen(mut v, "top", "Top", s.sidebar.position is .Top, l, .ListAt { position: .Top })
+    match m.section {
+        .Look => look_part(mut v, m, l)
+        .Chat => chat_part(mut v, m, l)
+        .Notify => {
+            heading(mut v, "h-tell", "NOTIFY ME WHEN", l)
+            switch(mut v, "n-live", "A channel goes live", s.notifications.live, l, .NotifyLive)
+            switch(mut v, "n-whisper", "Whispers", s.notifications.whispers, l, .NotifyWhispers)
+            switch(mut v, "n-high", "Highlights", s.notifications.highlights, l, .NotifyHighlights)
+            heading(mut v, "h-own", "MY STREAM", l)
+            switch(mut v, "own-notify", "Tell me when it starts and ends", s.broadcast.notify_own_stream, l, .NotifyOwnStream)
+            switch(mut v, "own-follow", "Open my chat when I go live", s.broadcast.follow_own_stream, l, .FollowOwnStream)
+            heading(mut v, "h-activity", "ACTIVITY LIST", l)
+            switch(mut v, "a-subs", "Subs", s.activity.subs, l, .ActivitySubs)
+            switch(mut v, "a-gifts", "Gifted subs", s.activity.gifts, l, .ActivityGifts)
+            switch(mut v, "a-raids", "Raids", s.activity.raids, l, .ActivityRaids)
+            switch(mut v, "a-bits", "Bits", s.activity.bits, l, .ActivityBits)
+            switch(mut v, "a-news", "Announcements", s.activity.announcements, l, .ActivityAnnouncements)
+            switch(mut v, "a-mods", "Anything a moderator says", s.activity.moderators, l, .ActivityModerators)
         }
-        switch(mut v, "pictures", "Pictures only", s.sidebar.collapsed, l, .ListCollapsed)
-        switch(mut v, "offline", "Show offline channels", s.sidebar.show_offline, l, .ShowOffline)
+        .Rules => rules_part(mut v, m, width - (if width >= NAV_FROM { NAV_W } else { 0.0 }) - 2.0 * PAD, l)
+        .Streams => {
+            heading(mut v, "h-browser", "BROWSER FOR STREAMS", l)
+            browsers(mut v, m, l)
+            heading(mut v, "h-watch", "WATCHING", l)
+            switch(mut v, "sync", "One window that follows the channel", s.browser.sync_window, l, .SyncWindow)
+            switch(mut v, "sync-chat", "Its chat floats over the video", s.browser.sync_chat_layout is .Overlay, l, .SyncOverlayChat)
+            switch(mut v, "player", "Player only", s.browser.page is .Player, l, .PlayerPage)
+            switch(mut v, "window", "New browser window", s.browser.new_window, l, .NewWindow)
+            switch(mut v, "follow", "Watching opens the chat too", s.browser.follow_chat, l, .FollowChat)
+            heading(mut v, "h-obs", "OBS OVERLAY", l)
+            overlay_part(mut v, m, l)
+        }
+        .Account => account_part(mut v, app, l)
     }
-    part(mut v, "p-notify", "Notifications and activity", .Notify, m, l) { mut v =>
-        switch(mut v, "n-live", "A channel goes live", s.notifications.live, l, .NotifyLive)
-        switch(mut v, "n-whisper", "Whispers", s.notifications.whispers, l, .NotifyWhispers)
-        switch(mut v, "n-high", "Highlights", s.notifications.highlights, l, .NotifyHighlights)
-        heading(mut v, "h-own", "MY STREAM", l)
-        switch(mut v, "own-notify", "Tell me when it starts and ends", s.broadcast.notify_own_stream, l, .NotifyOwnStream)
-        switch(mut v, "own-follow", "Open my chat when I go live", s.broadcast.follow_own_stream, l, .FollowOwnStream)
-        heading(mut v, "h-activity", "ACTIVITY LIST", l)
-        switch(mut v, "a-subs", "Subs", s.activity.subs, l, .ActivitySubs)
-        switch(mut v, "a-gifts", "Gifted subs", s.activity.gifts, l, .ActivityGifts)
-        switch(mut v, "a-raids", "Raids", s.activity.raids, l, .ActivityRaids)
-        switch(mut v, "a-bits", "Bits", s.activity.bits, l, .ActivityBits)
-        switch(mut v, "a-news", "Announcements", s.activity.announcements, l, .ActivityAnnouncements)
-        switch(mut v, "a-mods", "Anything a moderator says", s.activity.moderators, l, .ActivityModerators)
+}
+
+/// What a kind of rule is called, what its field asks for, and what it does.
+fn rule_kind(list: lurkn.state.RuleList) -> (str, str, str) {
+    match list {
+        .Highlights => ("Highlight a word", "Word or phrase", "Messages with it get a colour, and a notification if you want one.")
+        .HighlightUsers => ("Highlight a user", "Login", "Everything this person writes gets a colour.")
+        .HighlightBadges => ("Highlight a badge", "Badge, such as vip", "Everything written by people with this badge gets a colour.")
+        .NeverHighlighted => ("Never highlight a user", "Login", "This person's messages stay plain, even when they name you.")
+        .IgnoredUsers => ("Ignore a user", "Login", "Hides everything this person writes.")
+        .IgnoredPhrases => ("Ignore a phrase", "Word or phrase", "Hides messages with it, or replaces the words.")
+        .Filters => ("Filter", "Filter expression", "Only messages for which it is true show. Example: message.length > 5 && !(author.login == \"nightbot\")")
+        .Commands => ("Command", "Command: /hi Hello {1}", "Typing the first word sends the rest. {1} is what follows it, {user.name} who a message is from.")
     }
-    part(mut v, "p-streams", "Watching streams", .Streams, m, l) { mut v =>
-        heading(mut v, "h-browser", "BROWSER FOR STREAMS", l)
-        browsers(mut v, m, l)
-        heading(mut v, "h-watch", "WATCHING", l)
-        switch(mut v, "sync", "One window that follows the channel", s.browser.sync_window, l, .SyncWindow)
-        switch(mut v, "sync-chat", "Its chat floats over the video", s.browser.sync_chat_layout is .Overlay, l, .SyncOverlayChat)
-        switch(mut v, "player", "Player only", s.browser.page is .Player, l, .PlayerPage)
-        switch(mut v, "window", "New browser window", s.browser.new_window, l, .NewWindow)
-        switch(mut v, "follow", "Watching opens the chat too", s.browser.follow_chat, l, .FollowChat)
+}
+
+const RULE_KINDS: [lurkn.state.RuleList; 8] = [.Highlights, .HighlightUsers, .HighlightBadges, .NeverHighlighted, .IgnoredUsers, .IgnoredPhrases, .Filters, .Commands]
+
+/// One field for a new rule of any kind, and below it all there are.
+priv fn rules_part(mut v: ui.View<Ui>, m: lurkn.state.Model, room: f32, l: Look) {
+    let now = m.rule_kind
+    heading(mut v, "h-new", "NEW RULE", l)
+    chips(mut v, "kinds", [Chip { label: rule_kind(k).0, on: k == now, msg: .RuleKind { list: k } } for k in RULE_KINDS], room, l)
+    let (_, label, about) = rule_kind(now)
+    say(mut v, "about", l.t(about), l.p.text_dim, 12.0, 0)
+    v.row("add", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        v.field("text", l.t(label), m.rule_draft(now), framed(mut v, l, 0.0), { move text => act(.RuleDraft { list: now, text }) })
+        v.on_key(.Enter, ui.Mods {}, act(.AddRule { list: now }))
+        press(mut v, "go", "Add", .Main, l, .AddRule { list: now })
     }
-    part(mut v, "p-obs", "OBS overlay", .Overlay, m, l) { mut v => overlay_part(mut v, m, l) }
-    part(mut v, "p-rules", "Rules", .Rules, m, l) { mut v =>
-        if !m.rule_error.is_empty() && m.edit is .None { say(mut v, "rule-error", l.t(m.rule_error), l.p.warn, 12.0, 0) }
-        heading(mut v, "h-high", "HIGHLIGHT", l)
-        rules(mut v, m, "highlights", "Highlight a word", .Highlights, l)
-        rules(mut v, m, "h-users", "Highlight a user", .HighlightUsers, l)
-        rules(mut v, m, "h-badges", "Highlight a badge, such as vip", .HighlightBadges, l)
-        rules(mut v, m, "h-never", "Never highlight a user", .NeverHighlighted, l)
-        heading(mut v, "h-ignore", "IGNORE", l)
-        rules(mut v, m, "users", "Ignore a user", .IgnoredUsers, l)
-        rules(mut v, m, "phrases", "Ignore a phrase", .IgnoredPhrases, l)
-        heading(mut v, "h-filters", "FILTERS", l)
-        rules(mut v, m, "filters", "Filter expression", .Filters, l)
-        heading(mut v, "h-commands", "COMMANDS", l)
-        rules(mut v, m, "commands", "Command: /hi Hello {1}", .Commands, l)
+    if !m.rule_error.is_empty() && m.edit is .None { say(mut v, "rule-error", l.t(m.rule_error), l.p.warn, 12.0, 0) }
+    let none = true
+    for i in 0..RULE_KINDS.len() {
+        let list = RULE_KINDS[i]
+        if m.rule_entries(list).is_empty() { continue }
+        none = false
+        heading(mut v, "h$i", rule_kind(list).0, l)
+        rules(mut v, m, "r$i", list, l)
     }
-    part(mut v, "p-keys", "Keyboard", .Keys, m, l) { mut v =>
-        for (keys, what) in SHORTCUTS {
-            v.row("k-$keys", ui.Box { gap: 6.0, align: .Center, pad: LABEL }) { mut v =>
-                say_line(mut v, "what", l.t(what), l.p.text, 12.5, 0, .Fill)
-                say_line(mut v, "keys", keys, l.p.text_dim, 12.0, ui.FACE_MONO, .Hug)
-            }
+    if none { say(mut v, "none", l.t("No rules yet."), l.p.text_dim, 13.0, 0) }
+}
+
+priv fn account_part(mut v: ui.View<Ui>, app: App, l: Look) {
+    let m = app.m
+    heading(mut v, "h-language", "LANGUAGE", l)
+    languages(mut v, m.settings.language, m.popup is .Languages, l)
+    heading(mut v, "h-account", "ACCOUNT", l)
+    if m.me is .Some(me) { say(mut v, "me", l.t("Logged in as ${me.display_name}"), l.p.text, 13.0, 0) }
+    if app.in_file { say(mut v, "place", l.t("No keyring was found, so your session is kept in a file only your account can read."), l.p.warn, 12.0, 0) }
+    v.row("out", ui.Box {}) { mut v => press(mut v, "logout", "Log out", .Danger, l, .Logout) }
+    heading(mut v, "h-keys", "KEYBOARD", l)
+    for (keys, what) in SHORTCUTS {
+        v.row("k-$keys", ui.Box { gap: 6.0, align: .Center, pad: LABEL }) { mut v =>
+            say_line(mut v, "what", l.t(what), l.p.text, 12.5, 0, .Fill)
+            say_line(mut v, "keys", keys, l.p.text_dim, 12.0, ui.FACE_MONO, .Hug)
         }
     }
-    part(mut v, "p-more", "More", .More, m, l) { mut v =>
-        heading(mut v, "h-original", "ORIGINAL LURKN", l)
-        say(mut v, "original-note", l.t("Replaces the settings here with those of the original. Its files are only read."), l.p.text_dim, 11.5, 0)
-        v.row("take", ui.Box { gap: 6.0 }) { mut v =>
-            button(mut v, "original", "Take over its settings", l, .ImportSettings)
-            button(mut v, "whispers", "Add its whispers", l, .ImportWhispers)
-        }
-        heading(mut v, "h-log", "LOG", l)
-        say(mut v, "log-note", l.t("When Lurkn started, how the connection went and what failed. No messages and no login."), l.p.text_dim, 11.5, 0)
-        v.row("log", ui.Box { gap: 6.0 }) { mut v =>
-            button(mut v, "show", if m.log_lines is .Some { "Hide log" } else { "Show log" }, l, .ShowLog)
-            button(mut v, "folder", "Open folder", l, .OpenLog)
-        }
-        if m.log_lines is .Some(lines) {
-            let i = lines.len()
-            let shown: u64 = 0
-            // The newest first: that is what one looks for.
-            while i > 0 && shown < 60 {
-                i -= 1
-                shown += 1
-                say(mut v, "line-$i", lines[i], l.p.text_dim, 11.0, ui.FACE_MONO)
-            }
-        }
+    heading(mut v, "h-original", "ORIGINAL LURKN", l)
+    say(mut v, "original-note", l.t("Replaces the settings here with those of the original. Its files are only read."), l.p.text_dim, 11.5, 0)
+    v.row("take", ui.Box { gap: 6.0 }) { mut v =>
+        button(mut v, "original", "Take over its settings", l, .ImportSettings)
+        button(mut v, "whispers", "Add its whispers", l, .ImportWhispers)
     }
-    part(mut v, "p-account", "Account", .Account, m, l) { mut v =>
-        if m.me is .Some(me) { say(mut v, "me", l.t("Logged in as ${me.display_name}"), l.p.text, 13.0, 0) }
-        if app.in_file { say(mut v, "place", l.t("No keyring was found, so your session is kept in a file only your account can read."), l.p.warn, 12.0, 0) }
-        press(mut v, "logout", "Log out", .Danger, l, .Logout)
+    heading(mut v, "h-log", "LOG", l)
+    say(mut v, "log-note", l.t("When Lurkn started, how the connection went and what failed. No messages and no login."), l.p.text_dim, 11.5, 0)
+    v.row("log", ui.Box { gap: 6.0 }) { mut v =>
+        button(mut v, "show", if m.log_lines is .Some { "Hide log" } else { "Show log" }, l, .ShowLog)
+        button(mut v, "folder", "Open folder", l, .OpenLog)
+    }
+    if m.log_lines is .Some(lines) {
+        let i = lines.len()
+        let shown: u64 = 0
+        // The newest first: that is what one looks for.
+        while i > 0 && shown < 60 {
+            i -= 1
+            shown += 1
+            say(mut v, "line-$i", lines[i], l.p.text_dim, 11.0, ui.FACE_MONO)
+        }
     }
 }
 
@@ -163,37 +305,19 @@ priv const SHORTCUTS: [(str, str); 13] = [
     ("↑", "What you sent before"), ("Ctrl C", "Copy what is marked"), ("Esc", "Close what is open")
 ]
 
-/// One part of the settings: its name, and what is in it while it is unfolded.
-fn part(mut v: ui.View<Ui>, key: str, name: str, which: lurkn.state.Section, m: lurkn.state.Model, l: Look, body: |mut ui.View<Ui>| -> ()) {
-    let open = m.unfolded == which
-    let base = ink(l.p.surface)
-    let st = v.style(ui.Style {
-        bg: .Some(if open { ui.Color.over_srgb(base, ink(l.p.text), 0.08) } else { base }), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.12))
-        color: .Some(ink(l.p.text)), font: ui.Font { size_pt: 13.0, face: ui.FACE_SEMIBOLD, explicit_face: true }, radius: l.radius
-        pad: ui.Insets { left: 26.0, top: 6.0, right: 8.0, bottom: 6.0 }
-    })
-    v.stack(key, ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
-        v.button_box("action", l.t(name), .Fill, .Fill, st, act(.Unfold { section: which }))
-        v.describe(if open { ui.EXPANDED } else { 0u8 }, "")
-        v.row("mark", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
-            v.canvas_static(if open { "down" } else { "right" }, ui.Size { w: 10.0, h: 10.0 }) { mut c => paint_fold(mut c, open, ink(l.p.text_dim)) }
-        }
-    }
-    if open { body(mut v) }
-}
-
 fn look_part(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     let s = m.settings.clone()
+    heading(mut v, "h-theme", "THEME", l)
     themes(mut v, m, l)
-    heading(mut v, "h-header", "HEADER", l)
-    switch(mut v, "header", "Header", s.window.show_header, l, .Header)
-    switch(mut v, "stream-title", "Stream title in a bar of its own", s.window.show_title, l, .StreamTitle)
-    stepper(mut v, "header-size", "Text size ${s.window.header_font_size}", l, .HeaderSize)
-    fonts(mut v, "header-font", .HeaderFont, m, l)
-}
-
-fn chat_part(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
-    let s = m.settings.clone()
+    heading(mut v, "h-list", "CHANNEL LIST", l)
+    v.row("where", ui.Box { gap: 6.0 }) { mut v =>
+        chosen(mut v, "left", "Left", s.sidebar.position is .Left, l, .ListAt { position: .Left })
+        chosen(mut v, "right", "Right", s.sidebar.position is .Right, l, .ListAt { position: .Right })
+        chosen(mut v, "top", "Top", s.sidebar.position is .Top, l, .ListAt { position: .Top })
+    }
+    switch(mut v, "pictures", "Pictures only", s.sidebar.collapsed, l, .ListCollapsed)
+    switch(mut v, "offline", "Show offline channels", s.sidebar.show_offline, l, .ShowOffline)
+    heading(mut v, "h-text", "CHAT TEXT", l)
     v.row("font", ui.Box { gap: 6.0, align: .Center, pad: LABEL }) { mut v =>
         say_line(mut v, "label", l.t("Text size ${s.chat.font_size}"), l.p.text, 13.0, 0, .Fill)
         button(mut v, "smaller", "−", l, .FontStep { bigger: false })
@@ -201,10 +325,21 @@ fn chat_part(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     }
     fonts(mut v, "chat-font", .ChatFont, m, l)
     v.row("emote", ui.Box { gap: 6.0, align: .Center, pad: LABEL }) { mut v =>
-        let size = match s.chat.emote_size { .Small => "small", .Medium => "medium", .Large => "large" }
-        say_line(mut v, "label", l.t("Emotes: $size"), l.p.text, 13.0, 0, .Fill)
-        button(mut v, "next", "Change", l, .EmoteStep)
+        say_line(mut v, "label", l.t("Emotes"), l.p.text, 13.0, 0, .Fill)
+        chosen(mut v, "small", "Small", s.chat.emote_size is .Small, l, .EmotesAt { size: .Small })
+        chosen(mut v, "medium", "Medium", s.chat.emote_size is .Medium, l, .EmotesAt { size: .Medium })
+        chosen(mut v, "large", "Large", s.chat.emote_size is .Large, l, .EmotesAt { size: .Large })
     }
+    heading(mut v, "h-header", "HEADER", l)
+    switch(mut v, "header", "Show header", s.window.show_header, l, .Header)
+    switch(mut v, "stream-title", "Show stream title", s.window.show_title, l, .StreamTitle)
+    stepper(mut v, "header-size", "Text size ${s.window.header_font_size}", l, .HeaderSize)
+    fonts(mut v, "header-font", .HeaderFont, m, l)
+}
+
+fn chat_part(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    let s = m.settings.clone()
+    heading(mut v, "h-lines", "MESSAGES", l)
     switch(mut v, "time", "Timestamps", s.chat.show_timestamps, l, .Timestamps)
     switch(mut v, "badges", "Badges", s.chat.show_badges, l, .Badges)
     switch(mut v, "alternate", "Alternating rows", s.chat.alternate_backgrounds, l, .AlternateRows)
@@ -376,13 +511,8 @@ fn browsers(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     }
 }
 
-fn rules(mut v: ui.View<Ui>, m: lurkn.state.Model, key: str, label: str, list: lurkn.state.RuleList, l: Look) {
+fn rules(mut v: ui.View<Ui>, m: lurkn.state.Model, key: str, list: lurkn.state.RuleList, l: Look) {
     v.col(key, ui.Box { gap: 4.0 }) { mut v =>
-        v.row("add", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.field("text", l.t(label), m.rule_draft(list), framed(mut v, l, 0.0), { move text => act(.RuleDraft { list, text }) })
-            v.on_key(.Enter, ui.Mods {}, act(.AddRule { list }))
-            button(mut v, "go", "Add", l, .AddRule { list })
-        }
         let entries = m.rule_entries(list)
         for i in 0..entries.len() {
             let open = if m.edit is .Some(e) { e.list == list && e.index == i } else { false }

@@ -33,7 +33,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             settled(mut m)
         }
         .Adjust { which, more } => adjust(mut m, which, more)
-        .Unfold { section } => m.unfolded = if m.unfolded == section { .None } else { section }
+        .Unfold { section } => { m.section = section; m.settings_query = "" }
         .Unhide { index } => if index < m.settings.overlay.hidden_users.len() {
             let _ = try m.settings.overlay.hidden_users.remove(index)
             settled(mut m)
@@ -75,13 +75,20 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .Reply { id } => { m.reply_to = .Some(id.clone()); m.menu = .None; m.jobs.push(.FocusComposer) }
         .Scroll { by } => scroll(mut m, by)
         .Jump { id } => jump(mut m, id)
-        .FoldPin => if m.pin is .Some(p) { m.folded = if m.pin_folded() { "" } else { pin_key(p) } }
+        .FoldPin => if m.pin is .Some(p) { m.unfolded_pin = if m.pin_open() { "" } else { pin_key(p) } }
         .PinMessage { id } => {
             m.menu = .None
             if m.channel is .Some(c) { m.jobs.push(.PinMessage { channel: c.channel.user.id.clone(), id: id.clone() }) }
         }
         .Newest => { m.anchor = .None; m.unseen = 0 }
-        .Menu { id } => m.menu = .Some(id.clone())
+        .UnfoldTitle => m.title_open = !m.title_open
+        .Menu { id } => { m.menu = .Some(id.clone()); m.menu_part = .Main }
+        .MenuPart { part } => m.menu_part = part
+        .Manage { section } => {
+            m.section = section
+            m.settings_query = ""
+            if !(m.panel is .Settings) && !m.settings_out { show(mut m, .Settings) }
+        }
         .Card { user } => {
             m.card = .Some(user.clone())
             m.profile = .None
@@ -166,10 +173,9 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         }
         .Flip { which } => flip(mut m, which)
         .FontStep { bigger } => font_step(mut m, bigger)
-        .EmoteStep => {
-            m.settings.chat.emote_size = match m.settings.chat.emote_size { .Small => .Medium, .Medium => .Large, .Large => .Small }
-            settled(mut m)
-        }
+        .EmotesAt { size } => { m.settings.chat.emote_size = size; settled(mut m) }
+        .SettingsQuery { text } => m.settings_query = text.clone()
+        .RuleKind { list } => { m.rule_kind = list; m.rule_error = "" }
         .RuleDraft { list, text } => { set_draft(mut m, list, text); m.rule_error = "" }
         .AddRule { list } => add_rule(mut m, list)
         .RemoveRule { list, index } => remove_rule(mut m, list, index)

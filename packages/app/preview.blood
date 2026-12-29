@@ -83,17 +83,19 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "emotes", act: [.Show { panel: .Emotes }] }
         Shot { name: "complete", act: [.Dismiss, .Draft { text: "nice :cl" }] }
         Shot { name: "light", act: [.Draft { text: "" }, .UseTheme { theme: .Light }] }
-        Shot { name: "rail", act: [.UseTheme { theme: .Dark }, .Flip { which: .ListCollapsed }, .ListAt { position: .Right }, .Open { popup: .App }] }
-        Shot { name: "top", act: [.Dismiss, .Dismiss, .ListAt { position: .Top }, .StatusBarAt { position: .Top }, .Open { popup: .Channel { login: "cozycorner" } }] }
+        Shot { name: "rail", act: [.UseTheme { theme: .Dark }, .Flip { which: .ListCollapsed }, .ListAt { position: .Right }, .Open { popup: .List }] }
+        Shot { name: "right", act: [.Dismiss] }
+        Shot { name: "app-menu", act: [.Open { popup: .App }] }
+        Shot { name: "top", act: [.Dismiss, .ListAt { position: .Top }, .StatusBarAt { position: .Top }, .Open { popup: .Channel { login: "cozycorner" } }] }
         Shot { name: "reading", act: [.Dismiss, .Dismiss, .ListAt { position: .Left }, .Card { user: kai.clone() }, .Jump { id: "m1" }] }
         Shot { name: "card", act: [.PopOut], win: .Card }
         Shot { name: "tile", act: [.PopIn, .Peek { login: "pixelforge" }] }
         Shot { name: "settings-out", act: [.Unpeek, .Detach { panel: .Settings }], win: .Settings }
         Shot { name: "settings-chat", act: [.Unfold { section: .Chat }, .UseFont { which: .HeaderFont, font: .Serif, name: "" }], win: .Settings }
-        Shot { name: "settings-overlay", act: [.Unfold { section: .Overlay }, .Flip { which: .Overlay }, .Flip { which: .OverlayNameColors }], win: .Settings }
+        Shot { name: "settings-overlay", act: [.Unfold { section: .Streams }, .Flip { which: .Overlay }, .Flip { which: .OverlayNameColors }], win: .Settings }
         Shot { name: "settings-rules", act: [.Unfold { section: .Rules }, .RuleDraft { list: .Highlights, text: "boss" }, .AddRule { list: .Highlights }, .RuleDraft { list: .HighlightUsers, text: "kai" }, .AddRule { list: .HighlightUsers }, .EditRule { list: .Highlights, index: 0 }, .EditText { part: .Color, text: "#00c08b" }, .SaveRule, .EditRule { list: .Highlights, index: 0 }], win: .Settings }
-        Shot { name: "settings-keys", act: [.Unfold { section: .Keys }], win: .Settings }
-        Shot { name: "settings-more", act: [.Unfold { section: .More }, .ShowLog], win: .Settings }
+        Shot { name: "settings-keys", act: [.SettingsQuery { text: "chat" }], win: .Settings }
+        Shot { name: "settings-more", act: [.Unfold { section: .Account }, .ShowLog], win: .Settings }
         Shot { name: "activity-out", act: [.Detach { panel: .Activity }], win: .Activity }
         Shot { name: "german", act: [.Unpeek, .Shut { panel: .Settings }, .Shut { panel: .Activity }, .Speak { language: .De }, .Menu { id: "m1" }] }
         Shot { name: "ask-ban", act: [.AskBan { login: "kai" }] }

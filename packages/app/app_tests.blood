@@ -117,7 +117,7 @@ test "the program's own focus counts as typing too" {
     let app = App { m, pictures: Map.new() }
     let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
     shown(mut w, app)
-    let hints = ui.key("root").child("main").child("body").child("chat").child("hints")
+    let hints = ui.key("root").child("main").child("body").child("chat").child("line")
     assert w.rect_of(hints) is .None
     // Any message will do; what counts is the answer to it.
     w.input_with(mut app, .Key { key: .F { n: 5 } }, { a, mut v => draw(a, mut v) }, { mut a, move msg, move cmds => {
@@ -174,10 +174,10 @@ test "chat stays in use beside a panel, and the panel takes its own clicks" {
     let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
     shown(mut w, app)
     let .Some(field) = w.rect_of(composer_id()) else { std.test.fail_msg("no field"); return }
-    click(mut w, mut app, field.x + 40.0, field.y + field.h / 2.0)
+    click(mut w, mut app, field.x + 15.0, field.y + field.h / 2.0)
     assert w.focused() == composer_id() && app.m.panel is .Settings
     let inside = ui.key("root").child("over-chat").child("panel").child("inside")
-    let .Some(light) = w.rect_of(inside.child("body").child("theme").child("light")) else { std.test.fail_msg("no switch"); return }
+    let .Some(light) = w.rect_of(inside.child("parts").child("body").child("theme").child("light")) else { std.test.fail_msg("no switch"); return }
     click(mut w, mut app, light.x + 30.0, light.y + light.h / 2.0)
     assert app.m.settings.theme is .Light
     let .Some(close) = w.rect_of(inside.child("head").child("close")) else { std.test.fail_msg("no way out"); return }
@@ -283,6 +283,7 @@ priv fn sent(mut w: ui.Scene<Ui>, mut app: App, ev: ui.Input) {
             .At { msg: what, x, y } => { a.at_x = x; a.at_y = y; a.m.act(what) }
             .Mark { at, width, start } => mark(mut a, at, width, start)
             .MarkEnd => mark_end(mut a)
+            .Over { id } => a.over = id.clone()
             .Wheel { dy } => { let _ = wheel(mut a, dy) }
             _ => ()
         }
@@ -336,10 +337,14 @@ test "a right click on a message opens its menu" {
         assert labels.contains("Reply to Carol") && labels.contains("Copy message") && !labels.contains("Copy selection")
         assert message_entries(app.m, "m1", "words")[0].label == "Copy selection"
         // The question's "Cancel" takes the place of the last entry, so that has to be "Ban".
-        assert labels.contains("Timeout 24 hours") && labels.contains("Unban") && labels[labels.len() - 1] == "Ban"
+        assert labels.contains("Timeout") && labels.len() <= 10 && labels[labels.len() - 1] == "Ban"
         app.m.settings.commands = [lurkn.core.CustomCommand { trigger: "/so", template: "!so {user.name}", in_menu: true }]
         let more = message_entries(app.m, "m1", "")
         assert more.len() == labels.len() + 1 && [e.label.clone() for e in more if e.own] == ["/so"] && more[more.len() - 1].label == "Ban"
+        app.m.act(.MenuPart { part: .Timeouts })
+        assert [e.label.clone() for e in message_entries(app.m, "m1", "")].contains("Timeout 24 hours")
+        app.m.act(.Menu { id: "m1" })
+        assert message_entries(app.m, "m1", "").len() == more.len()
         app.m.act(.AskBan { login: "carol" })
         let answers = message_entries(app.m, "m1", "")
         assert answers[answers.len() - 1].label == "Cancel"
@@ -412,10 +417,11 @@ test "a language is picked from the list below its field" {
     let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
     let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .Some(me), [])
     m.act(.Detach { panel: .Settings })
+    m.act(.Unfold { section: .Account })
     let app = App { m, pictures: Map.new() }
     let w = ui.Scene.open<Ui>(4096, 440.0, 680.0)
     let sh = ui.FakeShell {}
-    let field = ui.key("root").child("body").child("languages")
+    let field = ui.key("root").child("parts").child("body").child("languages")
     // On the flag, which must not swallow the click.
     for spot in [field.child("now"), field.child("list").child("ru")] {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, { a, mut v => draw_out(a, mut v, .Settings) })
@@ -470,4 +476,61 @@ priv fn typed(mut w: ui.Scene<Ui>, mut app: App, ev: ui.Input) {
         }
         cmds
     } })
+}
+
+priv fn following(names: Vec<str>) -> App fails { lurkn.core.LoginError } {
+    let app = chatting(["one", "two"])?
+    app.m.hear(.Follows { list: [lurkn.core.FollowedChannel { channel: lurkn.core.TwitchChannel { user: lurkn.core.User {
+        id: lurkn.core.UserId { text: "u$n" }, login: lurkn.core.Login.parse(n)?, display_name: n.clone()
+    } } } for n in names] })
+    app
+}
+
+test "in a narrow window the list shrinks to pictures and chat keeps its room" {
+    let app = following(["star"])?
+    let body = ui.key("root").child("main").child("body")
+    for (width, list) in [(1000.0f32, LIST_W), (400.0, RAIL_W), (320.0, RAIL_W)] {
+        let w = ui.Scene.open<Ui>(2048, width, 600.0)
+        shown(mut w, app)
+        let .Some(side) = w.rect_of(body.child("sidebar")) else { std.test.fail_msg("no list"); return }
+        let .Some(chat) = w.rect_of(body.child("chat")) else { std.test.fail_msg("no chat"); return }
+        assert side.w == list && chat.right() <= width && chat.w == width - list - 1.0
+    }
+}
+
+test "every place can be reached with the list on any side, in either form" {
+    let app = following(["star"])?
+    let main = ui.key("root").child("main")
+    for position in [lurkn.core.ListPosition.Left, lurkn.core.ListPosition.Right, lurkn.core.ListPosition.Top] {
+        for pictures in [true, false] {
+            app.m.settings.sidebar.position = position
+            app.m.settings.sidebar.collapsed = pictures
+            let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+            shown(mut w, app)
+            let list = if position is .Top { main.child("strip") } else { main.child("body").child("sidebar") }
+            let foot = if pictures || position is .Top { list } else { list.child("places") }
+            for (key, panel) in [("whispers", lurkn.state.Panel.Whispers), ("activity", lurkn.state.Panel.Activity), ("settings", lurkn.state.Panel.Settings)] {
+                let .Some(at) = w.rect_of(foot.child(key)) else { std.test.fail_msg("no $key"); return }
+                assert at.bottom() <= 600.0 && at.right() <= 1000.0
+                click(mut w, mut app, at.x + at.w / 2.0, at.y + at.h / 2.0)
+                assert app.m.panel == panel
+                app.m.act(.Dismiss)
+                shown(mut w, app)
+            }
+        }
+    }
+}
+
+test "a message under the pointer offers an answer, and a click on it takes it" {
+    let app = chatting(["one", "two"])?
+    let w = ui.Scene.open<Ui>(2048, 1000.0, 600.0)
+    shown(mut w, app)
+    let .Some(row) = w.rect_of(log_id().child("m1")) else { std.test.fail_msg("no message"); return }
+    let reply = log_id().child("m1").child("reactions").child("bar").child("reply")
+    assert w.rect_of(reply) is .None
+    sent(mut w, mut app, .Move { x: row.x + 300.0, y: row.y + row.h / 2.0 })
+    shown(mut w, app)
+    let .Some(at) = w.rect_of(reply) else { std.test.fail_msg("no answer offered"); return }
+    click(mut w, mut app, at.x + at.w / 2.0, at.y + at.h / 2.0)
+    assert app.m.reply_to == .Some("m1")
 }

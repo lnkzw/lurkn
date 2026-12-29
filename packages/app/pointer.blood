@@ -16,15 +16,17 @@ priv fn is_field(id: ui.Id) -> bool {
     let root = ui.key("root")
     let bodies = [
         root.child("body")
+        root.child("parts").child("body")
+        root.child("parts").child("nav")
         root.child("over-chat").child("panel").child("inside").child("body")
+        root.child("over-chat").child("panel").child("inside").child("parts").child("body")
+        root.child("over-chat").child("panel").child("inside").child("parts").child("nav")
         root.child("over-emotes").child("sheet").child("body")
     ]
     for body in bodies {
         if id == body.child("query") || id == body.child("draft") || id == body.child("face").child("name") { return true }
         if id == body.child("browsers").child("own").child("line") { return true }
-        for list in ["highlights", "users", "phrases", "filters", "commands"] {
-            if id == body.child(list).child("add").child("text") { return true }
-        }
+        if id == body.child("add").child("text") { return true }
     }
     false
 }
@@ -44,12 +46,12 @@ pub fn channel_at(w: ui.Scene<Ui>, m: lurkn.state.Model) -> Option<(str, ui.Rect
     let id = w.hovered()
     if id.is_none() { return .None }
     let main = ui.key("root").child("main")
-    let list = if m.settings.sidebar.position is .Top { main.child("strip") } else { main.child("body").child("sidebar").child("list") }
+    let list = if m.settings.sidebar.position is .Top { main.child("strip").child("list") } else { main.child("body").child("sidebar").child("list") }
     for f in m.follows {
         if !f.is_live() { continue }
         let login = f.channel.user.login.as_str().to_owned()
         let row = list.child(login)
-        if id != row && id != row.child("watch").child("press") { continue }
+        if id != row { continue }
         if w.rect_of(row) is .Some(r) { return .Some((login, r)) }
     }
     .None
@@ -58,17 +60,20 @@ pub fn channel_at(w: ui.Scene<Ui>, m: lurkn.state.Model) -> Option<(str, ui.Rect
 /// Follows the pointer in every window. Answers whether the tile opened or closed.
 fn follow_pointer(mut app: App, mut r: ui.app.Runner<Win, Ui>, now_ms: i64) -> bool needs { ui.WindowHost } {
     let at: Option<(str, ui.Rect)> = .None
+    let sign: Option<(str, ui.Rect)> = .None
     for win in [Win.Main, Win.Card, Win.Settings, Win.Activity] {
         let ix = r.find_slot(win) ?? continue
         let leased = r.take_slot(ix)
         if move leased is .Some(lw) {
             let shape = shape_at(lw.session.scene)
             let _ = lw.sh.set_cursor(shape)
-            if win == .Main { at = channel_at(lw.session.scene, app.m) }
+            if win == .Main { at = channel_at(lw.session.scene, app.m); sign = tip_at(lw.session.scene, app.m) }
             r.restore_slot(ix, move lw)
         }
     }
-    rest(mut app, at, now_ms)
+    let named = sign != app.tip
+    app.tip = sign
+    rest(mut app, at, now_ms) || named
 }
 
 /// The pointer is on this channel's row now, or on none.

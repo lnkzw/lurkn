@@ -5,7 +5,7 @@ namespace lurkn.app
 fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
     let m = app.m
     // The room beside the list of channels.
-    let right = if m.settings.sidebar.position is .Right { list_width(m) } else { 0.0 }
+    let right = if m.settings.sidebar.position is .Right { list_width(mut v, m) } else { 0.0 }
     let top = if m.settings.sidebar.position is .Top { RAIL_W + 1.0 } else { 0.0 }
     let title = match m.panel {
         .None => return
@@ -22,7 +22,7 @@ fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
         .Whispers => l.t("Whispers")
         .Activity => l.t("Activity")
     }
-    let w = std.num.min(PANEL_W, chat_width(mut v, m))
+    let w = std.num.min(if m.panel is .Settings { SETTINGS_W } else { PANEL_W }, chat_width(mut v, m))
     // Only the panel takes clicks: chat beside it stays in use.
     // An overlay as large as the window would shut off all under it, so the box around is none.
     let place = v.style(ui.Style { pad: ui.Insets { left: v.width() - right - w, top, right, bottom: 0.0 } })
@@ -36,13 +36,17 @@ fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
                 let way: Option<Way> = if m.panel is .Settings || m.panel is .Activity {
                     .Some(Way { sign: .Out, name: "Open in its own window", msg: .Detach { panel: m.panel } })
                 } else { .None }
+                if m.panel is .Settings {
+                    panel_head(mut v, title, l, .Dismiss, way)
+                    settings(mut v, app, w, l)
+                    return
+                }
                 titled(mut v, title, l, .Dismiss, way) { mut v =>
                     match m.panel {
-                        .Settings => settings(mut v, app, l)
                         .Search => search(mut v, m, l)
                         .Whispers => whispers(mut v, app, l)
                         .Activity => activity(mut v, app, l)
-                        .Emotes | .None => ()
+                        .Settings | .Emotes | .None => ()
                     }
                 }
             }
@@ -55,12 +59,16 @@ struct Way { sign: Sign, name: str, msg: lurkn.state.Msg }
 
 /// A title with the way out, and under it what scrolls.
 fn titled(mut v: ui.View<Ui>, title: str, l: Look, close: lurkn.state.Msg, way: Option<Way>, body: |mut ui.View<Ui>| -> ()) {
-    v.row("head", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, gap: 6.0, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+    panel_head(mut v, title, l, close, way)
+    v.scroll("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v => body(mut v) }
+}
+
+fn panel_head(mut v: ui.View<Ui>, title: str, l: Look, close: lurkn.state.Msg, way: Option<Way>) {
+    v.row("head", ui.Box { h: .Fixed { pt: HEAD_H }, align: .Center, gap: 6.0, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
         say_line(mut v, "title", title, l.p.text, 14.0, ui.FACE_SEMIBOLD, .Fill)
         if way is .Some(w) { sign_button(mut v, "way", w.sign, w.name, false, l, w.msg) }
         button(mut v, "close", "Close", l, close)
     }
-    v.scroll("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v => body(mut v) }
 }
 
 /// A framed sheet over the window. A click beside it does `close`.
@@ -238,9 +246,14 @@ pub fn draw_out(app: App, mut v: ui.View<Ui>, panel: lurkn.state.Panel) {
     let root = v.style(ui.Style { bg: .Some(ink(l.p.surface)), color: .Some(ink(l.p.text)) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         let back = Way { sign: .In, name: "Back over the chat", msg: .Show { panel } }
-        titled(mut v, l.t(if panel is .Settings { "Settings" } else { "Activity" }), l, .Shut { panel }, .Some(back)) { mut v =>
+        if panel is .Settings {
+            panel_head(mut v, l.t("Settings"), l, .Shut { panel }, .Some(back))
+            settings(mut v, app, v.width(), l)
+            return
+        }
+        titled(mut v, l.t("Activity"), l, .Shut { panel }, .Some(back)) { mut v =>
             trouble(mut v, app.m, l)
-            if panel is .Settings { settings(mut v, app, l) } else { activity(mut v, app, l) }
+            activity(mut v, app, l)
         }
     }
     // An open list closes before its window does.

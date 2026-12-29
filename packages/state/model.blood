@@ -65,8 +65,9 @@ pub struct Model {
     pub flash: Option<str>
     priv flash_ms: i64
     priv pin: Option<Pin>
-    /// Which pin the reader folded away. A new one shows again.
-    priv folded: str
+    /// Which pin shows whole. A new one starts as one line.
+    priv unfolded_pin: str
+    pub title_open: bool
     priv next_pin_ms: i64
     pub joined: bool
     pub link: LinkState
@@ -104,11 +105,15 @@ pub struct Model {
     pub browser_line: str
     pub fonts: Vec<str>
     priv blanks: Vec<(Blank, str)>
-    pub unfolded: Section
+    pub section: Section
+    pub settings_query: str
+    /// The kind of rule the settings offer to add.
+    pub rule_kind: RuleList
     pub emote_query: str
 
     pub panel: Panel
     pub menu: Option<str>
+    pub menu_part: MenuPart
     /// The login a ban is being asked about, in the open menu or the card.
     pub asking: Option<str>
     pub card: Option<lurkn.core.ChatAuthor>
@@ -166,12 +171,12 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
     Model {
         phase: .Starting, me: .None, now_ms: 0, settings: settings.clone(), own_live: false, follows, loading: false, stale: ""
         channel, log: [], trimmed: 0, anchor: .None, unseen: 0, focused: true, last_seen: .None
-        flash: .None, flash_ms: 0, pin: .None, folded: "", next_pin_ms: 0, joined: false, link: .Idle
+        flash: .None, flash_ms: 0, pin: .None, unfolded_pin: "", title_open: false, next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, sending_to: .None, error: "", error_seen: ("", 0)
         shelf: [], came_from: .None, startled: false
-        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], unfolded: .Look
+        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", rule_kind: .Highlights
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
-        panel: .None, menu: .None, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, found_at: 0
+        panel: .None, menu: .None, menu_part: .Main, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, found_at: 0
         whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, log_lines: .None, rule_error: "", overlay_url: "", key
         rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
         global_sets: [], channel_sets: [], own_sets: []
@@ -289,8 +294,8 @@ pub fn Model.pinned(m: Model) -> Option<Pin> {
     if m.settings.ignores.users.contains(p.login) { .None } else { .Some(p.clone()) }
 }
 
-pub fn Model.pin_folded(m: Model) -> bool {
-    if m.pin is .Some(p) { m.folded == pin_key(p) } else { false }
+pub fn Model.pin_open(m: Model) -> bool {
+    if m.pin is .Some(p) { m.unfolded_pin == pin_key(p) } else { false }
 }
 
 /// The same message can be pinned twice.

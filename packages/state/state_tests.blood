@@ -472,17 +472,17 @@ test "pins are asked for by moderators only, and seldom where they are refused" 
     assert pin_asks(mut m) == 0
 }
 
-test "a folded pin stays folded until another one comes; an ignored author's never shows" {
+test "a whole pin stays whole until another one comes; an ignored author's never shows" {
     let m = ready()?
     let here = lurkn.core.UserId { text: "10" }
     let one = Pin { message_id: "1", login: "chatter", name: "Chatter", text: "hi", starts_at: "t" }
     m.hear(.Pinned { channel: here.clone(), pin: .Some(one.clone()) })
     m.act(.FoldPin)
     m.hear(.Pinned { channel: here.clone(), pin: .Some(one.clone()) })
-    assert m.pin_folded()
+    assert m.pin_open()
     one.message_id = "2"
     m.hear(.Pinned { channel: here.clone(), pin: .Some(one.clone()) })
-    assert !m.pin_folded() && m.pinned() is .Some
+    assert !m.pin_open() && m.pinned() is .Some
     m.settings.ignores.users = ["chatter"]
     assert m.pinned() is .None
     m.hear(.Pinned { channel: lurkn.core.UserId { text: "20" }, pin: .None })
@@ -925,3 +925,24 @@ test "the keyboard steps through the live channels only, round and round" {
 }
 
 priv fn open_login(m: Model) -> str { if m.channel is .Some(c) { c.channel.user.login.as_str().to_owned() } else { "" } }
+
+test "a hit of the settings' search opens its part and ends the search" {
+    let m = ready()?
+    m.act(.SettingsQuery { text: "raid" })
+    m.act(.Unfold { section: .Notify })
+    assert m.section is .Notify && m.settings_query.is_empty()
+    m.act(.Manage { section: .Rules })
+    assert m.section is .Rules && m.panel is .Settings
+    m.act(.RuleKind { list: .Filters })
+    m.act(.RuleDraft { list: .Filters, text: "message.length > 1" })
+    m.act(.AddRule { list: .Filters })
+    assert m.rule_entries(.Filters).len() == 1
+}
+
+test "the menu of a message starts at its first part every time" {
+    let m = ready()?
+    m.act(.Menu { id: "a" })
+    m.act(.MenuPart { part: .Timeouts })
+    m.act(.Menu { id: "b" })
+    assert m.menu_part is .Main && m.menu == .Some("b")
+}
