@@ -324,6 +324,15 @@ priv fn account_part(mut v: ui.View<Ui>, app: App, l: Look) {
         chosen(mut v, "configure", "Read and configure", m.settings.agents is .Configure, l, .Agents { access: .Configure })
     }
     say(mut v, "agents-about", l.t("Programs of your account can ask Lurkn with \"lurkn ctl\", and AI agents with \"lurkn mcp\". They see the open chat, never whispers, and cannot write. Read and configure also lets them open channels and change settings."), l.p.text_dim, 12.0, 0)
+    heading(mut v, "h-update", "NEW VERSIONS", l)
+    say(mut v, "version", l.t("This is Lurkn ${lurkn.core.VERSION}"), l.p.text, 13.0, 0)
+    switch(mut v, "updates", "Look for a new version every day", m.settings.updates.check, l, .Updates)
+    say(mut v, "update-about", if app.prefix is .Some { l.t("Asks GitHub, on start and once a day. Nothing is installed before you agree, and only what is signed by Lurkn.") } else { l.t("Asks GitHub, on start and once a day. This copy was not installed by Lurkn, so it only tells you.") }, l.p.text_dim, 11.5, 0)
+    v.row("look", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        button(mut v, "now", "Look now", l, .LookForUpdate)
+        if !m.update_note.is_empty() { say_line(mut v, "note", l.t(m.update_note), l.p.text_dim, 12.0, 0, .Fill) }
+    }
+    if m.update is .Some { update_line(mut v, app, l) }
     heading(mut v, "h-keys", "KEYBOARD", l)
     for (keys, what) in SHORTCUTS {
         v.row("k-$keys", ui.Box { gap: 6.0, align: .Center, pad: LABEL }) { mut v =>

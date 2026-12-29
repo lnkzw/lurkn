@@ -1,0 +1,44 @@
+/// New versions: when to look, and what the reader said to one.
+namespace lurkn.state
+
+const UPDATE_EVERY_MS: i64 = 86_400_000
+
+priv fn look_for_update(mut m: Model, asked: bool) {
+    m.next_update_ms = m.now_ms + UPDATE_EVERY_MS
+    // The one on offer, or put off until the next start, is known.
+    if m.update is .Some { return }
+    m.update_note = if asked { "Looking for a new version…" } else { "" }
+    m.jobs.push(.LookForUpdate { asked })
+}
+
+priv fn take_update(mut m: Model) {
+    let .Some(u) = m.update else { return }
+    if !(u.step is .Offered) { return }
+    m.jobs.push(.TakeUpdate { release: u.release.clone() })
+    m.update = .Some(Update { release: u.release.clone(), step: .Fetching })
+}
+
+priv fn put_update_off(mut m: Model) {
+    m.update = .None
+    m.next_update_ms = std.i64.MAX
+}
+
+/// Starts the new version at once, unless something half written would be lost.
+priv fn update_in_place(mut m: Model) {
+    let .Some(u) = m.update else { return }
+    m.update = .Some(Update { release: u.release.clone(), step: .InPlace })
+    if !m.is_writing() { m.jobs.push(.Restart) }
+}
+
+priv fn update_failed(mut m: Model, why: str) {
+    let .Some(u) = m.update else { return }
+    m.update = .Some(Update { release: u.release.clone(), step: .Offered })
+    m.error = why.clone()
+}
+
+/// Whether text waits anywhere that was not sent or saved.
+fn Model.is_writing(m: Model) -> bool {
+    if !m.draft.trim().is_empty() || !m.whisper_draft.trim().is_empty() || m.sending || m.edit is .Some || !m.drafts.is_empty() { return true }
+    for s in m.shelf { if !s.draft.trim().is_empty() { return true } }
+    false
+}

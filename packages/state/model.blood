@@ -39,6 +39,11 @@ pub enum Phase {
     Ready
 }
 
+@derive(Copy, Eq)
+pub enum UpdateStep { Offered, Fetching, InPlace }
+
+pub struct Update { release: lurkn.core.Release, step: UpdateStep }
+
 pub struct Model {
     pub phase: Phase
     pub me: Option<lurkn.core.User>
@@ -167,6 +172,10 @@ pub struct Model {
     priv next_poll_ms: i64
     priv polled_ms: Option<i64>
     priv follows_ms: i64
+    pub update: Option<Update>
+    /// What came of looking for one, for the settings.
+    pub update_note: str
+    priv next_update_ms: i64
     jobs: Vec<Job>
 }
 
@@ -191,7 +200,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         global_sets: [], channel_sets: [], own_sets: []
         emotes: lurkn.wire.EmoteRegistry.empty(key), own_emotes: lurkn.wire.EmoteRegistry.empty(key)
         global_badges: [], channel_badges: [], moderates: [], sent_at: [], next_poll_ms: 0, polled_ms: .None
-        follows_ms: 0, jobs: []
+        follows_ms: 0, update: .None, update_note: "", next_update_ms: 0, jobs: []
     }
 }
 

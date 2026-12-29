@@ -25,6 +25,7 @@ been audited. The first start takes over the settings of an earlier Lurkn.
   connects again by itself after Lurkn restarts.
 - `lurkn ctl` for scripts and `lurkn mcp` for AI agents can read chat and change settings, once you
   allow it. They cannot write in chat.
+- Lurkn tells you about a new version and installs it when you agree, checked by its signature.
 - English, German, French, Spanish, Italian and Russian.
 
 ### Gone

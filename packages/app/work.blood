@@ -16,6 +16,7 @@ pub enum Work {
     Login { round: u64, more: bool, only: Option<lurkn.core.UserId> }
     /// `me` is the account the job runs as.
     Do { me: lurkn.core.UserId, job: lurkn.state.Job }
+    Update { dir: str, prefix: str, release: lurkn.core.Release }
 }
 
 pub struct ChatOrder { me: lurkn.core.UserId }
@@ -26,14 +27,23 @@ priv fn failed(to: std.sync.Sink<Inbox>, e: lurkn.net.NetError) { tell(to, .Fail
 
 /// Runs orders until the channel closes. Several of these share one channel.
 pub fn worker(orders: std.sync.Channel<Work>, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
-needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
     while true {
         let order = orders.recv() ?? return
         match order {
             .Restore => restore(to)
             .Login { round: mine, more, only } => log_in(mine, more, only, round, to)
             .Do { me, job } => run(me, job, to)
+            .Update { dir, prefix, release } => update_program(dir, prefix, release, to)
         }
+    }
+}
+
+priv fn update_program(dir: str, prefix: str, release: lurkn.core.Release, to: std.sync.Sink<Inbox>) needs { http.Client, std.sys.Fs, std.sys.Process } {
+    let package = lurkn.net.fetch_package(release) catch { e => { tell(to, .UpdateFailed { why: lurkn.net.update_trouble(e) }); return } }
+    match (try lurkn.host.install_update(dir, prefix, release, package)) {
+        .Ok => tell(to, .UpdateInPlace)
+        .Err => tell(to, .UpdateFailed { why: "The new version could not be installed. This one stays." })
     }
 }
 
@@ -224,6 +234,13 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process } {
             lurkn.host.open_link(url) catch { e => tell(to, .Failed { why: "Could not open the browser: ${e.why}" }) }
         }
         .Notify { title, body } => lurkn.host.notify(title, body)
+        .LookForUpdate { asked } => {
+            match (try lurkn.net.newer_release(lurkn.core.VERSION, lurkn.core.UPDATE_KEY)) {
+                .Ok(.Some(release)) => tell(to, .UpdateFound { release: release.clone() })
+                .Ok(.None) => if asked { tell(to, .NoUpdate { why: "This is the newest version" }) }
+                .Err(e) => if asked { tell(to, .NoUpdate { why: lurkn.net.update_trouble(e) }) }
+            }
+        }
         _ => ()
     }
 }

@@ -14,6 +14,8 @@ mkdir -p "$out/bin" "$out/lib/lurkn" "$out/blood"
 # The library lies beside the program wherever both are put.
 LURKN_RPATH='$ORIGIN/../lib/lurkn' blood build lurkn.app.main -o "$out/bin/lurkn" --release
 strip "$out/bin/lurkn"
+says=$(LD_LIBRARY_PATH="$HOME/.local/wgpu-native/lib" "$out/bin/lurkn" --version)
+[ "$says" = "lurkn $version" ] || { echo "The program says \"$says\": set VERSION in packages/core/update.blood." >&2; exit 1; }
 cp "$HOME/.local/wgpu-native/lib/libwgpu_native.so" "$out/lib/lurkn/"
 strip --strip-unneeded "$out/lib/lurkn/libwgpu_native.so"
 

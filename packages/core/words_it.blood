@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const ITALIAN: [(str, str); 412] = [
+const ITALIAN: [(str, str); 430] = [
     ("Dismiss", "Ho capito")
     ("Lurkn is reading", "Lurkn legge")
     (", not this stream.", ", non questo stream.")
@@ -414,4 +414,22 @@ const ITALIAN: [(str, str); 412] = [
     ("This is how your chat looks.", "Ecco come appare la tua chat.")
     ("and this is a message that names you.", "e questo è un messaggio che ti menziona.")
     ("Recently opened", "Aperti di recente")
+    ("NEW VERSIONS", "NUOVE VERSIONI")
+    ("This is Lurkn {}", "Questo è Lurkn {}")
+    ("Look for a new version every day", "Cercare ogni giorno una nuova versione")
+    ("Asks GitHub, on start and once a day. Nothing is installed before you agree, and only what is signed by Lurkn.", "Chiede a GitHub, all'avvio e una volta al giorno. Nulla viene installato senza il tuo consenso, e solo ciò che è firmato da Lurkn.")
+    ("Asks GitHub, on start and once a day. This copy was not installed by Lurkn, so it only tells you.", "Chiede a GitHub, all'avvio e una volta al giorno. Questa copia non è stata installata da Lurkn, quindi ti avvisa soltanto.")
+    ("Look now", "Cerca ora")
+    ("Looking for a new version…", "Ricerca di una nuova versione…")
+    ("This is the newest version", "Questa è la versione più recente")
+    ("Lurkn {} is available", "Lurkn {} è disponibile")
+    ("Fetching Lurkn {}…", "Download di Lurkn {}…")
+    ("Lurkn {} is installed", "Lurkn {} è installato")
+    ("Restart", "Riavvia")
+    ("Update", "Aggiorna")
+    ("What is new", "Novità")
+    ("Later", "Più tardi")
+    ("The new version could not be installed. This one stays.", "Impossibile installare la nuova versione. Questa resta.")
+    ("The update is damaged or not signed by Lurkn. Nothing was installed.", "L'aggiornamento è danneggiato o non è firmato da Lurkn. Non è stato installato nulla.")
+    ("GitHub could not be asked. Try again later.", "Impossibile contattare GitHub. Riprova più tardi.")
 ]

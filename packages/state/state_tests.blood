@@ -973,3 +973,69 @@ test "more rights are asked for without leaving the chat, and a failure changes 
     new.hear(.LoginFailed { why: "no" })
     assert new.phase is .LoggedOut { why } && why == "no"
 }
+
+priv fn offered() -> lurkn.core.Release { lurkn.core.Release { version: "9.0.0", sha256: "", size: 1 } }
+
+/// How often GitHub is to be asked, among the pending jobs.
+priv fn looks(mut m: Model) -> u64 {
+    let n: u64 = 0
+    for j in m.take_jobs() { if j is .LookForUpdate { .. } { n += 1 } }
+    n
+}
+
+priv fn restarts(mut m: Model) -> bool {
+    for j in m.take_jobs() { if j is .Restart { return true } }
+    false
+}
+
+test "new versions are looked for once a day, and never when that is off" {
+    let m = ready()?
+    m.hear(.Tick { now_ms: 1_005_000 })
+    assert looks(mut m) == 1
+    m.hear(.Tick { now_ms: 80_000_000 })
+    assert looks(mut m) == 0
+    m.hear(.Tick { now_ms: 88_000_000 })
+    assert looks(mut m) == 1
+    m.act(.Flip { which: .Updates })
+    m.hear(.Tick { now_ms: 300_000_000 })
+    assert looks(mut m) == 0
+    // The button in the settings still looks.
+    m.act(.LookForUpdate)
+    assert looks(mut m) == 1
+}
+
+test "nothing is installed without a click, and then the new version starts" {
+    let m = ready()?
+    m.hear(.UpdateFound { release: offered() })
+    for j in m.take_jobs() { assert !(j is .TakeUpdate { .. }) }
+    m.act(.TakeUpdate)
+    m.act(.TakeUpdate)
+    let asked: u64 = 0
+    for j in m.take_jobs() { if j is .TakeUpdate { release } { asked += 1; assert release == offered() } }
+    assert asked == 1
+    m.hear(.UpdateInPlace)
+    assert restarts(mut m)
+}
+
+test "a half written message keeps the new version waiting" {
+    let m = ready()?
+    m.act(.Draft { text: "wait for" })
+    m.hear(.UpdateFound { release: offered() })
+    m.act(.TakeUpdate)
+    m.hear(.UpdateInPlace)
+    assert !restarts(mut m) && m.update is .Some(u) && u.step is .InPlace
+    m.act(.Restart)
+    assert restarts(mut m)
+}
+
+test "a failed update can be tried again, one put off stays away" {
+    let m = ready()?
+    m.hear(.UpdateFound { release: offered() })
+    m.act(.TakeUpdate)
+    m.hear(.UpdateFailed { why: "no" })
+    assert m.error == "no" && m.update is .Some(u) && u.step is .Offered
+    m.act(.PutUpdateOff)
+    let _ = m.take_jobs()
+    m.hear(.Tick { now_ms: 900_000_000 })
+    assert m.update is .None && looks(mut m) == 0
+}

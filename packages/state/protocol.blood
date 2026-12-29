@@ -22,6 +22,7 @@ pub enum Toggle {
     ChannelEvents
     Mentions
     History
+    Updates
     ShowOffline
     NotifyLive
     NotifyWhispers
@@ -78,6 +79,14 @@ pub enum Msg {
     /// `more` also asks for whispers and moderation; reading and writing chat needs neither.
     Login { more: bool }
     CancelLogin
+    /// Looks for a new version now.
+    LookForUpdate
+    /// Fetches the offered version and puts it in place of this one.
+    TakeUpdate
+    /// No update before the next start.
+    PutUpdateOff
+    /// The new version is in place and may take over.
+    Restart
     OpenActivation
     Logout
     Pick { login: str }
@@ -235,6 +244,11 @@ pub enum News {
     LoggedIn { me: lurkn.core.User, rights: bool }
     /// A login came to nothing. One for more rights leaves the session as it was.
     LoginFailed { why: str }
+    UpdateFound { release: lurkn.core.Release }
+    /// There is no newer version, or it could not be asked for.
+    NoUpdate { why: str }
+    UpdateInPlace
+    UpdateFailed { why: str }
     Follows { list: Vec<lurkn.core.FollowedChannel> }
     FollowsFailed { why: str }
     Live { streams: Vec<lurkn.core.Stream> }
@@ -290,6 +304,11 @@ pub enum Job {
     Reconnect
     Logout
     LoadGlobals
+    /// Says nothing of a failure unless the reader `asked`.
+    LookForUpdate { asked: bool }
+    TakeUpdate { release: lurkn.core.Release }
+    /// This program ends and the one now in its place starts.
+    Restart
     LoadFollows
     PollLive
     /// Emotes, badges, room state and, when the reader wants it, history.

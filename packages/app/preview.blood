@@ -81,6 +81,7 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "find", act: [.SearchDraft { text: "co" }] }
         Shot { name: "raided", act: [.Dismiss] }
         Shot { name: "agent", act: [.Dismiss] }
+        Shot { name: "update", act: [.Dismiss] }
         Shot { name: "menu", act: [.Menu { id: "m1" }] }
         Shot { name: "settings", act: [.Dismiss, .Show { panel: .Settings }] }
         Shot { name: "emotes", act: [.Show { panel: .Emotes }] }
@@ -160,6 +161,8 @@ pub fn main() -> u8 {
                 app.m.log = [x.clone() for x in app.m.log if x.id.text != "h1" && !(x.kind is .System) && !x.raw_text.contains("aaaa")]
             }
             app.m.agent_changes = if list[at].name == "agent" { [lurkn.state.AgentChange { path: "chat.fontSize", before: "13" }] } else { [] }
+            app.prefix = .Some("/home/you/.local")
+            app.m.update = if list[at].name == "update" || list[at].name == "settings-more" || list[at].name == "german-settings" { .Some(lurkn.state.Update { release: lurkn.core.Release { version: "0.2.0", sha256: "", size: 1 }, step: .Offered }) } else { .None }
             app.m.recent = [person("81", "Bonnie") ?? return 2, person("82", "Clyde") ?? return 2]
             app.m.came_from = if list[at].name == "raided" { .Some(person("77", "Alice") ?? return 2) } else { .None }
             // 823 is the width of the chat in this window, less its margins.

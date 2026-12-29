@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const FRENCH: [(str, str); 412] = [
+const FRENCH: [(str, str); 430] = [
     ("Dismiss", "Compris")
     ("Lurkn is reading", "Lurkn lit")
     (", not this stream.", ", pas ce stream.")
@@ -414,4 +414,22 @@ const FRENCH: [(str, str); 412] = [
     ("This is how your chat looks.", "Voici à quoi ressemble votre chat.")
     ("and this is a message that names you.", "et voici un message qui vous mentionne.")
     ("Recently opened", "Ouvertes récemment")
+    ("NEW VERSIONS", "NOUVELLES VERSIONS")
+    ("This is Lurkn {}", "Ceci est Lurkn {}")
+    ("Look for a new version every day", "Chercher une nouvelle version chaque jour")
+    ("Asks GitHub, on start and once a day. Nothing is installed before you agree, and only what is signed by Lurkn.", "Demande à GitHub, au démarrage et une fois par jour. Rien n'est installé sans votre accord, et seulement ce qui est signé par Lurkn.")
+    ("Asks GitHub, on start and once a day. This copy was not installed by Lurkn, so it only tells you.", "Demande à GitHub, au démarrage et une fois par jour. Cette copie n'a pas été installée par Lurkn, il vous prévient donc seulement.")
+    ("Look now", "Chercher maintenant")
+    ("Looking for a new version…", "Recherche d'une nouvelle version…")
+    ("This is the newest version", "C'est la version la plus récente")
+    ("Lurkn {} is available", "Lurkn {} est disponible")
+    ("Fetching Lurkn {}…", "Téléchargement de Lurkn {}…")
+    ("Lurkn {} is installed", "Lurkn {} est installé")
+    ("Restart", "Redémarrer")
+    ("Update", "Mettre à jour")
+    ("What is new", "Nouveautés")
+    ("Later", "Plus tard")
+    ("The new version could not be installed. This one stays.", "La nouvelle version n'a pas pu être installée. Celle-ci reste.")
+    ("The update is damaged or not signed by Lurkn. Nothing was installed.", "La mise à jour est endommagée ou n'est pas signée par Lurkn. Rien n'a été installé.")
+    ("GitHub could not be asked. Try again later.", "GitHub n'a pas pu être joint. Réessayez plus tard.")
 ]

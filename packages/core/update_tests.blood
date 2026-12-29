@@ -1,0 +1,35 @@
+namespace lurkn.core
+
+priv const SEED: [u8; 32] = [9; 32]
+priv const NOTE: str = "lurkn-update 1\nversion 0.3.0\nlinux-x86_64 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad 3\n"
+
+priv fn signed(text: str) -> str { std.text.to_hex(std.slice.to_vec(std.crypto.ed25519_sign_slice(SEED, std.bytes.of_str(text)))) }
+priv fn read(text: str, signature: str) -> Option<Release> { read_release(std.bytes.of_str(text), signature, std.crypto.ed25519_public(SEED)) }
+
+test "versions are ordered, an alpha below the finished one" {
+    let order = ["0.1.9", "0.2.0-alpha", "0.2.0-alpha.1", "0.2.0-alpha.2", "0.2.0-alpha.10", "0.2.0-beta.1", "0.2.0", "0.10.0"]
+    for i in 0..order.len() { for j in 0..order.len() { assert is_newer(order[i], order[j]) == (i > j) } }
+    for bad in ["", "1.2", "1.2.3.4", "v1.2.3", "9.9.9/../x", "9.9.9 ", "9.9.9-", "9..9", "99999999999.0.0"] { assert !is_newer(bad, "0.0.1") }
+    assert is_newer("0.0.1", VERSION) == false && is_newer("99.0.0", VERSION)
+}
+
+test "the newest tag wins, and a finished version is offered no alpha" {
+    let tags: Vec<str> = ["v0.2.0-alpha.2", "v0.3.0-alpha.1", "v0.1.2", "nightly", "v0.2.1"]
+    assert newest_version(tags, "0.2.0-alpha.1") == .Some("0.3.0-alpha.1")
+    assert newest_version(tags, "0.2.0") == .Some("0.2.1")
+    assert newest_version(tags, "0.3.0") is .None && newest_version([], "0.3.0") is .None
+}
+
+test "only a signed release is believed" {
+    assert read(NOTE, "${signed(NOTE)}\n") is .Some(r) && r.version == "0.3.0" && r.name() == "lurkn-0.3.0-linux-x86_64" && r.is_of(std.bytes.of_str("abc")) && !r.is_of(std.bytes.of_str("abd"))
+    assert read(NOTE.replace("0.3.0", "0.4.0"), signed(NOTE)) is .None
+    assert read(NOTE, "") is .None && read(NOTE, signed("x")) is .None && read(NOTE, "zz${signed(NOTE)[2..128]}") is .None
+    // The key in the program is not the key of this test.
+    assert read_release(std.bytes.of_str(NOTE), signed(NOTE), UPDATE_KEY) is .None
+}
+
+test "a signed note that says nothing useful is no release" {
+    for text in ["", "lurkn-update 2\nversion 0.3.0\n", "lurkn-update 1\nversion ../x\nlinux-x86_64 a 3\n", NOTE.replace("linux-x86_64", "mac"), NOTE.replace(" 3\n", " 999999999\n"), NOTE.replace("ba78", "")] {
+        assert read(text, signed(text)) is .None
+    }
+}

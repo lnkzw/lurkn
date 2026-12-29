@@ -1,7 +1,8 @@
 name: Release
 
 # A tag such as v0.2.0 builds the package into a draft release. Publishing the draft is a person's
-# click, after trying the download.
+# click, after trying the download and adding UPDATE and UPDATE.sig from scripts/sign.sh. The key for
+# these is not here on purpose. Without them, installed programs are not offered the release.
 on:
   push:
     tags: ['v*']

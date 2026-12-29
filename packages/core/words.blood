@@ -80,7 +80,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 412] = [
+const GERMAN: [(str, str); 430] = [
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
     (", not this stream.", ", nicht diesen Stream.")
@@ -493,4 +493,22 @@ const GERMAN: [(str, str); 412] = [
     ("This is how your chat looks.", "So sieht dein Chat aus.")
     ("and this is a message that names you.", "und das ist eine Nachricht, die dich nennt.")
     ("Recently opened", "Zuletzt geöffnet")
+    ("NEW VERSIONS", "NEUE VERSIONEN")
+    ("This is Lurkn {}", "Das ist Lurkn {}")
+    ("Look for a new version every day", "Täglich nach einer neuen Version sehen")
+    ("Asks GitHub, on start and once a day. Nothing is installed before you agree, and only what is signed by Lurkn.", "Fragt GitHub, beim Start und einmal am Tag. Installiert wird erst, wenn du zustimmst, und nur, was von Lurkn signiert ist.")
+    ("Asks GitHub, on start and once a day. This copy was not installed by Lurkn, so it only tells you.", "Fragt GitHub, beim Start und einmal am Tag. Diese Kopie hat Lurkn nicht selbst installiert, deshalb sagt es dir nur Bescheid.")
+    ("Look now", "Jetzt nachsehen")
+    ("Looking for a new version…", "Suche nach einer neuen Version …")
+    ("This is the newest version", "Das ist die neueste Version")
+    ("Lurkn {} is available", "Lurkn {} ist da")
+    ("Fetching Lurkn {}…", "Lurkn {} wird geladen …")
+    ("Lurkn {} is installed", "Lurkn {} ist installiert")
+    ("Restart", "Neu starten")
+    ("Update", "Aktualisieren")
+    ("What is new", "Was ist neu")
+    ("Later", "Später")
+    ("The new version could not be installed. This one stays.", "Die neue Version ließ sich nicht installieren. Diese bleibt.")
+    ("The update is damaged or not signed by Lurkn. Nothing was installed.", "Das Update ist beschädigt oder nicht von Lurkn signiert. Es wurde nichts installiert.")
+    ("GitHub could not be asked. Try again later.", "GitHub war nicht erreichbar. Versuch es später noch einmal.")
 ]

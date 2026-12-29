@@ -1,0 +1,26 @@
+/// Handing this process over to the program that replaced this one.
+namespace lurkn.succeed
+
+/// For `main` to provide. Texts are bytes that end with a zero; `end` is none and closes the list
+/// of arguments.
+pub extern service Exec {
+    fn unset(@ptr name: [u8]) -> i32 = "unsetenv"
+    fn exec(@ptr path: [u8], @ptr name: [u8], end: Option<std.ffi.Ptr<u8>>) -> i32 fails { std.os.Errno } = "execl"
+}
+
+/// Starts `program` in place of this process, not beside it: a service manager would end a child
+/// together with its parent. Open files, and the lock among them, close by themselves. Comes back
+/// only when that failed, and says why. `without` is a variable the new program is not to see.
+/// Nothing else may still run in this process.
+pub fn become(program: str, without: str) -> str needs { Exec } {
+    let _ = Exec.unset(closed(without))
+    let path = closed(program)
+    let _ = Exec.exec(path, path, .None) catch { e => return "$e" }
+    ""
+}
+
+priv fn closed(text: str) -> Vec<u8> {
+    let out = std.bytes.of_str(text)
+    out.push(0)
+    out
+}

@@ -19,6 +19,7 @@ pub fn main() -> u8 {
         let words = std.os.args()
         if !words.is_empty() {
             let path = lurkn.control.socket_path(dir)
+            if words[0] == "--version" { let _ = try std.sys.Stdio.write_out("lurkn ${lurkn.core.VERSION}\n"); return 0 }
             if words[0] == "ctl" { return lurkn.control.run_ctl(path, [w.clone() for w in words[1..words.len()]]) }
             if words[0] == "mcp" && words.len() == 1 { return lurkn.control.run_mcp(path) }
             std.sys.Stdio.eprintln("lurkn: starts without arguments; see lurkn ctl help")
@@ -53,6 +54,9 @@ pub fn main() -> u8 {
                 let door = lurkn.control.socket_path(dir)
                 let socket = lurkn.tray.socket_path(std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "") ?? ""
                 app.hidden = start_hidden
+                // Asked now: once replaced, a program no longer finds its own file.
+                let program = std.sys.Process.self_path() ?? ""
+                app.prefix = lurkn.host.own_prefix(program)
                 let _ = lines.files.send(.Log { at_ms: std.sys.Clock.wall().ns / 1_000_000, text: "Lurkn started" })
 
                 let code: u8 = scope {
@@ -112,7 +116,11 @@ pub fn main() -> u8 {
                 say_asked.release()
                 wanted.release_mutex()
                 lines.release()
-                code
+                if code != RESTART { return code }
+                provide { lurkn.succeed.Exec } {
+                    std.sys.Stdio.eprintln("lurkn: the new version did not start: ${lurkn.succeed.become(program, "LURKN_START_HIDDEN")}")
+                }
+                5
             }
         }
     }

@@ -34,6 +34,9 @@ cd lurkn-*-linux-x86_64
 ./install.sh            # into ~/.local; ./install.sh --remove takes it away
 ```
 
+Lurkn looks for a new version once a day and installs it when you click *Update*. The version before
+stays and starts with `~/.local/lib/lurkn/previous/bin/lurkn`.
+
 Emoji need a font with pictures, such as Noto Color Emoji (`noto-fonts-emoji`,
 `fonts-noto-color-emoji`).
 
@@ -78,7 +81,8 @@ write in chat or see whispers.
 
 ## Privacy
 
-No telemetry and no account with Lurkn. It talks to Twitch, to the three emote providers and, only
+No telemetry and no account with Lurkn. It talks to Twitch, to the three emote providers, to GitHub
+once a day for new versions (you can switch that off) and, only
 with chat history switched on, to `recent-messages.robotty.de`, which then learns which channels you
 open. Settings and whispers are in `~/.local/share/lurkn-blood`, your session is in the keyring.
 

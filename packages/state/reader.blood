@@ -149,6 +149,10 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .Stay => m.came_from = .None
         .Agents { access } => { m.settings.agents = access; settled(mut m) }
         .UndoAgent => undo_agent(mut m)
+        .LookForUpdate => look_for_update(mut m, true)
+        .TakeUpdate => take_update(mut m)
+        .PutUpdateOff => put_update_off(mut m)
+        .Restart => m.jobs.push(.Restart)
         .KeepAgent => m.agent_changes = []
         .Search => {
             m.searching = true
@@ -490,6 +494,7 @@ priv fn flip(mut m: Model, which: Toggle) {
         .AlternateRows => m.settings.chat.alternate_backgrounds = !m.settings.chat.alternate_backgrounds
         .ChannelEvents => m.settings.chat.show_channel_events = !m.settings.chat.show_channel_events
         .Mentions => m.settings.chat.highlight_mentions = !m.settings.chat.highlight_mentions
+        .Updates => { m.settings.updates.check = !m.settings.updates.check; m.next_update_ms = 0 }
         .History => m.settings.chat.history_on_join = !m.settings.chat.history_on_join
         .ShowOffline => m.settings.sidebar.show_offline = !m.settings.sidebar.show_offline
         .NotifyLive => m.settings.notifications.live = !m.settings.notifications.live

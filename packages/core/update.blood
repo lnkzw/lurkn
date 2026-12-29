@@ -1,0 +1,112 @@
+/// Which release is newer, and whether a release is genuine.
+namespace lurkn.core
+
+/// What this program is. `scripts/package.sh` refuses to build a package that says otherwise.
+pub const VERSION: str = "0.2.0-alpha.1"
+/// The public half of the key releases are signed with. Installed programs accept no other.
+pub const UPDATE_KEY: [u8; 32] = [
+    0x2a, 0xc5, 0x5e, 0xeb, 0x38, 0xb9, 0xf2, 0xf7, 0xe1, 0x7e, 0x78, 0x70, 0xa6, 0xaf, 0xe7, 0xd4,
+    0x58, 0xec, 0x17, 0x2f, 0x7e, 0x75, 0x83, 0xd9, 0x5c, 0x98, 0x76, 0xf5, 0xc6, 0xb8, 0xf0, 0xab
+]
+pub const RELEASES: str = "https://github.com/lnkzw/lurkn/releases"
+const UPDATE_HEAD: str = "lurkn-update 1"
+const UPDATE_PLATFORM: str = "linux-x86_64"
+/// The largest package Lurkn takes: some seven times what one weighs now.
+pub const MAX_PACKAGE_BYTES: u64 = 67_108_864
+
+/// A release whose signature was checked.
+@derive(Eq, Show)
+pub struct Release { pub version: str, pub sha256: str, pub size: u64 }
+
+pub fn Release.name(r: Release) -> str { "lurkn-${r.version}-$UPDATE_PLATFORM" }
+pub fn Release.page(r: Release) -> str { "$RELEASES/tag/v${r.version}" }
+
+priv struct Version { numbers: Vec<u64>, pre: Vec<str> }
+
+/// `1.2.3` or `1.2.3-alpha.4`. It becomes part of addresses and file names, so nothing else passes.
+priv fn parse_version(text: str) -> Option<Version> {
+    if text.is_empty() || text.len() > 40 { return .None }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || b == '.' || b == '-') { return .None }
+    }
+    let dash = text.find("-") ?? text.len()
+    let numbers: Vec<u64> = []
+    for part in text[0..dash].clone().split(".") { numbers.push(small_number(part.clone()) ?? return .None) }
+    if numbers.len() != 3 { return .None }
+    let pre: Vec<str> = []
+    if dash < text.len() {
+        for part in text[dash + 1..text.len()].clone().split(".") {
+            if part.is_empty() { return .None }
+            pre.push(part.clone())
+        }
+    }
+    .Some(Version { numbers, pre })
+}
+
+priv fn small_number(text: str) -> Option<u64> {
+    if text.is_empty() || text.len() > 9 { return .None }
+    for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return .None } }
+    let n: Option<u64> = try std.num.parse_u64(text)
+    n
+}
+
+/// Whether `text` is a version above `than`. What is no version is above nothing.
+pub fn is_newer(text: str, than: str) -> bool {
+    let .Some(a) = parse_version(text) else { return false }
+    let .Some(b) = parse_version(than) else { return false }
+    for i in 0..3 { if a.numbers[i] != b.numbers[i] { return a.numbers[i] > b.numbers[i] } }
+    // The finished version is above its own alphas.
+    if a.pre.is_empty() || b.pre.is_empty() { return a.pre.is_empty() && !b.pre.is_empty() }
+    let i: u64 = 0
+    while i < a.pre.len() && i < b.pre.len() {
+        if a.pre[i] != b.pre[i] {
+            return match (small_number(a.pre[i]), small_number(b.pre[i])) {
+                (.Some(x), .Some(y)) => x > y
+                (.Some(_), .None) => false
+                (.None, .Some(_)) => true
+                (.None, .None) => a.pre[i] > b.pre[i]
+            }
+        }
+        i += 1
+    }
+    a.pre.len() > b.pre.len()
+}
+
+/// The newest of the `tags` (`v1.2.3`) above `now`. Who has a finished version is offered no alpha.
+pub fn newest_version(tags: Vec<str>, now: str) -> Option<str> {
+    let best = now.clone()
+    for tag in tags {
+        if !tag.starts_with("v") { continue }
+        let version = tag[1..tag.len()].clone()
+        if version.contains("-") && !now.contains("-") { continue }
+        if is_newer(version, best) { best = version }
+    }
+    if best == now { .None } else { .Some(best) }
+}
+
+/// What the file `UPDATE` of a release says, if `signature` (in hex) is by `key`. The version is
+/// inside what is signed, so an old release cannot be handed out as a new one.
+pub fn read_release(text: [u8], signature: str, key: [u8; 32]) -> Option<Release> {
+    let raw: [u8; 64] = [0; 64]
+    if signature.trim().len() != 128 { return .None }
+    let _ = std.enc.hex_decode(signature.trim(), mut raw) ?? return .None
+    if std.crypto.ed25519_verify_bytes(key, text, raw) != .Valid { return .None }
+    let lines = [l.clone() for l in (std.text.from_utf8_lossy(text)).split("\n")]
+    if lines.len() < 3 || lines[0] != UPDATE_HEAD || !lines[1].starts_with("version ") { return .None }
+    let version = lines[1][8..lines[1].len()].clone()
+    if parse_version(version) is .None { return .None }
+    for l in lines[2..lines.len()] {
+        let words = [w.clone() for w in l.split(" ")]
+        if words.len() != 3 || words[0] != UPDATE_PLATFORM { continue }
+        let size = small_number(words[2]) ?? return .None
+        if words[1].len() != 64 || size == 0 || size > MAX_PACKAGE_BYTES { return .None }
+        return .Some(Release { version, sha256: words[1].clone(), size })
+    }
+    .None
+}
+
+/// Whether these bytes are the package the release speaks of.
+pub fn Release.is_of(r: Release, package: [u8]) -> bool {
+    package.len() == r.size && std.enc.hex_32(std.crypto.sha256(package)) == r.sha256
+}

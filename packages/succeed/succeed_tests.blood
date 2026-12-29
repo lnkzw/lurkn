@@ -1,0 +1,5 @@
+namespace lurkn.succeed
+
+test "a program that is not there takes nothing over" {
+    provide { Exec } { assert !become("/nowhere/lurkn", "LURKN_NOT_SET").is_empty() }
+}

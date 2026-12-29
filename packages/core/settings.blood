@@ -109,6 +109,11 @@ pub struct NotificationSettings {
     pub highlights: bool = false
 }
 
+/// Looking for new versions tells GitHub nothing but that somebody asks.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct UpdateSettings { pub check: bool = true }
+
 /// What the activity list takes up.
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
@@ -250,6 +255,7 @@ pub struct Settings {
     pub ignores: IgnoreSettings = IgnoreSettings {}
     pub filters: Vec<ChatFilter> = []
     pub commands: Vec<CustomCommand> = []
+    pub updates: UpdateSettings = UpdateSettings {}
 }
 
 pub const MIN_FONT_SIZE: u8 = 10

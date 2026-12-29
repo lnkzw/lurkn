@@ -76,3 +76,44 @@ test "moderation requests" {
         assert body_text(sent[2]) == r#"{"slow_mode":true,"slow_mode_wait_time":10}"#
     }
 }
+
+priv const UPDATE_SEED: [u8; 32] = [9; 32]
+
+priv fn offer(version: str, signed_version: str) needs { http.ClientStubCtrl } {
+    let note = "lurkn-update 1\nversion $signed_version\nlinux-x86_64 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad 3\n"
+    let signature = std.text.to_hex(std.slice.to_vec(std.crypto.ed25519_sign_slice(UPDATE_SEED, std.bytes.of_str(note))))
+    http.ClientStubCtrl.on_get("/repos/lnkzw/lurkn/releases", 200, "[{\"tag_name\":\"v$version\",\"draft\":false},{\"tag_name\":\"v9.9.9\",\"draft\":true}]")
+    http.ClientStubCtrl.on_get("/lnkzw/lurkn/releases/download/v$version/UPDATE", 200, note)
+    http.ClientStubCtrl.on_get("/lnkzw/lurkn/releases/download/v$version/UPDATE.sig", 200, signature)
+}
+
+test "a newer release is found and its package fetched" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        offer("0.3.0", "0.3.0")
+        let key = std.crypto.ed25519_public(UPDATE_SEED)
+        assert newer_release("0.3.0", key)? is .None
+        let .Some(r) = newer_release("0.2.0", key)? else { assert false; return }
+        http.ClientStubCtrl.on_get("/lnkzw/lurkn/releases/download/v0.3.0/${r.name()}.tar.gz", 200, "abc")
+        assert fetch_package(r)? == std.bytes.of_str("abc")
+        // Signed, but not by the key this program knows.
+        assert (try newer_release("0.2.0", lurkn.core.UPDATE_KEY)) is .Err(_)
+    }
+}
+
+test "an old release under a new name, or another package, is refused" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        offer("0.3.0", "0.2.5")
+        assert (try newer_release("0.2.0", std.crypto.ed25519_public(UPDATE_SEED))) is .Err(_)
+        let r = lurkn.core.Release { version: "0.3.0", sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", size: 3 }
+        http.ClientStubCtrl.on_get("/lnkzw/lurkn/releases/download/v0.3.0/${r.name()}.tar.gz", 200, "abd")
+        assert (try fetch_package(r)) is .Err(_)
+    }
+}
+
+test "a release without a signature is not offered" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/repos/lnkzw/lurkn/releases", 200, r#"[{"tag_name":"v0.3.0"}]"#)
+        http.ClientStubCtrl.on_get("/lnkzw/lurkn/releases/download/v0.3.0/UPDATE", 404, "")
+        assert newer_release("0.2.0", lurkn.core.UPDATE_KEY)? is .None
+    }
+}

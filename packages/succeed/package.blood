@@ -1,0 +1,8 @@
+/// One way into C: this process becomes the new version. A package of its own, so that no other
+/// one may call into C for it.
+Package {
+    name: "lurkn.succeed"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi { symbols: ["execl", "unsetenv"] }
+}

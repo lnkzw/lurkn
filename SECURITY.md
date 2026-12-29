@@ -35,6 +35,19 @@ asked for only by the second login button.
 Twitch; 7TV, BetterTTV and FrankerFaceZ for emotes; and `recent-messages.robotty.de` only with
 chat history switched on, which tells that service which channels you open.
 
+GitHub, on start and once a day, for new versions. It learns your address and nothing else about
+you. *Settings → Account and system* switches it off.
+
+## Updates
+
+Nothing is installed before you click *Update*. Lurkn then takes only a package whose signature
+(Ed25519) fits the key built into it, and only a version above its own. Neither a flaw in TLS nor
+someone else's access to the GitHub repository is enough to pass off another program. The check
+itself uses Blood's unaudited cryptography. The version before stays in `~/.local/lib/lurkn/previous`.
+
+The private key is not in this repository or in its automation. Copies from a package manager are
+never replaced; Lurkn only tells you there.
+
 ## What it serves on this computer
 
 Both are off by default and listen on `127.0.0.1` only. Both refuse requests whose `Host` is

@@ -24,6 +24,9 @@ fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
     }
 }
 
+/// What the loop ends with when the version now in place is to take over.
+const RESTART: u8 = 100
+
 fn window_loop(
     mut app: App, dir: str, lines: Lines
     wanted: std.sync.Shared<std.sync.Mutex<lurkn.net.Wanted>>, round: std.sync.Atomic<u64>
@@ -72,7 +75,7 @@ fn window_loop(
             changed = true
         }
         let jobs = app.m.take_jobs()
-        for job in jobs { hand_out(mut app, job, lines, mut pages, wanted, round, mut r) }
+        for job in jobs { hand_out(mut app, dir, job, lines, mut pages, wanted, round, mut r) }
         if app.stirred || changed || !jobs.is_empty() {
             app.stirred = false
             app.in_file = lurkn.host.secret_place(dir) is .File
@@ -95,7 +98,7 @@ fn window_loop(
             if !app.hidden && advance(mut app, mut r) { r.invalidate(.Main) }
         }
     }
-    0
+    if app.restart { RESTART } else { 0 }
 }
 
 /// A window beside the main one. Its first title names its class, so that a window manager can
@@ -427,7 +430,7 @@ fn serve_window(app: App, mut pages: Pages, lines: Lines) {
 fn shown_log(app: App) -> Vec<lurkn.core.ChatMessage> { [m.clone() for m in app.m.log if app.m.shows(m)] }
 
 fn hand_out(
-    mut app: App, job: lurkn.state.Job, lines: Lines, mut pages: Pages
+    mut app: App, dir: str, job: lurkn.state.Job, lines: Lines, mut pages: Pages
     wanted: std.sync.Shared<std.sync.Mutex<lurkn.net.Wanted>>, round: std.sync.Atomic<u64>, mut r: ui.app.Runner<Win, Ui>
 ) needs { ui.WindowHost, lurkn.net.Session, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
     match job {
@@ -485,6 +488,8 @@ fn hand_out(
             app.m.hear(.Browsers { list })
         }
         .LoadFonts | .Log | .LoadLog | .OpenLog => { let _ = lines.files.send(job.clone()) }
+        .TakeUpdate { release } => if app.prefix is .Some(prefix) { let _ = lines.work.send(.Update { dir: dir.clone(), prefix: prefix.clone(), release: release.clone() }) }
+        .Restart => { app.restart = true; r.request_quit() }
         .TestOverlay { name } => if pages.overlay {
             if test_line(name, std.sys.Clock.wall().ns / 1_000_000) is .Some(line) { let _ = lines.overlay_news.send(.Messages([line.clone()])) }
         }

@@ -8,10 +8,11 @@
 | `wire` | parses EventSub, chat history and the emote providers | nothing |
 | `state` | the whole app state and every rule about it | nothing |
 | `net` | login, Helix, providers, the EventSub connection | network, clock, random |
-| `host` | keyring, files, browsers, notifications | files, processes, environment |
+| `host` | keyring, files, browsers, notifications, installing an update | files, processes, environment |
 | `pages` | the synced window and the OBS overlay | network, clock, random |
 | `control` | the socket for scripts and agents, `lurkn ctl`, `lurkn mcp` | files, sockets, standard streams |
 | `tray` | the tray icon and its menu over D-Bus | the session bus's socket, clock |
+| `succeed` | hands the process over to an updated program | two C functions |
 | `app` | the window, the tasks, `main` | all of the above, and the GPU |
 
 Dependencies point one way: `core` ← `wire` ← `state`, `core` ← `host`, and `app` on top. The

@@ -198,3 +198,40 @@ test "the font for text fields has a gap for every emoji and keeps its letters" 
         assert with_gaps([1u8, 2, 3]) is .None
     }
 }
+
+test "only a copy that install.sh laid out replaces itself" {
+    provide { std.sys.MemFs } {
+        for dir in ["/h/.local/bin", "/h/.local/lib/lurkn", "/usr/bin", "/usr/lib/lurkn", "/h/.local/lib/lurkn/previous/bin", "/h/.local/lib/lurkn/previous/lib/lurkn", "/x/bin"] { std.sys.Fs.make_dir_all(dir)? }
+        for p in ["/h/.local", "/usr", "/h/.local/lib/lurkn/previous"] { std.sys.Fs.write("$p/lib/lurkn/libwgpu_native.so", [])? }
+        assert own_prefix("/h/.local/bin/lurkn") == .Some("/h/.local")
+        assert !std.sys.Fs.exists("/h/.local/bin/.lurkn-probe")?
+        for other in ["/usr/bin/lurkn", "/h/.local/lib/lurkn/previous/bin/lurkn", "/x/bin/lurkn", "/h/dev/build/lurkn", ""] { assert own_prefix(other) is .None }
+    }
+}
+
+/// Packs a program that says `says` like a release, installs it over an old one and tells what is there then.
+priv fn try_update(root: str, says: str) -> (bool, str, str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    if std.sys.Fs.exists(root)? { std.sys.Fs.remove_tree(root)? }
+    let r = lurkn.core.Release { version: "0.3.0", sha256: "", size: 1 }
+    let made = r#"set -e; cd "$1"; n=lurkn-0.3.0-linux-x86_64; mkdir -p $n/bin data prefix/bin
+printf '#!/bin/sh\necho %s\n' "$2" >$n/bin/lurkn; chmod +x $n/bin/lurkn; echo old >prefix/bin/lurkn
+printf 'cp "$(dirname "$0")/bin/lurkn" "$PREFIX/bin/lurkn"; echo "$1" >"$PREFIX/how"\n' >$n/install.sh; tar -czf p.tar.gz $n"#
+    std.sys.Fs.make_dir_all(root)?
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", made, "sh", root.clone(), says.clone()]
+    let _ = std.sys.Process.run(cmd)?
+    let ok = (try install_update("$root/data", "$root/prefix", r, std.sys.Fs.read("$root/p.tar.gz")?)) is .Ok
+    assert !std.sys.Fs.exists("$root/data/update")?
+    (ok, std.sys.Fs.read_text("$root/prefix/bin/lurkn")?, std.sys.Fs.read_text("$root/prefix/how") ?? "")
+}
+
+test "an update replaces the program, unless it does not start as what it claims to be" {
+    provide { std.sys.Host } {
+        let root = "/tmp/lurkn-update-test-${std.sys.Process.pid()}"
+        let (ok, program, how) = try_update(root, "lurkn 0.3.0")?
+        assert ok && program.contains("echo lurkn 0.3.0") && how == "--replace\n"
+        let (bad, kept, untouched) = try_update(root, "lurkn 0.1.0")?
+        assert !bad && kept == "old\n" && untouched.is_empty()
+        std.sys.Fs.remove_tree(root)?
+    }
+}

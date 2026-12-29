@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const SPANISH: [(str, str); 412] = [
+const SPANISH: [(str, str); 430] = [
     ("Dismiss", "Entendido")
     ("Lurkn is reading", "Lurkn lee")
     (", not this stream.", ", no este stream.")
@@ -414,4 +414,22 @@ const SPANISH: [(str, str); 412] = [
     ("This is how your chat looks.", "Así se ve tu chat.")
     ("and this is a message that names you.", "y este es un mensaje que te menciona.")
     ("Recently opened", "Abiertos recientemente")
+    ("NEW VERSIONS", "NUEVAS VERSIONES")
+    ("This is Lurkn {}", "Esto es Lurkn {}")
+    ("Look for a new version every day", "Buscar una versión nueva cada día")
+    ("Asks GitHub, on start and once a day. Nothing is installed before you agree, and only what is signed by Lurkn.", "Pregunta a GitHub, al iniciar y una vez al día. No se instala nada sin tu permiso, y solo lo que está firmado por Lurkn.")
+    ("Asks GitHub, on start and once a day. This copy was not installed by Lurkn, so it only tells you.", "Pregunta a GitHub, al iniciar y una vez al día. Esta copia no la instaló Lurkn, así que solo te avisa.")
+    ("Look now", "Buscar ahora")
+    ("Looking for a new version…", "Buscando una versión nueva…")
+    ("This is the newest version", "Es la versión más reciente")
+    ("Lurkn {} is available", "Lurkn {} está disponible")
+    ("Fetching Lurkn {}…", "Descargando Lurkn {}…")
+    ("Lurkn {} is installed", "Lurkn {} está instalado")
+    ("Restart", "Reiniciar")
+    ("Update", "Actualizar")
+    ("What is new", "Novedades")
+    ("Later", "Más tarde")
+    ("The new version could not be installed. This one stays.", "No se pudo instalar la versión nueva. Se queda esta.")
+    ("The update is damaged or not signed by Lurkn. Nothing was installed.", "La actualización está dañada o no está firmada por Lurkn. No se instaló nada.")
+    ("GitHub could not be asked. Try again later.", "No se pudo consultar GitHub. Inténtalo más tarde.")
 ]

@@ -57,3 +57,9 @@
     Google counts the limit for the whole app and wants one project per app, so every reader would
     need a key of their own, which lasts five hours a day; messages came 10 to 30 seconds late.
     Lurkn's own server would solve it, but Lurkn stays a program that needs nobody's upkeep.
+20. **Lurkn replaces itself, but only with what we signed.** Blood's TLS is unaudited, so an update
+    is believed for its Ed25519 signature, not for where it came from. The signed file names version
+    and checksum, so an old release cannot pass for a new one. The key is with whoever releases, not
+    in CI: a stolen GitHub account cannot reach installed programs. `install.sh` does the replacing,
+    as for the first install, and the new program takes over the process, because a service manager
+    would end a child with its parent. That one call into C is all that `succeed` holds.

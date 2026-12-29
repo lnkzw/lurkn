@@ -58,6 +58,10 @@ pub struct App {
     turned: f32 = 0.0
     /// What the synced window proves itself with. A credential: never shown or logged.
     page_token: str = ""
+    /// Where a new version goes. Without it, a package manager looks after this program.
+    prefix: Option<str> = .None
+    /// The loop ends so that the new version can start.
+    restart: bool = false
     /// The message the pointer was last over.
     over: str = ""
     /// The sign under the pointer: what it is called, and where it is.
@@ -376,6 +380,7 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
                 press(mut v, "stay", "Stay here", .Quiet, l, .Stay)
             }
         }
+        update_line(mut v, app, l)
         let changed = m.agent_paths()
         if !changed.is_empty() {
             v.row("agents", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
@@ -400,6 +405,25 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
         if !m.error.is_empty() {
             v.col("error", ui.Box { pad: ui.Insets.xy(PAD, 4.0) }) { mut v => say(mut v, "why", l.t(m.error), l.p.warn, 12.5, 0) }
         }
+    }
+}
+
+/// A new version, and what can be done about it.
+fn update_line(mut v: ui.View<Ui>, app: App, l: Look) {
+    let .Some(u) = app.m.update else { return }
+    let version = u.release.version.clone()
+    v.row("update", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+        let what = match u.step {
+            .Offered => l.t("Lurkn $version is available")
+            .Fetching => l.t("Fetching Lurkn $version…")
+            .InPlace => l.t("Lurkn $version is installed")
+        }
+        say_line(mut v, "what", what, l.p.text, 12.5, 0, .Fill)
+        if u.step is .Fetching { return }
+        if u.step is .InPlace { button(mut v, "restart", "Restart", l, .Restart) } else {
+            if app.prefix is .Some { button(mut v, "take", "Update", l, .TakeUpdate) } else { button(mut v, "read", "What is new", l, .OpenUrl { url: u.release.page() }) }
+        }
+        press(mut v, "later", "Later", .Quiet, l, .PutUpdateOff)
     }
 }
 

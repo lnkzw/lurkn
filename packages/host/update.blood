@@ -1,0 +1,49 @@
+/// Putting a new version where the running one is.
+namespace lurkn.host
+
+/// The folder this program is installed in, if it may replace itself: laid out as `install.sh`
+/// does it, and ours to write. A package manager's copy is neither.
+pub fn own_prefix(program: str) -> Option<str> needs { std.sys.Fs } {
+    if !program.ends_with("/bin/lurkn") { return .None }
+    let prefix = program[0..program.len() - "/bin/lurkn".len()].clone()
+    if prefix.is_empty() || prefix == "/usr" || prefix == "/usr/local" || prefix.ends_with("/lib/lurkn/previous") { return .None }
+    if !(std.sys.Fs.exists("$prefix/lib/lurkn/libwgpu_native.so") ?? false) { return .None }
+    for dir in ["$prefix/bin", "$prefix/lib/lurkn"] {
+        let probe = "$dir/.lurkn-probe"
+        if (try std.sys.Fs.write_atomic(probe, [])) is .Err { return .None }
+        let _ = try std.sys.Fs.remove(probe)
+    }
+    .Some(prefix)
+}
+
+/// Unpacks a checked package, lets it say its version, which shows that it starts here, and has
+/// its own `install.sh` replace the program. That keeps the version before.
+pub fn install_update(dir: str, prefix: str, r: lurkn.core.Release, package: Vec<u8>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let work = "$dir/update"
+    if std.sys.Fs.exists(work)? { std.sys.Fs.remove_tree(work)? }
+    std.sys.Fs.create_dir_mode(work, 0o700)?
+    let done = try unpack_and_install(work, prefix, r, package)
+    let _ = try std.sys.Fs.remove_tree(work)
+    done?
+}
+
+priv fn unpack_and_install(work: str, prefix: str, r: lurkn.core.Release, package: Vec<u8>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let file = "$work/package.tar.gz"
+    std.sys.Fs.write(file, package.clone())?
+    let _ = quietly(["tar", "-xzf", file, "-C", work.clone(), "--no-same-owner"])?
+    let fresh = "$work/${r.name()}"
+    let says = quietly(["$fresh/bin/lurkn", "--version"])?
+    if says.trim() != "lurkn ${r.version}" { fail std.sys.io(.Invalid, "$fresh/bin/lurkn") }
+    let _ = quietly(["env", "PREFIX=$prefix", "sh", "$fresh/install.sh", "--replace"])?
+}
+
+priv fn quietly(argv: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.argv_command(argv)
+    cmd.stdout = .Capture
+    std.sys.timeout(mut cmd, 60_000_000_000)
+    let out = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.Nonzero { .. } => fail std.sys.io(.Invalid, argv[0])
+        e => fail e
+    }
+    out.stdout.clone()
+}
