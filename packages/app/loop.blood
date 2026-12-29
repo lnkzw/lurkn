@@ -289,7 +289,6 @@ needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
             }
             pages.opening = false
         }
-        .Font(step) => app.m.hear(.PageFont { bigger: step is .Bigger })
         .Ended { reason } => {
             pages.watching = false
             pages.watch_url = ""
@@ -396,16 +395,24 @@ fn watch(app: App, login: lurkn.core.Login, mut pages: Pages, lines: Lines) need
         open_window(url, app.m.settings.browser, lines.inbox)
         return
     }
+    serve_window(app, mut pages, lines)
+    pages.opening = true
+    let _ = lines.watch_news.send(.Channel(login.clone()))
+}
+
+/// The port of the synced window, next to the overlay's default.
+const WINDOW_PORT: u16 = 7374
+
+/// Serves the synced window, unless it is served already.
+fn serve_window(app: App, mut pages: Pages, lines: Lines) {
     if !pages.watching {
         pages.watching = true
-        let _ = lines.watch.send(PageOrder { kind: .Watch, settings: app.m.settings.clone(), palette: look_of(app.m).p })
+        let _ = lines.watch.send(PageOrder { kind: .Watch { port: WINDOW_PORT, token: app.page_token.clone() }, settings: app.m.settings.clone(), palette: look_of(app.m).p })
         if app.m.channel is .Some(c) {
             let _ = lines.watch_news.send(.Reading(.Some(c.channel.user.login.clone())))
             let _ = lines.watch_news.send(.History(shown_log(app)))
         }
     }
-    pages.opening = true
-    let _ = lines.watch_news.send(.Channel(login.clone()))
 }
 
 fn shown_log(app: App) -> Vec<lurkn.core.ChatMessage> { [m.clone() for m in app.m.log if app.m.shows(m)] }
@@ -426,6 +433,8 @@ fn hand_out(
             if on && !pages.listening {
                 if app.m.me is .Some(me) {
                     pages.listening = true
+                    // A window left open by the last run connects again by itself.
+                    if app.m.settings.browser.sync_window { serve_window(app, mut pages, lines) }
                     let whispers = lurkn.net.Session.granted(lurkn.core.WHISPER_SCOPES)
                     let _ = lines.chat.send(ChatOrder { me: me.id.clone(), whispers })
                 }

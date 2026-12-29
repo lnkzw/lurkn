@@ -499,7 +499,6 @@ priv fn flip(mut m: Model, which: Toggle) {
         .NewWindow => m.settings.browser.new_window = !m.settings.browser.new_window
         .PlayerPage => m.settings.browser.page = if m.settings.browser.page is .Player { .Channel } else { .Player }
         .SyncWindow => m.settings.browser.sync_window = !m.settings.browser.sync_window
-        .SyncOverlayChat => m.settings.browser.sync_chat_layout = if m.settings.browser.sync_chat_layout is .Overlay { .Sidebar } else { .Overlay }
         .FollowChat => m.settings.browser.follow_chat = !m.settings.browser.follow_chat
         .OwnProfile => {
             m.settings.browser.own_profile = !m.settings.browser.own_profile

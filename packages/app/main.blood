@@ -182,5 +182,5 @@ fn start_app(dir: str) -> App needs { std.sys.Env, std.sys.Fs, std.sys.Random } 
     for i in 0..16 { key_bytes[i] = seed[i] }
     let model = lurkn.state.Model.new(std.crypto.SipKey.from_bytes(key_bytes), settings, cache.follows.clone(), cache.last_channel, lurkn.host.load_whispers(dir))
     if !old.is_empty() { model.hear(.OldWhispers { list: old }) }
-    App { m: model, pictures: Map.new() }
+    App { m: model, pictures: Map.new(), page_token: lurkn.host.page_token(dir, std.text.to_hex(std.sys.Random.bytes(16)?)) }
 }

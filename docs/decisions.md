@@ -41,3 +41,7 @@
 14. **The log holds no chat.** It notes starts, the connection and failures, in the data folder that
     only the reader's account can open. `core.redact` runs where the file is written, so no caller
     can forget it.
+15. **Nothing floats over the player.** Twitch does not allow it and may refuse to play. Chat in the
+    synced window is a column beside it, with its own look, kept by the browser and not by Lurkn.
+16. **The window's port and token last.** That trades a token of one session for a window that
+    connects again by itself. What it grants shrank to reading.

@@ -55,7 +55,6 @@ pub fn Model.hear(mut m: Model, news: News) {
             if m.popout is .Some(p) && p.who.id == card.user.id { m.popout = .Some(Popout { who: p.who.clone(), profile: .Some(card.clone()) }) }
         }
         .Failed { why } => { m.sending = false; m.searching = false; m.error = why.clone() }
-        .PageFont { bigger } => font_step(mut m, bigger)
         .OverlayAt { url } => m.overlay_url = url.clone()
         .Focus { on } => {
             if !on { stop_reading(mut m) }

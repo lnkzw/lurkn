@@ -34,10 +34,6 @@ pub enum LaunchMode { Normal, App, Kiosk }
 @std.Json(rename_all: "camelCase")
 pub enum StreamPage { Channel, Player }
 
-@derive(Copy, Eq, Show, std.Json)
-@std.Json(rename_all: "camelCase")
-pub enum SyncChatLayout { Sidebar, Overlay }
-
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "kind", rename_all: "camelCase", rename_all_fields: "camelCase")
 pub enum BrowserChoice { System, Installed { id: str }, Command { line: str } }
@@ -50,7 +46,6 @@ pub struct BrowserSettings {
     pub new_window: bool = false
     pub page: StreamPage = .Channel
     pub sync_window: bool = false
-    pub sync_chat_layout: SyncChatLayout = .Sidebar
     pub follow_chat: bool = false
     /// Streams open in a browser profile that belongs to Lurkn, with a Twitch login of its own.
     pub own_profile: bool = false

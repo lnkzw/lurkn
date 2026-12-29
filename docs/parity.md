@@ -20,7 +20,11 @@ picture of the stream for a channel of the list · menu on a right click on a me
 the pointer and copying it · every part of a rule in the settings: colour, regular expression, case,
 notification, replacement, filter names, highlighted chatters and badges · every option of the
 overlay, with test message and preview · word of your own stream and following it · kinds of activity
-· the original's keyboard shortcuts and a list of them · a log without credentials. Beyond the original: a browser profile of Lurkn's own for streams, and the whole window in German, French, Spanish, Italian and Russian.
+· the original's keyboard shortcuts and a list of them · a log without credentials. Beyond the original: a browser profile of Lurkn's own for streams, and the whole window in German,
+French, Spanish, Italian and Russian · drafts, reading place and chat of the last channels kept ·
+activity of all of them · a way back after a raid · a list that turns into pictures in a narrow
+window · settings with a search · chat in the synced window with a look of its own, links and a
+connection that returns after a restart.
 
 ## Missing because of the platform
 
@@ -33,6 +37,10 @@ overlay, with test message and preview · word of your own stream and following 
 | Windows and macOS | not tried; `host` is written for Linux |
 | Fonts of a theme file | Blood's `ui` cannot replace its built-in faces. The font settings set chat and header; a theme that names fonts gets a line saying so. |
 | Hiding scrollbars or the title bar | Blood's `ui` draws no scrollbars, and the window has no title bar of its own to hide |
+
+## Left out on purpose
+
+- Chat floating over the video in the synced window, see [decisions.md](decisions.md) 15
 
 ## Missing because it was not ported
 

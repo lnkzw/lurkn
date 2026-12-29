@@ -35,9 +35,11 @@ chat history switched on, which tells that service which channels you open.
 Both are off by default and listen on `127.0.0.1` only. Both refuse requests whose `Host` is
 not a loopback name, against DNS rebinding.
 
-- **The synced window**: a random port and a 128-bit token, new each start and required on
-  every request. The address with the token is on the browser's command line, so other programs
-  of your account can see it. It grants reading the page and changing one font size.
+- **The synced window**: port 7374 and a 128-bit token, required on every request. Both stay the
+  same, so that a window left open finds Lurkn after a restart. The token is in `window.key` in
+  the data folder, for your account only; delete the file for a new one. The address with it is on
+  the browser's command line and in its history, so other programs of your account can see it. It
+  grants reading the page and nothing else.
 - **The OBS overlay**: a fixed port and no token. It shows chat that is public anyway.
 
 ## Untrusted text

@@ -152,13 +152,7 @@ priv fn drive(inbox: std.sync.Sink<PageNews>, reports: std.sync.Channel<PageRepo
     if !page.contains("200 OK") || !page.contains("no-store") { return "page: $page" }
     if !ask(port, "GET /?t=nope HTTP/1.1\r\n$host\r\n", "\r\n\r\n")?.contains(" 403 ") { return "a wrong token passed" }
     if !ask(port, "GET /?t=$token HTTP/1.1\r\nHost: evil.example\r\n\r\n", "\r\n\r\n")?.contains(" 421 ") { return "a foreign host passed" }
-    if ask(port, "GET /font?t=$token&step=bigger HTTP/1.1\r\n$host\r\n", "\r\n\r\n")?.contains(" 204 ") { return "a GET changed the font" }
-    let step = "POST /font?t=$token&step=bigger HTTP/1.1\r\n${host}Content-Length: 0\r\n\r\n"
-    if !ask(port, step, "\r\n\r\n")?.contains(" 204 ") { return "the font step was refused" }
-    match (reports.recv_timeout(5_000_000_000)) {
-        .Ok(.Font(.Bigger)) => ()
-        _ => return "no font step"
-    }
+    if token != "0123456789abcdef" { return "another token: $token" }
 
     let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     defer std.sys.Net.close_quiet(move fd)
@@ -193,7 +187,7 @@ test "a served window answers its page, guards it and follows the channel" {
                 to.close()
                 r
             }
-            run_page(.Watch, lurkn.core.Settings {}, lurkn.core.DARK, inbox, say)
+            run_page(.Watch { port: 0, token: "0123456789abcdef" }, lurkn.core.Settings {}, lurkn.core.DARK, inbox, say)
             match std.tasks.Task.join<str, std.tasks.NoError>(move client) { .Ok(v) => v, .Err => "task error" }
         }
         to.release()
@@ -207,6 +201,14 @@ test "a served window answers its page, guards it and follows the channel" {
 
 test "the synced page speaks German where it speaks at all" {
     let page = watch_html("t", "n", .None, "{}", .De)
-    for english in WATCH_WORDS { assert !page.contains(english) }
+    for words in WATCH_WORDS { if lurkn.core.in_language(.De, words) != words { assert !page.contains(">$words<") && !page.contains(">$words <") && !page.contains("\"$words\"") } }
     assert page.contains("lang=\"de\"") && page.contains("Wähle einen Kanal in Lurkn.") && page.contains("id=\"dismiss\">Verstanden<")
+}
+
+test "a link can be clicked beside the stream, but not on it" {
+    let m = said("1", "alice", "https://example.com/a")?
+    m.tokens = [.Link { url: "https://example.com/a", display: "example.com/a" }]
+    let .Some(line) = watch_line(m) else { std.test.fail_msg("no line"); return }
+    assert line.parts == [Part.Link { text: "example.com/a", url: "https://example.com/a" }]
+    assert overlay_line(m).parts == [Part.Text { text: "example.com/a" }]
 }

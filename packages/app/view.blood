@@ -54,6 +54,8 @@ pub struct App {
     typing: bool = false
     /// What the wheel has turned since the last whole message.
     turned: f32 = 0.0
+    /// What the synced window proves itself with. A credential: never shown or logged.
+    page_token: str = ""
     /// The message the pointer was last over.
     over: str = ""
     /// The sign under the pointer: what it is called, and where it is.

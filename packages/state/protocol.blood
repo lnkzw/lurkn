@@ -37,7 +37,6 @@ pub enum Toggle {
     NewWindow
     PlayerPage
     SyncWindow
-    SyncOverlayChat
     FollowChat
     OwnProfile
     Overlay
@@ -248,7 +247,6 @@ pub enum News {
     StartedAgain
     /// Something the reader asked for did not work.
     Failed { why: str }
-    PageFont { bigger: bool }
     OverlayAt { url: str }
     Browsers { list: Vec<BrowserOption> }
     /// The families installed here.

@@ -1,8 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const RUSSIAN: [(str, str); 392] = [
-    ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn больше не запущен, поэтому это окно за ним не следует. Стрим продолжается.")
+const RUSSIAN: [(str, str); 398] = [
     ("Dismiss", "Понятно")
     ("Lurkn is reading", "Lurkn читает")
     (", not this stream.", ", а не этот стрим.")
@@ -123,7 +122,6 @@ const RUSSIAN: [(str, str); 392] = [
     ("BROWSER FOR STREAMS", "БРАУЗЕР ДЛЯ СТРИМОВ")
     ("WATCHING", "ПРОСМОТР")
     ("One window that follows the channel", "Одно окно, которое следует за каналом")
-    ("Its chat floats over the video", "Чат в нём поверх видео")
     ("Player only", "Только плеер")
     ("New browser window", "Новое окно браузера")
     ("Watching opens the chat too", "Просмотр открывает и чат")
@@ -197,8 +195,6 @@ const RUSSIAN: [(str, str); 392] = [
     ("Pick a channel in Lurkn.", "Выберите канал в Lurkn.")
     ("Hide chat", "Скрыть чат")
     ("Show chat", "Показать чат")
-    ("Drag to move chat", "Перетащите, чтобы переместить чат")
-    ("Drag to move · resize at the corner", "Перетащите для перемещения · размер меняется за угол")
     ("Slow down: Twitch allows {} messages in 30 seconds", "Помедленнее: Twitch разрешает сообщений за 30 секунд: {}")
     ("Twitch is rate limiting us. Try again in {}s.", "Twitch ограничил запросы. Попробуйте снова через {} с.")
     ("Twitch ended the {} subscription ({}).", "Twitch завершил подписку {} ({}).")
@@ -394,4 +390,14 @@ const RUSSIAN: [(str, str); 392] = [
     ("ACCOUNT", "АККАУНТ")
     ("KEYBOARD", "КЛАВИАТУРА")
     ("Refresh who is live", "Обновить, кто в эфире")
+    ("Customize chat", "Настроить чат")
+    ("Lurkn is not running. The stream keeps playing, and chat returns once Lurkn is back.", "Lurkn не запущен. Стрим продолжается, а чат вернётся вместе с Lurkn.")
+    ("Only for this browser. Lurkn itself stays as it is.", "Только для этого браузера. Сам Lurkn не меняется.")
+    ("Own font…", "Свой шрифт…")
+    ("Font name", "Название шрифта")
+    ("Font size", "Размер шрифта")
+    ("Chat width", "Ширина чата")
+    ("Chat on the left", "Чат слева")
+    ("As in Lurkn", "Как в Lurkn")
+    ("Font", "Шрифт")
 ]

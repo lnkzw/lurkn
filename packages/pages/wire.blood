@@ -11,6 +11,7 @@ pub enum Part {
     Text { text: str }
     Emote { name: str, url: str, aspect: Vec<u32>, zero_width: bool }
     Mention { text: str }
+    Link { text: str, url: str }
 }
 
 /// One line in the synced window. Every string is untrusted; the page only assigns them to
@@ -71,8 +72,8 @@ priv fn parts_of(m: lurkn.core.ChatMessage, large: bool) -> Vec<Part> {
     for token in m.tokens {
         match token {
             .Text { text } => out.push(.Text { text: text.clone() })
-            // Nobody clicks a link on a stream or across the room; its text is what it is.
-            .Link { display, .. } => out.push(.Text { text: display.clone() })
+            // Nobody clicks a link on a stream.
+            .Link { url, display } => out.push(if large { .Text { text: display.clone() } } else { .Link { text: display.clone(), url: url.clone() } })
             .Mention { display, .. } => out.push(.Mention { text: if large { "@$display" } else { display.clone() } })
             .Emote { emote } => {
                 let medium = emote.url_2x.clone() ?? emote.url_1x.clone()
@@ -151,7 +152,6 @@ pub struct WatchLook {
     pub alternate: bool
     pub channel_events: bool
     pub replies: bool
-    pub chat_overlay: bool
 }
 
 pub fn watch_look(s: lurkn.core.Settings, p: lurkn.core.Palette) -> WatchLook {
@@ -163,7 +163,6 @@ pub fn watch_look(s: lurkn.core.Settings, p: lurkn.core.Palette) -> WatchLook {
         font_size: s.chat.font_size, timestamps: s.chat.show_timestamps, badges: s.chat.show_badges
         emote_scale: s.chat.emote_size.scale(), alternate: s.chat.alternate_backgrounds
         channel_events: s.chat.show_channel_events, replies: true
-        chat_overlay: s.browser.sync_chat_layout is .Overlay
     }
 }
 

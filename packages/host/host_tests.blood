@@ -150,3 +150,15 @@ test "whispers of an original are read as they were" {
         assert read_whispers("/none.sqlite") is .None
     }
 }
+
+test "the synced window's token is kept, private, and replaced when it is damaged" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        let first = "0123456789abcdef0123456789abcdef"
+        let second = "fedcba9876543210fedcba9876543210"
+        assert page_token("/d", first) == first
+        assert page_token("/d", second) == first
+        std.sys.Fs.write_atomic("/d/window.key", "short")?
+        assert page_token("/d", second) == second && page_token("/d", first) == second
+    }
+}

@@ -1,8 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const ITALIAN: [(str, str); 392] = [
-    ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn non è più in esecuzione, quindi questa finestra non lo segue più. Lo stream continua.")
+const ITALIAN: [(str, str); 398] = [
     ("Dismiss", "Ho capito")
     ("Lurkn is reading", "Lurkn legge")
     (", not this stream.", ", non questo stream.")
@@ -123,7 +122,6 @@ const ITALIAN: [(str, str); 392] = [
     ("BROWSER FOR STREAMS", "BROWSER PER GLI STREAM")
     ("WATCHING", "VISIONE")
     ("One window that follows the channel", "Una finestra che segue il canale")
-    ("Its chat floats over the video", "La sua chat fluttua sul video")
     ("Player only", "Solo il player")
     ("New browser window", "Nuova finestra del browser")
     ("Watching opens the chat too", "Guardare apre anche la chat")
@@ -197,8 +195,6 @@ const ITALIAN: [(str, str); 392] = [
     ("Pick a channel in Lurkn.", "Scegli un canale in Lurkn.")
     ("Hide chat", "Nascondi la chat")
     ("Show chat", "Mostra la chat")
-    ("Drag to move chat", "Trascina per spostare la chat")
-    ("Drag to move · resize at the corner", "Trascina per spostare · ridimensiona dall'angolo")
     ("Slow down: Twitch allows {} messages in 30 seconds", "Rallenta: Twitch consente {} messaggi in 30 secondi")
     ("Twitch is rate limiting us. Try again in {}s.", "Twitch ci sta limitando. Riprova tra {} s.")
     ("Twitch ended the {} subscription ({}).", "Twitch ha terminato la sottoscrizione {} ({}).")
@@ -394,4 +390,14 @@ const ITALIAN: [(str, str); 392] = [
     ("ACCOUNT", "ACCOUNT")
     ("KEYBOARD", "TASTIERA")
     ("Refresh who is live", "Aggiorna chi è live")
+    ("Customize chat", "Personalizza la chat")
+    ("Lurkn is not running. The stream keeps playing, and chat returns once Lurkn is back.", "Lurkn non è in esecuzione. Lo stream continua e la chat torna quando torna Lurkn.")
+    ("Only for this browser. Lurkn itself stays as it is.", "Solo per questo browser. Lurkn resta com'è.")
+    ("Own font…", "Altro carattere…")
+    ("Font name", "Nome del carattere")
+    ("Font size", "Dimensione testo")
+    ("Chat width", "Larghezza chat")
+    ("Chat on the left", "Chat a sinistra")
+    ("As in Lurkn", "Come in Lurkn")
+    ("Font", "Carattere")
 ]

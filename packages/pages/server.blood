@@ -4,15 +4,13 @@
 namespace lurkn.pages
 
 pub enum PageKind {
-    /// The synced window: a free port and a fresh token for every session.
-    Watch
+    /// The synced window. Port and token stay the same, so an open window finds the next Lurkn; if
+    /// another program has the port, a free one serves until the next start.
+    Watch { port: u16, token: str }
     /// The OBS overlay: a fixed port and no token, because OBS keeps the address in a saved
     /// scene and everything the page shows is public on twitch.tv anyway.
     Overlay { port: u16 }
 }
-
-@derive(Copy, Eq, Show)
-pub enum FontStep { Bigger, Smaller }
 
 /// What the app tells a page.
 pub enum PageNews {
@@ -37,7 +35,6 @@ pub enum PageReport {
     Ready { url: str }
     /// How many windows a channel switch reached. Zero means one has to be opened.
     Switched { login: lurkn.core.Login, windows: u64 }
-    Font(FontStep)
     /// The server ended. `reason` is `None` after a `Stop`.
     Ended { reason: Option<str> }
 }
@@ -207,7 +204,6 @@ priv layer PageTicker: http.Ticker needs { PageState, http.SseHub } {
 
 const ROUTE_PAGE: u32 = 1
 const ROUTE_EVENTS: u32 = 2
-const ROUTE_FONT: u32 = 3
 
 /// The status a request is refused with, `None` when it may pass.
 priv fn refusal(b: Board, host: str, query: str) -> Option<u16> {
@@ -218,11 +214,10 @@ priv fn refusal(b: Board, host: str, query: str) -> Option<u16> {
 
 priv fn query_of(req: http.Request) -> str { std.text.from_utf8_lossy(req.query()) }
 
-priv layer PageRoutes(watch: bool): http.Exchange needs { PageState, http.SseHub } {
+priv layer PageRoutes: http.Exchange needs { PageState, http.SseHub } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", ROUTE_PAGE)?
         b.add_stream(.Get, "/events", ROUTE_EVENTS)?
-        if watch { b.add(.Post, "/font", ROUTE_FONT)? }
     }
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -243,14 +238,6 @@ priv layer PageRoutes(watch: bool): http.Exchange needs { PageState, http.SseHub
                 config: http.SseConfig { max_queue_bytes: 1_048_576, heartbeat_ms: 15_000 }
                 flight: http.FlightId.new(1)
             }
-        }
-        if meta.route_id == ROUTE_FONT {
-            match query_value(query, "step") ?? "" {
-                "bigger" => PageState.report(.Font(.Bigger))
-                "smaller" => PageState.report(.Font(.Smaller))
-                _ => return .Reply(http.Response.status(404))
-            }
-            return .Reply(http.Response.no_content())
         }
         .Reply(http.Response.status(if meta.match_status == 0 { 404 } else { meta.match_status }))
     }
@@ -285,6 +272,8 @@ pub fn run_page(
     let _ = say.send(.Ended { reason })
 }
 
+priv fn server_config(port: u16) -> http.ServerConfig { http.ServerConfig { port, tick_ms: .Some(TICK_MS), drain_ms: 200 } }
+
 priv fn serve_page(
     kind: PageKind,
     settings: lurkn.core.Settings,
@@ -293,12 +282,13 @@ priv fn serve_page(
     say: std.sync.Sink<PageReport>,
 ) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, std.os.Errno, http.RouteConflict } {
     let watch = kind is .Watch
-    let wanted: u16 = match kind { .Watch => 0, .Overlay { port } => port }
-    let token = random_hex()?
+    let (wanted, token) = match kind { .Watch { port, token } => (port, token.clone()), .Overlay { port } => (port, "") }
     let nonce = random_hex()?
     // The hub first: building it can fail, and by then no port may be bound.
     provide { http.SseHub.Memory(http.SseHubConfig {}) } {
-        let (server, handle) = http.BoundServer.bind(http.ServerConfig { port: wanted, tick_ms: .Some(TICK_MS), drain_ms: 200 })?
+        let (server, handle) = http.BoundServer.bind(server_config(wanted)) catch {
+            e => { if !watch || wanted == 0 { fail e }; http.BoundServer.bind(server_config(0))? }
+        }
         defer handle.release()
         let port = server.port()
         let board = Board {
@@ -308,7 +298,7 @@ priv fn serve_page(
         let url = if watch { "http://127.0.0.1:$port/?t=$token" } else { "http://127.0.0.1:$port/" }
         let _ = say.send(.Ready { url })
         provide { PageState.Live(board, inbox, say) } {
-            provide { PageTicker, PageRoutes(watch), http.WorkerLane.None, http.PipeLane.None } {
+            provide { PageTicker, PageRoutes, http.WorkerLane.None, http.PipeLane.None } {
                 server.run()?
             }
         }

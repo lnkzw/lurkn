@@ -207,7 +207,6 @@ priv fn open_part(mut v: ui.View<Ui>, app: App, width: f32, l: Look) {
             browsers(mut v, m, l)
             heading(mut v, "h-watch", "WATCHING", l)
             switch(mut v, "sync", "One window that follows the channel", s.browser.sync_window, l, .SyncWindow)
-            switch(mut v, "sync-chat", "Its chat floats over the video", s.browser.sync_chat_layout is .Overlay, l, .SyncOverlayChat)
             switch(mut v, "player", "Player only", s.browser.page is .Player, l, .PlayerPage)
             switch(mut v, "window", "New browser window", s.browser.new_window, l, .NewWindow)
             switch(mut v, "follow", "Watching opens the chat too", s.browser.follow_chat, l, .FollowChat)

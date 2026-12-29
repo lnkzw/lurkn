@@ -79,8 +79,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 392] = [
-    ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn läuft nicht mehr, dieses Fenster folgt ihm deshalb nicht länger. Der Stream läuft weiter.")
+const GERMAN: [(str, str); 398] = [
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
     (", not this stream.", ", nicht diesen Stream.")
@@ -201,7 +200,6 @@ const GERMAN: [(str, str); 392] = [
     ("BROWSER FOR STREAMS", "BROWSER FÜR STREAMS")
     ("WATCHING", "ZUSCHAUEN")
     ("One window that follows the channel", "Ein Fenster, das dem Kanal folgt")
-    ("Its chat floats over the video", "Chat schwebt darin über dem Video")
     ("Player only", "Nur der Player")
     ("New browser window", "Neues Browserfenster")
     ("Watching opens the chat too", "Zuschauen öffnet auch den Chat")
@@ -275,8 +273,6 @@ const GERMAN: [(str, str); 392] = [
     ("Pick a channel in Lurkn.", "Wähle einen Kanal in Lurkn.")
     ("Hide chat", "Chat ausblenden")
     ("Show chat", "Chat einblenden")
-    ("Drag to move chat", "Ziehen, um den Chat zu verschieben")
-    ("Drag to move · resize at the corner", "Ziehen zum Verschieben · Größe an der Ecke ändern")
     ("Slow down: Twitch allows {} messages in 30 seconds", "Langsamer: Twitch erlaubt {} Nachrichten in 30 Sekunden")
     ("Twitch is rate limiting us. Try again in {}s.", "Twitch bremst uns aus. Versuch es in {} s noch einmal.")
     ("Twitch ended the {} subscription ({}).", "Twitch hat das Abonnement {} beendet ({}).")
@@ -472,4 +468,14 @@ const GERMAN: [(str, str); 392] = [
     ("ACCOUNT", "KONTO")
     ("KEYBOARD", "TASTATUR")
     ("Refresh who is live", "Neu laden, wer live ist")
+    ("Customize chat", "Chat anpassen")
+    ("Lurkn is not running. The stream keeps playing, and chat returns once Lurkn is back.", "Lurkn läuft nicht. Der Stream läuft weiter, und der Chat kommt zurück, sobald Lurkn wieder da ist.")
+    ("Only for this browser. Lurkn itself stays as it is.", "Nur für diesen Browser. Lurkn selbst bleibt, wie es ist.")
+    ("Own font…", "Eigene Schrift…")
+    ("Font name", "Name der Schrift")
+    ("Font size", "Schriftgröße")
+    ("Chat width", "Breite des Chats")
+    ("Chat on the left", "Chat links")
+    ("As in Lurkn", "Wie in Lurkn")
+    ("Font", "Schrift")
 ]
