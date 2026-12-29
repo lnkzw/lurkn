@@ -1,0 +1,111 @@
+/// One question a connection: a line of JSON there, a line of JSON back.
+namespace lurkn.control
+
+/// In the data folder, which only the reader's account can open.
+pub fn socket_path(dir: str) -> str { "$dir/control.sock" }
+
+/// A question with its number, so that an answer that came too late is not taken for the next one.
+@derive(Eq, Show)
+pub struct Question { pub number: u64, pub ask: lurkn.core.Ask }
+@derive(Eq, Show)
+pub struct Answer { pub number: u64, pub json: str }
+
+const MOST_BYTES: u64 = 262_144
+const MOST_ANSWER: u64 = 16_777_216
+const PAUSE_MS: i64 = 50
+/// How long one end waits for the other.
+const PATIENCE: u64 = 100
+
+/// Answers until the program ends. Nobody else can be listening: the caller holds the lock that
+/// allows one Lurkn, so a socket that is there was left by a crash.
+pub fn run_control(path: str, questions: std.sync.Sink<Question>, answers: std.sync.Channel<Answer>)
+needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    let _ = try std.sys.Fs.remove(path)
+    let door = std.sys.Unix.listen_with_mode(path, 8, 0o600) ?? return
+    defer std.sys.Net.close_quiet(move door)
+    let _ = try std.sys.Net.set_nonblocking(door, true)
+    let number: u64 = 0
+    while true {
+        std.tasks.sleep(std.time.millis(PAUSE_MS)) ?? break
+        let guest = std.sys.Unix.accept(door) ?? continue
+        number += 1
+        let _done: Option<()> = try attend(guest, number, questions, answers)
+        std.sys.Net.close_quiet(move guest)
+    }
+    let _ = try std.sys.Fs.remove(path)
+}
+
+fn attend(fd: std.os.Fd, number: u64, questions: std.sync.Sink<Question>, answers: std.sync.Channel<Answer>)
+needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    std.sys.Net.set_nonblocking(fd, true)?
+    let line = read_line(fd, MOST_BYTES)? ?? return
+    let answer = "{\"ok\":false,\"error\":\"this is no question Lurkn knows\"}"
+    if (try std.json.decode<lurkn.core.Ask>(line)) is .Ok(ask) {
+        answer = "{\"ok\":false,\"error\":\"Lurkn did not answer\"}"
+        let _ = questions.send(Question { number, ask: ask.clone() })
+        let waited: u64 = 0
+        while waited < PATIENCE {
+            waited += 1
+            let got: Vec<Answer> = []
+            let _ = answers.drain(mut got)
+            let mine = [a.json.clone() for a in got if a.number == number]
+            if !mine.is_empty() { answer = mine[0].clone(); break }
+            std.tasks.sleep(std.time.millis(PAUSE_MS)) ?? return
+        }
+    }
+    write_all(fd, "$answer\n")?
+}
+
+/// One line without its end; `None` when the other end closes or falls silent first.
+priv fn read_line(fd: std.os.Fd, most: u64) -> Option<str> needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    let waited: u64 = 0
+    while waited < PATIENCE && buf.len() <= most {
+        let got = try std.sys.Net.recv_upto(fd, mut buf, 65_536)
+        match got {
+            .Ok(0) => return .None
+            .Ok(_) => {
+                if buf.len() > 0 && buf.byte(buf.len() - 1) == 10 {
+                    return .Some(buf.to_str_range(0, buf.len() - 1) ?? return .None)
+                }
+            }
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { fail e.clone() }
+                waited += 1
+                std.tasks.sleep(std.time.millis(PAUSE_MS)) ?? return .None
+            }
+        }
+    }
+    .None
+}
+
+priv fn write_all(fd: std.os.Fd, text: str) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    let all = std.bytes.Bytes.new()
+    all.push_str(text)
+    let from: u64 = 0
+    let waited: u64 = 0
+    while from < all.len() && waited < PATIENCE {
+        let sent = try std.sys.Net.send_from(fd, all, from)
+        match sent {
+            .Ok(n) => from += n
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { fail e.clone() }
+                waited += 1
+                std.tasks.sleep(std.time.millis(PAUSE_MS)) ?? return
+            }
+        }
+    }
+}
+
+/// Asks the Lurkn that runs. `None` when none does.
+pub fn put_question(path: str, ask: lurkn.core.Ask) -> Option<str> needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    let fd = std.sys.Unix.connect(path) ?? return .None
+    defer std.sys.Net.close_quiet(move fd)
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    exchange(fd, ask)
+}
+
+fn exchange(fd: std.os.Fd, ask: lurkn.core.Ask) -> Option<str> needs { std.sys.Net, std.tasks.Tasks } {
+    let _ = try write_all(fd, "${std.json.encode(ask)}\n")
+    read_line(fd, MOST_ANSWER) ?? .None
+}

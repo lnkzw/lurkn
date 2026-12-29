@@ -1,0 +1,75 @@
+/// What programs of the reader's own account may ask of a running Lurkn, and the settings as a
+/// tree that is read and changed by path, such as `chat.fontSize`.
+namespace lurkn.core
+
+/// How far agents and scripts may go. There is no level that writes in chat.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum AgentAccess { Off, Read, Configure }
+
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "do", rename_all: "camelCase", rename_all_fields: "camelCase")
+pub enum Ask {
+    Status
+    Channels
+    /// The newest messages of the open chat.
+    Chat { limit: u64 }
+    Activity
+    Open { login: str }
+    Watch { login: str }
+    Get { path: str }
+    /// `value` is JSON.
+    Set { path: str, value: str }
+    /// Takes back every change since the reader last agreed to one.
+    Undo
+}
+
+/// Whether the ask changes anything.
+pub fn Ask.changes(a: Ask) -> bool {
+    match a { .Status | .Channels | .Chat | .Activity | .Get => false, .Open | .Watch | .Set | .Undo => true }
+}
+
+@derive(Eq, Show)
+pub struct Refused { pub why: str }
+
+priv fn tree(s: Settings) -> std.json.Value { std.json.Value.parse(std.json.encode(s)) ?? .Null }
+
+/// The setting at `path` as JSON; the empty path is all of them.
+pub fn setting_at(s: Settings, path: str) -> str fails { Refused } {
+    let at = tree(s)
+    if path.is_empty() { return at.encode() }
+    for key in path.split(".") {
+        let next = try at.get(key)
+        match next { .Ok(v) => at = v.clone(), .Err(_) => fail Refused { why: "there is no setting $path" } }
+    }
+    at.encode()
+}
+
+/// The settings with `json` at `path`, every value inside its limits.
+///
+/// Some are the reader's alone. The browser's command line would run any program, an own command
+/// writes in chat under the reader's name, and access is not for those who have it to widen.
+pub fn with_setting(s: Settings, path: str, json: str) -> Settings fails { Refused } {
+    if path.is_empty() { fail Refused { why: "name one setting, such as chat.fontSize" } }
+    let _ = setting_at(s, path)?
+    let value = std.json.Value.parse(json) ?? fail Refused { why: "the value is not JSON" }
+    let keys = [k.clone() for k in path.split(".")]
+    let next = std.json.decode<Settings>(put(tree(s), keys, 0, value).encode()) ?? fail Refused { why: "$path does not take this value" }
+    let out = next.sanitized()
+    if out.agents != s.agents || out.browser.choice != s.browser.choice || out.commands != s.commands || out.imported != s.imported {
+        fail Refused { why: "only the reader can change this, in Lurkn's settings" }
+    }
+    out
+}
+
+/// `v` with `value` in place of what the keys from `i` on lead to.
+priv fn put(v: std.json.Value, keys: Vec<str>, i: u64, value: std.json.Value) -> std.json.Value {
+    if i == keys.len() { return value.clone() }
+    let .Object { keys: names, values } = v else { return v.clone() }
+    let parts: Vec<str> = []
+    for n in 0..names.len() {
+        let inner = if names[n] == keys[i] { put(values[n], keys, i + 1, value) } else { values[n].clone() }
+        parts.push("${std.json.encode(names[n])}:${inner.encode()}")
+    }
+    std.json.Value.parse("{${std.text.join(parts, ",")}}") ?? v.clone()
+}

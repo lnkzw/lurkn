@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const ITALIAN: [(str, str); 398] = [
+const ITALIAN: [(str, str); 406] = [
     ("Dismiss", "Ho capito")
     ("Lurkn is reading", "Lurkn legge")
     (", not this stream.", ", non questo stream.")
@@ -400,4 +400,12 @@ const ITALIAN: [(str, str); 398] = [
     ("Chat on the left", "Chat a sinistra")
     ("As in Lurkn", "Come in Lurkn")
     ("Font", "Carattere")
+    ("An agent changed {}", "Un agente ha cambiato {}")
+    ("Undo", "Annulla modifica")
+    ("Keep", "Mantieni")
+    ("AGENTS AND SCRIPTS", "AGENTI E SCRIPT")
+    ("Read", "Leggere")
+    ("Read and configure", "Leggere e configurare")
+    ("Programs of your account can ask Lurkn with \"lurkn ctl\", and AI agents with \"lurkn mcp\". They see the open chat, never whispers, and cannot write. Read and configure also lets them open channels and change settings.", "I programmi del tuo account possono interrogare Lurkn con «lurkn ctl» e gli agenti IA con «lurkn mcp». Vedono la chat aperta, mai i sussurri, e non possono scrivere. «Leggere e configurare» permette anche di aprire canali e cambiare impostazioni.")
+    ("Off", "Disattivato")
 ]

@@ -107,6 +107,8 @@ pub struct Model {
     priv blanks: Vec<(Blank, str)>
     pub section: Section
     pub settings_query: str
+    /// What agents changed in the settings and the reader has not agreed to yet.
+    pub agent_changes: Vec<AgentChange>
     /// The kind of rule the settings offer to add.
     pub rule_kind: RuleList
     pub emote_query: str
@@ -174,7 +176,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         flash: .None, flash_ms: 0, pin: .None, unfolded_pin: "", title_open: false, next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, sending_to: .None, error: "", error_seen: ("", 0)
         shelf: [], came_from: .None, startled: false
-        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", rule_kind: .Highlights
+        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], section: .Look, settings_query: "", agent_changes: [], rule_kind: .Highlights
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, menu_part: .Main, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: [], hits_for: .None, found_at: 0
         whispers, peer: .None, whisper_draft: "", drafts: [], edit: .None, log_lines: .None, rule_error: "", overlay_url: "", key

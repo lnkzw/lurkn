@@ -147,6 +147,9 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .FindGo => find_go(mut m)
         .GoBack => if m.came_from is .Some(u) { open_channel(mut m, channel_of(m, u), true) }
         .Stay => m.came_from = .None
+        .Agents { access } => { m.settings.agents = access; settled(mut m) }
+        .UndoAgent => undo_agent(mut m)
+        .KeepAgent => m.agent_changes = []
         .Search => {
             m.searching = true
             let query = m.search.trim().clone()

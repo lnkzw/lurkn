@@ -1,0 +1,29 @@
+namespace lurkn.core
+
+test "a setting is read and changed by its path" {
+    let s = Settings {}
+    assert setting_at(s, "chat.fontSize")? == "13"
+    let next = with_setting(s, "chat.fontSize", "18")?
+    assert next.chat.font_size == 18
+    assert with_setting(next, "sidebar.position", "\"right\"")?.sidebar.position is .Right
+    // Out of range is brought into it, as in a file edited by hand.
+    assert with_setting(s, "chat.fontSize", "99")?.chat.font_size == MAX_FONT_SIZE
+    let marked = with_setting(s, "highlights.phrases", r#"[{"pattern":"boss","notify":true}]"#)?
+    assert marked.highlights.phrases[0].pattern == "boss" && marked.highlights.phrases[0].notify
+}
+
+test "a wrong path or value changes nothing and says why" {
+    let s = Settings {}
+    for (path, value) in [("chat.nope", "1"), ("", "{}"), ("chat.fontSize", "big"), ("chat.fontSize", "\"big\""), ("sidebar.position", "\"middle\"")] {
+        assert (try with_setting(s, path, value)) is .Err(_)
+    }
+}
+
+test "agents cannot run programs, write in chat or widen their own access, by any path" {
+    let s = Settings {}
+    for (path, value) in [
+        ("browser.choice", r#"{"kind":"command","line":"sh -c x"}"#), ("browser", r#"{"choice":{"kind":"command","line":"sh"}}"#)
+        ("agents", "\"configure\""), ("commands", r#"[{"trigger":"/hi","template":"x"}]"#), ("imported", "true")
+    ] { assert (try with_setting(s, path, value)) is .Err(_) }
+    assert with_setting(s, "browser.syncWindow", "true")?.browser.sync_window
+}

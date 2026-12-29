@@ -1,0 +1,68 @@
+/// `lurkn ctl`: the words of a command line as a question.
+namespace lurkn.control
+
+pub const HELP: str = "lurkn ctl: ask the Lurkn that is running. Answers are JSON.
+
+  status             who is logged in, and the open channel
+  channels           the channels you follow
+  chat [N]           the newest N messages of the open chat (50)
+  activity           subs, raids and bits lately
+  get [PATH]         a setting, such as chat.fontSize; without a path all of them
+  set PATH VALUE     changes one; VALUE is JSON, or a plain word
+  undo               takes back what was changed this way
+  open LOGIN         opens a channel you follow
+  watch LOGIN        opens its stream in the browser
+
+Allow it first in Lurkn: Settings, Account and system. Nothing here writes in chat.
+For agents: lurkn mcp (Model Context Protocol, over stdin and stdout)."
+
+/// `None` for words that are no command.
+pub fn parse_words(words: Vec<str>) -> Option<lurkn.core.Ask> {
+    if words.is_empty() { return .None }
+    let n = words.len()
+    match words[0] {
+        "status" => if n == 1 { .Some(.Status) } else { .None }
+        "channels" => if n == 1 { .Some(.Channels) } else { .None }
+        "activity" => if n == 1 { .Some(.Activity) } else { .None }
+        "undo" => if n == 1 { .Some(.Undo) } else { .None }
+        "chat" => {
+            if n == 1 { return .Some(.Chat { limit: 50 }) }
+            let limit = std.num.parse_u64(words[1]) ?? return .None
+            if n == 2 { .Some(.Chat { limit }) } else { .None }
+        }
+        "get" => if n == 1 { .Some(.Get { path: "" }) } else if n == 2 { .Some(.Get { path: words[1].clone() }) } else { .None }
+        "set" => if n == 3 { .Some(.Set { path: words[1].clone(), value: as_json(words[2]) }) } else { .None }
+        "open" => if n == 2 { .Some(.Open { login: words[1].clone() }) } else { .None }
+        "watch" => if n == 2 { .Some(.Watch { login: words[1].clone() }) } else { .None }
+        _ => .None
+    }
+}
+
+/// A shell eats quotes, so a word that is no JSON is taken as text.
+fn as_json(word: str) -> str {
+    if (try std.json.Value.parse(word)) is .Ok(_) { word.clone() } else { std.json.encode(word) }
+}
+
+/// Carries out `lurkn ctl …`: 0 when it was done, 1 when Lurkn refused, 2 for a wrong command, 3
+/// when no Lurkn runs.
+pub fn run_ctl(path: str, words: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Unix, std.sys.Stdio, std.tasks.Tasks } {
+    let .Some(ask) = parse_words(words) else {
+        let wanted = !words.is_empty() && (words[0] == "help" || words[0] == "--help" || words[0] == "-h")
+        if wanted { let _ = try std.sys.Stdio.write_out("$HELP\n") } else { std.sys.Stdio.eprintln(HELP) }
+        return if wanted { 0 } else { 2 }
+    }
+    let .Some(answer) = put_question(path, ask) else { std.sys.Stdio.eprintln("lurkn: not running"); return 3 }
+    let reply = read_reply(answer)
+    if reply.ok { let _ = try std.sys.Stdio.write_out("${reply.text}\n") } else { std.sys.Stdio.eprintln("lurkn: ${reply.text}") }
+    if reply.ok { 0 } else { 1 }
+}
+
+struct Reply { ok: bool, text: str }
+
+/// What an answer holds: its data as JSON, or why there is none.
+fn read_reply(answer: str) -> Reply {
+    let whole = std.json.Value.parse(answer) ?? return Reply { ok: false, text: "Lurkn's answer cannot be read" }
+    if (try whole.get("data")) is .Ok(data) { return Reply { ok: true, text: data.encode() } }
+    let why = if (try whole.get("error")) is .Ok(e) { e.as_str() ?? "" } else { "" }
+    Reply { ok: false, text: why }
+}

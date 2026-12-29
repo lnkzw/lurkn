@@ -130,6 +130,11 @@ pub enum Msg {
     GoBack
     /// Takes that offer away.
     Stay
+    Agents { access: lurkn.core.AgentAccess }
+    /// Takes back what agents changed in the settings.
+    UndoAgent
+    /// Agrees to it.
+    KeepAgent
     /// Positive scrolls towards older messages.
     Scroll { by: i64 }
     Newest

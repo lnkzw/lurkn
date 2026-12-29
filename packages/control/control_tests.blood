@@ -1,0 +1,60 @@
+namespace lurkn.control
+
+test "a command line becomes a question, and a plain word a text" {
+    assert parse_words(["set", "chat.fontSize", "18"]) == .Some(lurkn.core.Ask.Set { path: "chat.fontSize", value: "18" })
+    assert parse_words(["set", "sidebar.position", "right"]) == .Some(lurkn.core.Ask.Set { path: "sidebar.position", value: "\"right\"" })
+    assert parse_words(["chat"]) == .Some(lurkn.core.Ask.Chat { limit: 50 })
+    for bad in ["send hello", "chat many", "open", "status now"] { assert parse_words([w.clone() for w in bad.split(" ")]) is .None }
+}
+
+priv fn said_by(line: str) -> str { if mcp_step(line) is .Say { line } { line.clone() } else { "" } }
+
+test "an agent is greeted, shown the tools and answered in its own numbering" {
+    assert said_by(r#"{"jsonrpc":"2.0","id":7,"method":"initialize","params":{}}"#).contains("\"id\":7")
+    let list = std.json.Value.parse(said_by(r#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#))?
+    assert list.get("result")?.get("tools")?.len() == tools().len()
+    assert mcp_step(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) is .Nothing
+    assert said_by("nonsense").contains("-32700")
+    assert said_by(r#"{"id":1,"method":"tools/call","params":{"name":"say","arguments":{}}}"#).contains("-32602")
+    let call = mcp_step(r#"{"id":1,"method":"tools/call","params":{"name":"set_setting","arguments":{"path":"chat.fontSize","value":18}}}"#)
+    assert call is .Put { ask, .. } && ask == lurkn.core.Ask.Set { path: "chat.fontSize", value: "18" }
+}
+
+test "every tool is one Lurkn has a question for" {
+    let given = std.json.Value.parse(r#"{"path":"chat","value":1,"login":"alice"}"#)?
+    for t in tools() { assert ask_of(t.name, given) is .Some(ask) && ask.changes() != t.reads }
+}
+
+test "a question goes through the socket and back, past an answer that came late" {
+    provide { std.tasks.Tasks = std.tasks.PoolTasks, std.sys.Net.Live, std.sys.Unix.Live } {
+        let (there, here) = std.sys.Unix.pair_nonblocking()?
+        defer std.sys.Net.close_quiet(move there)
+        defer std.sys.Net.close_quiet(move here)
+        let questions: std.sync.Channel<Question> = std.sync.Channel.new(4)
+        let answers: std.sync.Channel<Answer> = std.sync.Channel.new(4)
+        let ask = questions.sink()
+        let got = scope {
+            let server = fork { let _done: Option<()> = try attend(there, 7, ask, answers) }
+            let lurkn = fork {
+                let q = questions.recv() ?? Question { number: 0, ask: .Undo }
+                let _ = answers.send(Answer { number: 6, json: "late" })
+                let _ = answers.send(Answer { number: q.number, json: if q.ask is .Status { "mine" } else { "wrong" } })
+            }
+            let reply = exchange(here, .Status)
+            let _ = std.tasks.Task.join<(), std.tasks.NoError>(move server)
+            let _ = std.tasks.Task.join<(), std.tasks.NoError>(move lurkn)
+            reply
+        }
+        ask.release()
+        questions.release()
+        answers.release()
+        assert got == .Some("mine")
+    }
+}
+
+test "an answer is its data or the reason there is none" {
+    assert read_reply("{\"ok\":true,\"data\":[1]}").text == "[1]"
+    let no = read_reply("{\"ok\":false,\"error\":\"no\"}")
+    assert !no.ok && no.text == "no"
+    assert !read_reply("rubbish").ok
+}

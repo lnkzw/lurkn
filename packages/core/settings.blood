@@ -245,6 +245,7 @@ pub struct Settings {
     pub broadcast: BroadcastSettings = BroadcastSettings {}
     pub browser: BrowserSettings = BrowserSettings {}
     pub overlay: OverlaySettings = OverlaySettings {}
+    pub agents: AgentAccess = .Off
     pub highlights: HighlightSettings = HighlightSettings {}
     pub ignores: IgnoreSettings = IgnoreSettings {}
     pub filters: Vec<ChatFilter> = []

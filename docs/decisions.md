@@ -45,3 +45,7 @@
     synced window is a column beside it, with its own look, kept by the browser and not by Lurkn.
 16. **The window's port and token last.** That trades a token of one session for a window that
     connects again by itself. What it grants shrank to reading.
+17. **Agents ask through a socket, not through the window.** `lurkn ctl` and `lurkn mcp` send a
+    question to the Lurkn that runs, and `Model.answer` decides, in `state`, like every other rule.
+    Settings are reached by their path in the settings file, so a new one needs no new command.
+    Writing in chat has no question at all, rather than one that is refused.

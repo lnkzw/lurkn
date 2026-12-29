@@ -142,7 +142,7 @@ fn chips(mut v: ui.View<Ui>, key: str, list: Vec<Chip>, room: f32, l: Look) {
 }
 
 /// Where each setting is, by the words on it.
-const WHERE: [(str, lurkn.state.Section); 51] = [
+const WHERE: [(str, lurkn.state.Section); 52] = [
     ("Like the system", .Look), ("Open themes folder", .Look), ("Pictures only", .Look), ("Show offline channels", .Look)
     ("Emotes", .Look), ("Another font, such as Inter", .Look), ("Show header", .Look), ("Show stream title", .Look)
     ("Timestamps", .Chat), ("Badges", .Chat), ("Alternating rows", .Chat), ("Subs, raids and announcements", .Chat)
@@ -155,7 +155,7 @@ const WHERE: [(str, lurkn.state.Section); 51] = [
     ("Filter", .Rules), ("Command", .Rules), ("System default", .Streams), ("Own command, %u is the address", .Streams)
     ("A profile of its own for streams", .Streams), ("One window that follows the channel", .Streams), ("Player only", .Streams), ("New browser window", .Streams)
     ("Watching opens the chat too", .Streams), ("Serve my chat to OBS", .Streams), ("Hide a user", .Streams), ("Log out", .Account)
-    ("Take over its settings", .Account), ("Add its whispers", .Account), ("Show log", .Account)
+    ("Read and configure", .Account), ("Take over its settings", .Account), ("Add its whispers", .Account), ("Show log", .Account)
 ]
 
 /// The settings whose words hold what is typed. A click opens their part.
@@ -265,6 +265,13 @@ priv fn account_part(mut v: ui.View<Ui>, app: App, l: Look) {
     if m.me is .Some(me) { say(mut v, "me", l.t("Logged in as ${me.display_name}"), l.p.text, 13.0, 0) }
     if app.in_file { say(mut v, "place", l.t("No keyring was found, so your session is kept in a file only your account can read."), l.p.warn, 12.0, 0) }
     v.row("out", ui.Box {}) { mut v => press(mut v, "logout", "Log out", .Danger, l, .Logout) }
+    heading(mut v, "h-agents", "AGENTS AND SCRIPTS", l)
+    v.row("agents", ui.Box { gap: 6.0 }) { mut v =>
+        chosen(mut v, "off", "Off", m.settings.agents is .Off, l, .Agents { access: .Off })
+        chosen(mut v, "read", "Read", m.settings.agents is .Read, l, .Agents { access: .Read })
+        chosen(mut v, "configure", "Read and configure", m.settings.agents is .Configure, l, .Agents { access: .Configure })
+    }
+    say(mut v, "agents-about", l.t("Programs of your account can ask Lurkn with \"lurkn ctl\", and AI agents with \"lurkn mcp\". They see the open chat, never whispers, and cannot write. Read and configure also lets them open channels and change settings."), l.p.text_dim, 12.0, 0)
     heading(mut v, "h-keys", "KEYBOARD", l)
     for (keys, what) in SHORTCUTS {
         v.row("k-$keys", ui.Box { gap: 6.0, align: .Center, pad: LABEL }) { mut v =>

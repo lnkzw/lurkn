@@ -10,6 +10,7 @@
 | `net` | login, Helix, providers, the EventSub connection | network, clock, random |
 | `host` | keyring, files, browsers, notifications | files, processes, environment |
 | `pages` | the synced window and the OBS overlay | network, clock, random |
+| `control` | the socket for scripts and agents, `lurkn ctl`, `lurkn mcp` | files, sockets, standard streams |
 | `tray` | the tray icon and its menu over D-Bus | the session bus's socket, clock |
 | `app` | the window, the tasks, `main` | all of the above, and the GPU |
 
@@ -46,6 +47,7 @@ All live in one `scope` in `app/main.blood`.
 | `listener` | 1 | the EventSub connection |
 | `page_host` | 2 | the synced window, the overlay |
 | `tray_keeper` | 1 | the tray icon |
+| `run_control` | 1 | questions of scripts and agents |
 
 On quit the channels close, `keeper` finishes its queue, and the others are cancelled. Every
 wait in a task must be cancellable: `std.tasks.sleep`, not `Clock.sleep`.

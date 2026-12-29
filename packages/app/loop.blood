@@ -260,10 +260,13 @@ fn take_news(
             .Page => ()
         }
     }
+    let asked: Vec<lurkn.control.Question> = []
+    let _ = lines.questions.drain(mut asked)
+    for q in asked { let _ = lines.answers.send(lurkn.control.Answer { number: q.number, json: app.m.answer(q.ask) }) }
     for c in chat { app.m.hear(news_of(c)) }
     for report in watch { watch_said(mut app, report, mut pages, lines) }
     for report in overlay { overlay_said(mut app, report, mut pages) }
-    !(items.is_empty() && chat.is_empty() && watch.is_empty() && overlay.is_empty())
+    !(items.is_empty() && chat.is_empty() && watch.is_empty() && overlay.is_empty() && asked.is_empty())
 }
 
 fn news_of(c: lurkn.net.ChatNews) -> lurkn.state.News {

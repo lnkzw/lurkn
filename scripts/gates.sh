@@ -21,7 +21,7 @@ bad=0; [ "$tests" = ok ] || bad=1
 for name in lint dead pages words build; do
     end=$(cat "$logs/$name.end")
     echo "== $name: $end"
-    if [ "$end" = ok ]; then grep -v advice "$logs/$name" | tail -3 || true; else cat "$logs/$name"; bad=1; fi
+    if [ "$end" = ok ]; then grep -v advice "$logs/$name" | tail -3 || true; else grep -v advice "$logs/$name" || true; bad=1; fi
 done
 [ "$bad" = 0 ] || { echo "A gate failed."; exit 1; }
 echo "All gates passed."

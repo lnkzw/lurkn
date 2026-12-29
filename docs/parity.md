@@ -24,7 +24,7 @@ overlay, with test message and preview · word of your own stream and following 
 French, Spanish, Italian and Russian · drafts, reading place and chat of the last channels kept ·
 activity of all of them · a way back after a raid · a list that turns into pictures in a narrow
 window · settings with a search · chat in the synced window with a look of its own, links and a
-connection that returns after a restart.
+connection that returns after a restart · `lurkn ctl` for scripts and `lurkn mcp` for AI agents.
 
 ## Missing because of the platform
 

@@ -34,9 +34,10 @@ pub fn in_language(to: Language, english: str) -> str {
 }
 
 priv fn looked_up(table: [(str, str)], english: str, to: Language) -> str {
+    // Word for word first: a text may look like one with a gap and be another.
+    for i in 0..table.len() { if table[i].0 == english { return table[i].1.clone() } }
     for i in 0..table.len() {
         let (key, theirs) = table[i]
-        if key == english { return theirs.clone() }
         if !key.contains("{}") && !key.contains("{t}") { continue }
         if gaps(key, english) is .Some(found) { return with_gaps_filled(theirs, found, to) }
     }
@@ -79,7 +80,7 @@ priv fn with_gaps_filled(theirs: str, found: Vec<str>, to: Language) -> str {
 }
 
 /// Whole texts first, then the ones with gaps, longest first, and last those that begin with one.
-const GERMAN: [(str, str); 398] = [
+const GERMAN: [(str, str); 406] = [
     ("Dismiss", "Verstanden")
     ("Lurkn is reading", "Lurkn liest")
     (", not this stream.", ", nicht diesen Stream.")
@@ -478,4 +479,12 @@ const GERMAN: [(str, str); 398] = [
     ("Chat on the left", "Chat links")
     ("As in Lurkn", "Wie in Lurkn")
     ("Font", "Schrift")
+    ("An agent changed {}", "Ein Agent hat geändert: {}")
+    ("Undo", "Rückgängig")
+    ("Keep", "Behalten")
+    ("AGENTS AND SCRIPTS", "AGENTEN UND SKRIPTE")
+    ("Read", "Lesen")
+    ("Read and configure", "Lesen und einstellen")
+    ("Programs of your account can ask Lurkn with \"lurkn ctl\", and AI agents with \"lurkn mcp\". They see the open chat, never whispers, and cannot write. Read and configure also lets them open channels and change settings.", "Programme deines Kontos können Lurkn mit „lurkn ctl“ fragen, KI-Agenten mit „lurkn mcp“. Sie sehen den offenen Chat, nie Geflüstertes, und können nicht schreiben. Mit „Lesen und einstellen“ dürfen sie auch Kanäle öffnen und Einstellungen ändern.")
+    ("Off", "Aus")
 ]

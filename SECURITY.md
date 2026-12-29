@@ -42,6 +42,22 @@ not a loopback name, against DNS rebinding.
   grants reading the page and nothing else.
 - **The OBS overlay**: a fixed port and no token. It shows chat that is public anyway.
 
+## Agents and scripts
+
+`control.sock` in the data folder answers `lurkn ctl` and `lurkn mcp`. Only your account can open
+it. Access is off until you allow it in the settings.
+
+- **Read** gives the open chat, activity, the channels you follow and all settings.
+- **Read and configure** also changes settings and opens channels. Lurkn shows each changed setting
+  with a button to take it back.
+- No level writes in chat, moderates, or shows whispers or the Twitch session.
+- An agent can change neither its own access, nor the browser that is started, nor your own
+  commands: these would let it run programs or write under your name.
+
+Chat is written by strangers and may hold instructions meant for an agent. Answers with chat say
+so, but no agent is proof against it. Allow configuring only to agents you trust. A program of your
+account could also edit the settings file itself; the levels hold back well-behaved ones.
+
 ## Untrusted text
 
 Names, titles and messages come from strangers. The window draws them as plain text. The

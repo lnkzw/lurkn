@@ -353,6 +353,14 @@ fn chat(mut v: ui.View<Ui>, app: App, window: Look) {
                 press(mut v, "stay", "Stay here", .Quiet, l, .Stay)
             }
         }
+        let changed = m.agent_paths()
+        if !changed.is_empty() {
+            v.row("agents", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+                say_line(mut v, "what", l.t("An agent changed ${std.text.join(changed, ", ")}"), l.p.text, 12.5, 0, .Fill)
+                button(mut v, "undo", "Undo", l, .UndoAgent)
+                press(mut v, "keep", "Keep", .Quiet, l, .KeepAgent)
+            }
+        }
         rule_across(mut v, "over-field", l)
         if m.reply_to is .Some(id) {
             v.row("reply", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 4.0) }) { mut v =>

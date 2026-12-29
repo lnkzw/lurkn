@@ -78,6 +78,7 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "marked", act: [] }
         Shot { name: "find", act: [.Show { panel: .Search }, .SearchDraft { text: "co" }] }
         Shot { name: "raided", act: [.Dismiss] }
+        Shot { name: "agent", act: [.Dismiss] }
         Shot { name: "menu", act: [.Menu { id: "m1" }] }
         Shot { name: "settings", act: [.Dismiss, .Show { panel: .Settings }] }
         Shot { name: "emotes", act: [.Show { panel: .Emotes }] }
@@ -146,6 +147,7 @@ pub fn main() -> u8 {
                 if at == list.len() { return 0 }
             }
             for msg in list[at].act { app.m.act(msg) }
+            app.m.agent_changes = if list[at].name == "agent" { [lurkn.state.AgentChange { path: "chat.fontSize", before: "13" }] } else { [] }
             app.m.came_from = if list[at].name == "raided" { .Some(person("77", "Alice") ?? return 2) } else { .None }
             // 823 is the width of the chat in this window, less its margins.
             app.marking = if list[at].name == "marked" {
