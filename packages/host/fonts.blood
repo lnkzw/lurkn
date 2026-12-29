@@ -1,0 +1,27 @@
+/// The fonts installed here, as fontconfig knows them.
+namespace lurkn.host
+
+/// Their families by name, each once. Empty where there is no fontconfig.
+pub fn installed_fonts() -> Vec<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("fc-list")
+    cmd.args = [":", "family"]
+    cmd.timeout_ns = 5_000_000_000
+    let out = std.sys.Process.run(cmd) ?? return []
+    font_families(out.stdout)
+}
+
+/// One line a font: its names in several languages, the first one the usual.
+pub fn font_families(listing: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Map<str, bool> = Map.new()
+    for line in listing.split("
+") {
+        let end = line.find(",") ?? line.len()
+        let name = lurkn.core.font_name(line[0..end])
+        if name.is_empty() || name.starts_with(".") || seen.contains(name) { continue }
+        seen.insert(name.clone(), true)
+        out.push(name)
+    }
+    out.sort_by { (a: str, b: str) -> Ordering => std.text.lower(a).cmp(std.text.lower(b)) }
+    out
+}

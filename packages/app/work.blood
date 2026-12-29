@@ -242,7 +242,7 @@ needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
 
 /// Everything that writes files, in the order it was asked for: two saves of the settings must
 /// not overtake each other.
-pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.Sink<Inbox>) needs { std.sys.Fs } {
+pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.Sink<Inbox>) needs { std.sys.Fs, std.sys.Process } {
     while true {
         let job = orders.recv() ?? return
         let done = try {
@@ -250,6 +250,7 @@ pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.
                 .SaveSettings { settings } => lurkn.host.save_settings(dir, settings)?
                 .SaveCache { follows, last } => lurkn.host.save_cache(dir, lurkn.host.Cache { follows: follows.clone(), last_channel: last.clone() })?
                 .SaveWhispers { list } => lurkn.host.save_whispers(dir, list)?
+                .LoadFonts => tell(to, .Fonts { list: lurkn.host.installed_fonts() })
                 .ForgetAccount => lurkn.host.forget_account(dir)
                 _ => ()
             }

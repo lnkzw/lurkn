@@ -118,6 +118,17 @@ pub fn overlay_line(m: lurkn.core.ChatMessage) -> OverlayLine {
 
 const FONT: str = "system-ui, sans-serif"
 
+/// The font as a stylesheet has it, always with one to fall back to.
+priv fn css_font(font: lurkn.core.ChatFont, custom: str) -> str {
+    match font {
+        .System => FONT
+        .Sans => "sans-serif"
+        .Serif => "serif"
+        .Monospace => "ui-monospace, monospace"
+        .Custom => "\"${lurkn.core.font_name(custom)}\", $FONT"
+    }
+}
+
 /// How the chat in the synced window looks, as the page applies it.
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
@@ -148,7 +159,7 @@ pub fn watch_look(s: lurkn.core.Settings, p: lurkn.core.Palette) -> WatchLook {
         scheme: if p.light { "light" } else { "dark" }
         background: p.background.to_css(), surface: p.surface.to_css(), border: p.border.to_css()
         text: p.text.to_css(), text_dim: p.text_dim.to_css(), accent: p.accent.to_css()
-        highlight: p.highlight.to_css(), ok: p.ok.to_css(), warn: p.warn.to_css(), font: FONT
+        highlight: p.highlight.to_css(), ok: p.ok.to_css(), warn: p.warn.to_css(), font: css_font(s.chat.font, s.chat.custom_font)
         font_size: s.chat.font_size, timestamps: s.chat.show_timestamps, badges: s.chat.show_badges
         emote_scale: s.chat.emote_size.scale(), alternate: s.chat.alternate_backgrounds
         channel_events: s.chat.show_channel_events, replies: true
@@ -177,10 +188,10 @@ pub struct OverlayLook {
 
 pub fn overlay_look(o: lurkn.core.OverlaySettings) -> OverlayLook {
     OverlayLook {
-        layout: o.layout, font: FONT, font_size: o.font_size, text_color: o.text_color.to_css()
+        layout: o.layout, font: css_font(o.font, o.custom_font), font_size: o.font_size, text_color: o.text_color.to_css()
         bubble_color: o.bubble_color.to_css(), bubble_opacity: o.bubble_opacity.to_f32() / 100.0
-        radius: o.corner_radius, name_color: .None, outline: o.outline, badges: o.show_badges
+        radius: o.corner_radius, name_color: if o.twitch_name_colors { .None } else { .Some(o.name_color.to_css()) }, outline: o.outline, badges: o.show_badges
         emote_scale: o.emote_size.scale(), max_messages: o.max_messages, fade_after: o.fade_after_seconds
-        animate: true
+        animate: o.animate
     }
 }

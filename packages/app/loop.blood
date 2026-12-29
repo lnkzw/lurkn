@@ -34,7 +34,7 @@ fn window_loop(
     r.set_idle_wait_ms(BATCH_MS)
     // The tray outlives the window.
     r.set_quit_policy(.Explicit)
-    let family = set_font(app, "", mut r)
+    let family = set_font(app, ("", ""), mut r)
     let shown = lurkn.tray.Look {}
     let painted = app.m.palette()
     let pages = Pages {}
@@ -130,14 +130,19 @@ fn draw_window(win: Win, app: App, mut v: ui.View<Ui>) {
     }
 }
 
-/// Registers the reader's chat font when it changed. Answers the family in use.
-fn set_font(app: App, before: str, mut r: ui.app.Runner<Win, Ui>) -> str needs { ui.WindowHost } {
-    let family = chat_family(app.m.settings.chat)
-    if family != before && !family.is_empty() {
-        r.font(CHAT_FACE, family)
-        r.font(CHAT_FACE_BOLD, family, ui.FACE_SEMIBOLD)
+/// Registers the fonts of chat and header when they changed. Answers the families in use.
+fn set_font(app: App, before: (str, str), mut r: ui.app.Runner<Win, Ui>) -> (str, str) needs { ui.WindowHost } {
+    let s = app.m.settings.clone()
+    let now = (family_of(s.chat.font, s.chat.custom_font), family_of(s.window.header_font, s.window.header_custom_font))
+    if now.0 != before.0 && !now.0.is_empty() {
+        r.font(CHAT_FACE, now.0)
+        r.font(CHAT_FACE_BOLD, now.0, ui.FACE_SEMIBOLD)
     }
-    family
+    if now.1 != before.1 && !now.1.is_empty() {
+        r.font(HEAD_FACE, now.1)
+        r.font(HEAD_FACE_BOLD, now.1, ui.FACE_SEMIBOLD)
+    }
+    now
 }
 
 /// What the tray shows: the busiest live channels and how many whispers wait.
@@ -275,6 +280,7 @@ fn overlay_said(mut app: App, report: lurkn.pages.PageReport, mut pages: Pages) 
         .Ready { url } => app.m.hear(.OverlayAt { url: url.clone() })
         .Ended { reason } => {
             app.m.hear(.OverlayAt { url: "" })
+            if reason is .Some { pages.overlay_up = false }
             if reason is .Some(why) { app.m.hear(.Failed { why: "The OBS overlay on port ${pages.overlay_port}: $why" }) }
         }
         _ => ()
@@ -284,9 +290,13 @@ fn overlay_said(mut app: App, report: lurkn.pages.PageReport, mut pages: Pages) 
 /// Starts or stops the overlay's server when its switch moved.
 fn overlay_follows_settings(app: App, mut pages: Pages, lines: Lines) {
     let want = app.m.settings.overlay.enabled && app.m.phase is .Ready
-    if want == pages.overlay { return }
+    let moved = pages.overlay && want && pages.overlay_port != app.m.settings.overlay.port
+    if want == pages.overlay && !moved { return }
+    // A server that ended by itself takes no `Stop`: the next one would find it.
+    if pages.overlay && pages.overlay_up { let _ = lines.overlay_news.send(.Stop) }
     pages.overlay = want
-    if !want { let _ = lines.overlay_news.send(.Stop); return }
+    pages.overlay_up = want
+    if !want { return }
     pages.overlay_port = app.m.settings.overlay.port
     let _ = lines.overlay.send(PageOrder { kind: .Overlay { port: pages.overlay_port }, settings: app.m.settings.clone(), palette: look_of(app.m).p })
 }
@@ -333,6 +343,22 @@ fn open_themes(mut app: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } 
     tell_themes(mut app)
 }
 
+/// A line for the overlay alone, to place and style it by. It never goes to Twitch.
+fn test_line(name: str, now_ms: i64) -> Option<lurkn.core.ChatMessage> {
+    let words = "This is a test message from Lurkn "
+    let tokens: Vec<lurkn.core.ChatToken> = [.Text { text: words.clone() }]
+    if lurkn.core.twitch_emote("25", "Kappa", false) is .Some(e) { tokens.push(.Emote(e)) }
+    let login = lurkn.core.Login.parse("lurkn_test") ?? return .None
+    .Some(lurkn.core.ChatMessage {
+        id: lurkn.core.MessageId { text: "lurkn-test-$now_ms" }, channel_id: lurkn.core.UserId { text: "" }
+        author: lurkn.core.ChatAuthor {
+            id: lurkn.core.UserId { text: "" }, login
+            display_name: name.clone(), color: .Some(lurkn.core.DARK.accent)
+        }
+        tokens, raw_text: "${words}Kappa", sent_at_ms: now_ms
+    })
+}
+
 fn to_pages(app: App, pages: Pages, lines: Lines, channel: lurkn.core.UserId, news: || -> lurkn.pages.PageNews) {
     let open = if app.m.channel is .Some(c) { c.channel.user.id == channel } else { false }
     let mine = if app.m.me is .Some(me) { me.id == channel } else { false }
@@ -364,7 +390,7 @@ fn shown_log(app: App) -> Vec<lurkn.core.ChatMessage> { [m.clone() for m in app.
 fn hand_out(
     mut app: App, job: lurkn.state.Job, lines: Lines, mut pages: Pages
     wanted: std.sync.Shared<std.sync.Mutex<lurkn.net.Wanted>>, round: std.sync.Atomic<u64>, mut r: ui.app.Runner<Win, Ui>
-) needs { ui.WindowHost, lurkn.net.Session, std.sys.Fs, std.sys.Env, std.sys.Process } {
+) needs { ui.WindowHost, lurkn.net.Session, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
     match job {
         .Login { more } => {
             let mine = round.fetch_add(1, .AcqRel) + 1
@@ -416,6 +442,10 @@ fn hand_out(
         .LoadBrowsers => {
             let list = [lurkn.state.BrowserOption { id: b.id.clone(), name: b.name.clone() } for b in lurkn.host.installed_browsers()]
             app.m.hear(.Browsers { list })
+        }
+        .LoadFonts => { let _ = lines.files.send(job.clone()) }
+        .TestOverlay { name } => if pages.overlay {
+            if test_line(name, std.sys.Clock.wall().ns / 1_000_000) is .Some(line) { let _ = lines.overlay_news.send(.Messages([line.clone()])) }
         }
         .LoadThemes => tell_themes(mut app)
         .OpenThemes => open_themes(mut app)

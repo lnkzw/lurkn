@@ -759,3 +759,55 @@ test "the activity list holds the kinds the reader wants" {
     m.act(.Flip { which: .ActivitySubs })
     assert m.activity().len() == 1 && m.activity()[0].id.text == "m"
 }
+
+test "a colour applies once it is one, a port and a font when they are taken over" {
+    let m = ready()?
+    m.act(.Write { which: .OverlayText, text: "#00ff0" })
+    assert m.blank_is_wrong(.OverlayText) && m.settings.overlay.text_color == lurkn.core.OverlaySettings {}.text_color
+    m.act(.Write { which: .OverlayText, text: "#00ff00" })
+    assert m.settings.overlay.text_color == lurkn.core.Rgb { r: 0, g: 255, b: 0 }
+    m.act(.Write { which: .OverlayPort, text: "80" })
+    m.act(.Use { which: .OverlayPort })
+    assert m.settings.overlay.port == 7373 && !m.error.is_empty()
+    m.act(.Write { which: .OverlayPort, text: "7400" })
+    assert m.settings.overlay.port == 7373
+    m.act(.Use { which: .OverlayPort })
+    assert m.settings.overlay.port == 7400 && m.error.is_empty()
+    m.hear(.Fonts { list: ["Inter", "Noto Sans", "Noto Serif"] })
+    m.act(.Write { which: .HeaderFont, text: "noto" })
+    assert m.font_hints(.HeaderFont) == ["Noto Sans", "Noto Serif"] && m.settings.window.header_font is .System
+    m.act(.UseFont { which: .HeaderFont, font: .Custom, name: "Noto Sans" })
+    assert m.settings.window.header_font is .Custom && m.blank(.HeaderFont) == "Noto Sans"
+}
+
+test "steps stop at the limits" {
+    let m = ready()?
+    for _ in 0..40 { m.act(.Adjust { which: .HeaderSize, more: true }) }
+    assert m.settings.window.header_font_size == lurkn.core.MAX_HEADER_SIZE
+    for _ in 0..40 { m.act(.Adjust { which: .OverlayMessages, more: false }) }
+    assert m.settings.overlay.max_messages == 1
+    for _ in 0..40 { m.act(.Adjust { which: .OverlayOpacity, more: true }) }
+    assert m.settings.overlay.bubble_opacity == 100
+}
+
+test "the overlay's hidden users, its test line and its preview" {
+    let m = ready()?
+    let before = m.settings.overlay.hidden_users.len()
+    m.act(.Write { which: .OverlayHidden, text: " @SomeBot " })
+    m.act(.Use { which: .OverlayHidden })
+    assert m.settings.overlay.hidden_users[before] == "somebot" && m.blank(.OverlayHidden).is_empty()
+    m.act(.Unhide { index: before })
+    assert m.settings.overlay.hidden_users.len() == before
+    let _ = m.take_jobs()
+    m.act(.PreviewOverlay)
+    assert m.take_jobs().is_empty()
+    m.hear(.OverlayAt { url: "http://127.0.0.1:7373/" })
+    m.act(.PreviewOverlay)
+    m.act(.TestOverlay)
+    let seen: u64 = 0
+    for j in m.take_jobs() {
+        if j is .OpenUrl { url } { assert url == "http://127.0.0.1:7373/?demo"; seen += 1 }
+        if j is .TestOverlay { seen += 1 }
+    }
+    assert seen == 2
+}

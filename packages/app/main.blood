@@ -154,6 +154,8 @@ struct Pages {
     opening: bool = false
     overlay: bool = false
     overlay_port: u16 = 0
+    /// Its server was started and has not given up.
+    overlay_up: bool = false
     login_round: u64 = 0
     listening: bool = false
 }

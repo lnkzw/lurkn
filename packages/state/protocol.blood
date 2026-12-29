@@ -46,6 +46,8 @@ pub enum Toggle {
     OverlayBadges
     OverlayOutline
     OverlayHideCommands
+    OverlayNameColors
+    OverlayAnimate
 }
 
 /// A menu that lies over the window. The menu of a message is `Model.menu`.
@@ -97,8 +99,20 @@ pub enum Msg {
     SignInBrowser
     UseMode { mode: lurkn.core.LaunchMode }
     CommandDraft { text: str }
-    FontDraft { text: str }
-    UseFont
+    Write { which: Blank, text: str }
+    /// Takes over what a field holds.
+    Use { which: Blank }
+    UseFont { which: Blank, font: lurkn.core.ChatFont, name: str }
+    Adjust { which: Amount, more: bool }
+    /// Unfolds a part of the settings, or folds it.
+    Unfold { section: Section }
+    /// Shows a login on the overlay again.
+    Unhide { index: u64 }
+    OverlayEmotes { size: lurkn.core.EmoteSize }
+    /// Puts a line on the overlay that only it shows.
+    TestOverlay
+    /// Opens the overlay in the browser with made-up chat.
+    PreviewOverlay
     FlipFilter { index: u64 }
     ImportSettings
     Submit
@@ -212,6 +226,8 @@ pub enum News {
     PageFont { bigger: bool }
     OverlayAt { url: str }
     Browsers { list: Vec<BrowserOption> }
+    /// The families installed here.
+    Fonts { list: Vec<str> }
     Themes { list: Vec<ThemeOption> }
     /// The chosen theme file was read. While it cannot be, the last good one stays.
     Theme { id: str, theme: Option<lurkn.core.ThemeFile>, problems: Vec<str> }
@@ -259,6 +275,8 @@ pub enum Job {
     FocusComposer
     LoadBrowsers
     LoadThemes
+    LoadFonts
+    TestOverlay { name: str }
     OpenThemes
     LoadPin { channel: lurkn.core.UserId }
     PinMessage { channel: lurkn.core.UserId, id: str }

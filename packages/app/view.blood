@@ -89,6 +89,9 @@ struct Look {
     radius: f32
     /// Whether chat has a typeface of its own.
     own_face: bool
+    /// The same for the header.
+    head_face: bool
+    head_size: f32
     language: lurkn.core.Language
 }
 
@@ -98,6 +101,8 @@ fn Look.t(l: Look, english: str) -> str { lurkn.core.in_language(l.language, eng
 /// The slots the reader's chat font is registered in.
 const CHAT_FACE: u8 = ui.FACE_USER
 const CHAT_FACE_BOLD: u8 = ui.FACE_USER + 1
+const HEAD_FACE: u8 = ui.FACE_USER + 2
+const HEAD_FACE_BOLD: u8 = ui.FACE_USER + 3
 
 /// The chat's version of a face.
 fn Look.chat(l: Look, face: u8) -> u8 {
@@ -105,14 +110,20 @@ fn Look.chat(l: Look, face: u8) -> u8 {
     if face == ui.FACE_SEMIBOLD { CHAT_FACE_BOLD } else { CHAT_FACE }
 }
 
-/// The family chat is set in; empty is the window's own.
-pub fn chat_family(s: lurkn.core.ChatSettings) -> str {
-    match s.font {
+/// The header's version of a face.
+fn Look.head(l: Look, face: u8) -> u8 {
+    if !l.head_face { return face }
+    if face == ui.FACE_SEMIBOLD { HEAD_FACE_BOLD } else { HEAD_FACE }
+}
+
+/// The family a font setting stands for; empty is the window's own.
+pub fn family_of(font: lurkn.core.ChatFont, custom: str) -> str {
+    match font {
         .System => ""
         .Sans => "sans-serif"
         .Serif => "serif"
         .Monospace => "monospace"
-        .Custom => s.custom_font.clone()
+        .Custom => custom.clone()
     }
 }
 
@@ -125,7 +136,8 @@ fn look_of(m: lurkn.state.Model) -> Look {
     Look {
         p, danger: lurkn.core.readable(lurkn.core.Rgb { r: 220, g: 40, b: 40 }, p.surface)
         theme: if light { .Light } else { .Dark }
-        size, line: size * 1.45, radius: m.radius().to_f32(), emote: size * m.settings.chat.emote_size.scale(), own_face: !chat_family(m.settings.chat).is_empty(), language: m.settings.language
+        size, line: size * 1.45, radius: m.radius().to_f32(), emote: size * m.settings.chat.emote_size.scale(), own_face: !(m.settings.chat.font is .System)
+        head_face: !(m.settings.window.header_font is .System), head_size: m.settings.window.header_font_size.to_f32(), language: m.settings.language
     }
 }
 
@@ -466,8 +478,8 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
     let st = v.style(ui.Style { bg: .Some(ink(l.p.surface)) })
     v.row("header", ui.Box { h: .Fixed { pt: HEADER_H }, align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 0.0), style: st }) { mut v =>
         if m.channel is .Some(c) {
-            say(mut v, "name", c.channel.user.display_name, l.p.text, 14.0, l.chat(ui.FACE_SEMIBOLD))
-            say_line(mut v, "about", l.t(if c.stream is .Some { "" } else { "Offline" }), l.p.text_dim, 12.0, l.chat(0), .Fill)
+            say(mut v, "name", c.channel.user.display_name, l.p.text, l.head_size, l.head(ui.FACE_SEMIBOLD))
+            say_line(mut v, "about", l.t(if c.stream is .Some { "" } else { "Offline" }), l.p.text_dim, l.head_size * SMALL, l.head(0), .Fill)
             if c.stream is .Some(s) { say(mut v, "viewers", "● ${viewers_text(s.viewer_count)}", l.p.live, 12.0, 0) }
             sign_button(mut v, "watch", .Tv, "Watch the stream", false, l, .Watch { login: c.channel.user.login.as_str().to_owned() })
         } else {
@@ -484,7 +496,7 @@ fn header(mut v: ui.View<Ui>, app: App, l: Look) {
 fn title_bar(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     let title = m.stream_title()
     if title.is_empty() { return }
-    v.col("title", ui.Box { pad: ui.Insets.xy(PAD, 6.0) }) { mut v => say(mut v, "text", title, l.p.text_dim, 12.5, l.chat(0)) }
+    v.col("title", ui.Box { pad: ui.Insets.xy(PAD, 6.0) }) { mut v => say(mut v, "text", title, l.p.text_dim, l.head_size * SMALL, l.head(0)) }
     rule_across(mut v, "under-title", l)
 }
 

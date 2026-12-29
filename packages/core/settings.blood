@@ -87,6 +87,10 @@ pub struct WindowSettings {
     pub show_header: bool = true
     /// The whole title of the stream, in a bar of its own.
     pub show_title: bool = true
+    pub header_font_size: u8 = 15
+    pub header_font: ChatFont = .System
+    /// A family name, used when `header_font` is `Custom`.
+    pub header_custom_font: str = ""
     /// The activity list has a window of its own.
     pub activity_out: bool = false
 }
@@ -146,16 +150,23 @@ pub struct OverlaySettings {
     pub port: u16 = 7373
     pub source: OverlaySource = .Own
     pub layout: OverlayLayout = .Bubbles
+    pub font: ChatFont = .System
+    pub custom_font: str = ""
     pub font_size: u8 = 20
     pub text_color: Rgb = Rgb { r: 239, g: 239, b: 241 }
     pub bubble_color: Rgb = Rgb { r: 24, g: 24, b: 27 }
     pub bubble_opacity: u8 = 85
     pub corner_radius: u8 = 12
+    /// Each chatter's own colour; otherwise `name_color` for everyone.
+    pub twitch_name_colors: bool = true
+    pub name_color: Rgb = Rgb { r: 191, g: 148, b: 255 }
     pub outline: bool = true
     pub show_badges: bool = true
     pub emote_size: EmoteSize = .Medium
     pub max_messages: u8 = 12
     pub fade_after_seconds: u16 = 0
+    /// New messages slide in.
+    pub animate: bool = true
     pub hide_commands: bool = true
     pub hidden_users: Vec<str> = [
         "nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "soundalerts",
@@ -245,6 +256,9 @@ pub struct Settings {
 
 pub const MIN_FONT_SIZE: u8 = 10
 pub const MAX_FONT_SIZE: u8 = 24
+pub const MIN_HEADER_SIZE: u8 = 11
+/// The bar is one height; past this the name no longer fits.
+pub const MAX_HEADER_SIZE: u8 = 20
 pub const MAX_RULES: u64 = 200
 pub const MAX_PATTERN: u64 = 1000
 pub const MAX_COMMAND_LINE: u64 = 512
@@ -253,7 +267,13 @@ pub const MAX_COMMAND_LINE: u64 = 512
 pub fn Settings.sanitized(move s: Settings) -> Settings {
     s.custom_theme = theme_id(s.custom_theme) ?? ""
     s.chat.font_size = std.num.clamp(s.chat.font_size, MIN_FONT_SIZE, MAX_FONT_SIZE)
-    s.chat.custom_font = bounded(s.chat.custom_font.trim(), 100)
+    s.chat.custom_font = font_name(s.chat.custom_font)
+    if s.chat.font is .Custom && s.chat.custom_font.is_empty() { s.chat.font = .System }
+    s.window.header_font_size = std.num.clamp(s.window.header_font_size, MIN_HEADER_SIZE, MAX_HEADER_SIZE)
+    s.window.header_custom_font = font_name(s.window.header_custom_font)
+    if s.window.header_font is .Custom && s.window.header_custom_font.is_empty() { s.window.header_font = .System }
+    s.overlay.custom_font = font_name(s.overlay.custom_font)
+    if s.overlay.font is .Custom && s.overlay.custom_font.is_empty() { s.overlay.font = .System }
 
     let choice: BrowserChoice = match s.browser.choice {
         .System => .System
@@ -300,6 +320,16 @@ pub fn Settings.sanitized(move s: Settings) -> Settings {
         c.template = bounded(c.template, MAX_PATTERN)
     }
     move s
+}
+
+/// A family name with nothing in it that could end a quoted one in a stylesheet.
+pub fn font_name(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if b >= 128 || b == ' ' || b == '-' || b == '_' || b == '.' || b == '&' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') { out.push_byte(b) }
+    }
+    bounded((out.to_str() ?? "").trim(), 100)
 }
 
 priv fn login_list(list: Vec<str>) -> Vec<str> {

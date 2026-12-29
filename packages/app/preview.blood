@@ -87,6 +87,8 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "card", act: [.PopOut], win: .Card }
         Shot { name: "tile", act: [.PopIn, .Peek { login: "pixelforge" }] }
         Shot { name: "settings-out", act: [.Unpeek, .Detach { panel: .Settings }], win: .Settings }
+        Shot { name: "settings-chat", act: [.Unfold { section: .Chat }, .UseFont { which: .HeaderFont, font: .Serif, name: "" }], win: .Settings }
+        Shot { name: "settings-overlay", act: [.Unfold { section: .Overlay }, .Flip { which: .Overlay }, .Flip { which: .OverlayNameColors }], win: .Settings }
         Shot { name: "activity-out", act: [.Detach { panel: .Activity }], win: .Activity }
         Shot { name: "german", act: [.Unpeek, .Shut { panel: .Settings }, .Shut { panel: .Activity }, .Speak { language: .De }, .Menu { id: "m1" }] }
         Shot { name: "ask-ban", act: [.AskBan { login: "kai" }] }

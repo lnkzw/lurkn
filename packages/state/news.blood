@@ -64,6 +64,7 @@ pub fn Model.hear(mut m: Model, news: News) {
         .Pinned { channel, pin } => if is_open(m, channel) { m.pin = pin.clone(); m.next_pin_ms = m.now_ms + PIN_POLL_MS }
         .PinFailed { channel } => if is_open(m, channel) { m.pin = .None; m.next_pin_ms = m.now_ms + PIN_RETRY_MS }
         .Browsers { list } => m.browsers = list.clone()
+        .Fonts { list } => m.fonts = list.clone()
         .Themes { list } => m.themes = list.clone()
         .Theme { id, theme, problems } => {
             if id != m.settings.custom_theme { return }
@@ -87,7 +88,7 @@ pub fn adopt(theirs: lurkn.core.Settings) -> lurkn.core.Settings {
 
 priv fn take_over(mut m: Model, theirs: lurkn.core.Settings) {
     m.settings = adopt(theirs)
-    m.font_name = m.settings.chat.custom_font.clone()
+    m.blanks.clear()
     m.browser_line = if m.settings.browser.choice is .Command { line } { line.clone() } else { "" }
     m.overlay_url = ""
     settled(mut m)

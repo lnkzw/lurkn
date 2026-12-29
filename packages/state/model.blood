@@ -98,7 +98,9 @@ pub struct Model {
     priv theme_file: Option<lurkn.core.ThemeFile>
     priv system_light: bool
     pub browser_line: str
-    pub font_name: str
+    pub fonts: Vec<str>
+    priv blanks: Vec<(Blank, str)>
+    pub unfolded: Section
     pub emote_query: str
 
     pub panel: Panel
@@ -155,7 +157,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         channel, log: [], trimmed: 0, anchor: .None, unseen: 0, focused: true, last_seen: .None
         flash: .None, flash_ms: 0, pin: .None, folded: "", next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
-        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, font_name: settings.chat.custom_font.clone()
+        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], themes: [], theme_problems: [], theme_file: .None, system_light: false, fonts: [], blanks: [], unfolded: .Look
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, asking: .None, card: .None, profile: .None, popout: .None, settings_out: false, peek: .None, search: "", searching: false, hits: []
         whispers, peer: .None, whisper_draft: "", drafts: RuleDrafts {}, rule_error: "", overlay_url: "", key

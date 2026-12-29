@@ -25,12 +25,22 @@ pub fn Model.act(mut m: Model, msg: Msg) {
         .UseBrowser { choice } => { m.settings.browser.choice = choice.clone(); settled(mut m) }
         .UseMode { mode } => { m.settings.browser.mode = mode; settled(mut m) }
         .CommandDraft { text } => m.browser_line = text.clone()
-        .FontDraft { text } => m.font_name = text.clone()
-        .UseFont => {
-            m.settings.chat.custom_font = m.font_name.trim().clone()
-            m.settings.chat.font = if m.settings.chat.custom_font.is_empty() { .System } else { .Custom }
+        .Write { which, text } => write_blank(mut m, which, text)
+        .Use { which } => use_blank(mut m, which)
+        .UseFont { which, font, name } => {
+            use_font(mut m, which, font, name)
+            m.blanks = [(b.0, b.1.clone()) for b in m.blanks if b.0 != which]
             settled(mut m)
         }
+        .Adjust { which, more } => adjust(mut m, which, more)
+        .Unfold { section } => m.unfolded = if m.unfolded == section { .None } else { section }
+        .Unhide { index } => if index < m.settings.overlay.hidden_users.len() {
+            let _ = try m.settings.overlay.hidden_users.remove(index)
+            settled(mut m)
+        }
+        .OverlayEmotes { size } => { m.settings.overlay.emote_size = size; settled(mut m) }
+        .TestOverlay => m.jobs.push(.TestOverlay { name: if m.me is .Some(me) { me.display_name.clone() } else { "Lurkn" } })
+        .PreviewOverlay => if !m.overlay_url.is_empty() { m.jobs.push(.OpenUrl { url: "${m.overlay_url}?demo" }) }
         .FlipFilter { index } => if index < m.settings.filters.len() {
             m.settings.filters[index].enabled = !m.settings.filters[index].enabled
             settled(mut m)
@@ -418,7 +428,7 @@ priv fn show(mut m: Model, panel: Panel) {
     m.asking = .None
     m.card = .None
     m.error = ""
-    if m.panel is .Settings { m.jobs.push(.LoadBrowsers); m.jobs.push(.LoadThemes) }
+    if m.panel is .Settings { m.jobs.push(.LoadBrowsers); m.jobs.push(.LoadThemes); m.jobs.push(.LoadFonts) }
     if m.panel is .Search && m.hits.is_empty() { m.jobs.push(.Suggest { follows: m.follows.clone() }) }
 }
 
@@ -474,6 +484,8 @@ priv fn flip(mut m: Model, which: Toggle) {
         .OverlayPlain => m.settings.overlay.layout = if m.settings.overlay.layout is .Plain { .Bubbles } else { .Plain }
         .OverlayBadges => m.settings.overlay.show_badges = !m.settings.overlay.show_badges
         .OverlayOutline => m.settings.overlay.outline = !m.settings.overlay.outline
+        .OverlayNameColors => m.settings.overlay.twitch_name_colors = !m.settings.overlay.twitch_name_colors
+        .OverlayAnimate => m.settings.overlay.animate = !m.settings.overlay.animate
         .OverlayHideCommands => m.settings.overlay.hide_commands = !m.settings.overlay.hide_commands
     }
     settled(mut m)
@@ -487,7 +499,7 @@ priv fn flip(mut m: Model, which: Toggle) {
 }
 
 /// After any change of the settings: the compiled rules follow, and the file does.
-priv fn settled(mut m: Model) {
+fn settled(mut m: Model) {
     m.rules = lurkn.core.ChatRules.compile(m.settings)
     m.filters = filters_of(m.settings)
     m.jobs.push(.SaveSettings { settings: m.settings.clone() })

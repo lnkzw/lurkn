@@ -1,0 +1,142 @@
+/// The settings that are written or stepped through rather than switched.
+namespace lurkn.state
+
+/// A field of the settings. What is typed stays a draft until it makes sense.
+@derive(Copy, Eq, Show)
+pub enum Blank { ChatFont, HeaderFont, OverlayFont, OverlayPort, OverlayText, OverlayBubble, OverlayName, OverlayHidden }
+
+/// A number of the settings, changed in steps.
+@derive(Copy, Eq, Show)
+pub enum Amount { HeaderSize, OverlaySize, OverlayOpacity, OverlayRadius, OverlayMessages, OverlayFade }
+
+/// The parts of the settings. One of them is unfolded.
+@derive(Copy, Eq, Show)
+pub enum Section { None, Look, Chat, Channels, Notify, Streams, Overlay, Rules, Keys, More, Account }
+
+/// What a field shows: what is being typed, or else what is set.
+pub fn Model.blank(m: Model, which: Blank) -> str {
+    for b in m.blanks { if b.0 == which { return b.1.clone() } }
+    match which {
+        .ChatFont => m.settings.chat.custom_font.clone()
+        .HeaderFont => m.settings.window.header_custom_font.clone()
+        .OverlayFont => m.settings.overlay.custom_font.clone()
+        .OverlayPort => "${m.settings.overlay.port}"
+        .OverlayText => m.settings.overlay.text_color.to_css()
+        .OverlayBubble => m.settings.overlay.bubble_color.to_css()
+        .OverlayName => m.settings.overlay.name_color.to_css()
+        .OverlayHidden => ""
+    }
+}
+
+/// Whether a field holds something that cannot be used as it is.
+pub fn Model.blank_is_wrong(m: Model, which: Blank) -> bool {
+    let text = m.blank(which)
+    match which {
+        .OverlayText | .OverlayBubble | .OverlayName => lurkn.core.parse_color(text) is .None
+        .OverlayPort => port_of(text) is .None
+        _ => false
+    }
+}
+
+priv fn port_of(text: str) -> Option<u16> {
+    let n = std.text.parse_i64(text.trim()) ?? return .None
+    if n >= 1024 && n <= 65535 { .Some(n.to_u16()) } else { .None }
+}
+
+fn write_blank(mut m: Model, which: Blank, text: str) {
+    m.blanks = [(b.0, b.1.clone()) for b in m.blanks if b.0 != which]
+    m.blanks.push((which, text.clone()))
+    // A colour shows at once; a font or a port half typed is another one.
+    let color = lurkn.core.parse_color(text) ?? return
+    match which {
+        .OverlayText => m.settings.overlay.text_color = color
+        .OverlayBubble => m.settings.overlay.bubble_color = color
+        .OverlayName => m.settings.overlay.name_color = color
+        _ => return
+    }
+    settled(mut m)
+}
+
+fn use_blank(mut m: Model, which: Blank) {
+    let text = m.blank(which)
+    match which {
+        .ChatFont | .HeaderFont | .OverlayFont => {
+            let name = lurkn.core.font_name(text)
+            use_font(mut m, which, if name.is_empty() { .System } else { .Custom }, name)
+        }
+        .OverlayPort => {
+            m.settings.overlay.port = port_of(text) ?? { m.error = "A port is a number from 1024 to 65535"; return }
+            m.error = ""
+        }
+        .OverlayHidden => {
+            let login = lurkn.core.normalize_login(text)
+            if login.is_empty() { return }
+            if !m.settings.overlay.hidden_users.contains(login) {
+                if m.settings.overlay.hidden_users.len() >= lurkn.core.MAX_RULES { m.error = "That list is full"; return }
+                m.settings.overlay.hidden_users.push(login)
+            }
+        }
+        .OverlayText | .OverlayBubble | .OverlayName => ()
+    }
+    m.blanks = [(b.0, b.1.clone()) for b in m.blanks if b.0 != which]
+    settled(mut m)
+}
+
+/// `which` names the place by the field of its font.
+fn use_font(mut m: Model, which: Blank, font: lurkn.core.ChatFont, name: str) {
+    match which {
+        .ChatFont => { m.settings.chat.font = font; m.settings.chat.custom_font = name.clone() }
+        .HeaderFont => { m.settings.window.header_font = font; m.settings.window.header_custom_font = name.clone() }
+        .OverlayFont => { m.settings.overlay.font = font; m.settings.overlay.custom_font = name.clone() }
+        _ => ()
+    }
+}
+
+pub fn Model.font_of(m: Model, which: Blank) -> lurkn.core.ChatFont {
+    match which {
+        .HeaderFont => m.settings.window.header_font
+        .OverlayFont => m.settings.overlay.font
+        _ => m.settings.chat.font
+    }
+}
+
+/// The installed fonts whose names go on as the field does, while there is something to go on.
+pub fn Model.font_hints(m: Model, which: Blank) -> Vec<str> {
+    let typed = std.text.lower(m.blank(which).trim())
+    let out: Vec<str> = []
+    if typed.is_empty() { return out }
+    for f in m.fonts {
+        let name = std.text.lower(f)
+        if name == typed { return [] }
+        if name.contains(typed) && out.len() < 6 { out.push(f.clone()) }
+    }
+    out
+}
+
+pub fn Model.amount(m: Model, which: Amount) -> u64 {
+    match which {
+        .HeaderSize => m.settings.window.header_font_size.to_u64()
+        .OverlaySize => m.settings.overlay.font_size.to_u64()
+        .OverlayOpacity => m.settings.overlay.bubble_opacity.to_u64()
+        .OverlayRadius => m.settings.overlay.corner_radius.to_u64()
+        .OverlayMessages => m.settings.overlay.max_messages.to_u64()
+        .OverlayFade => m.settings.overlay.fade_after_seconds.to_u64()
+    }
+}
+
+fn adjust(mut m: Model, which: Amount, more: bool) {
+    let step: u64 = match which { .HeaderSize | .OverlayMessages => 1, .OverlaySize | .OverlayRadius => 2, .OverlayOpacity | .OverlayFade => 5 }
+    let now = m.amount(which)
+    let next = if more { now + step } else { if now > step { now - step } else { 0 } }
+    match which {
+        .HeaderSize => m.settings.window.header_font_size = next.to_u8()
+        .OverlaySize => m.settings.overlay.font_size = next.to_u8()
+        .OverlayOpacity => m.settings.overlay.bubble_opacity = next.to_u8()
+        .OverlayRadius => m.settings.overlay.corner_radius = next.to_u8()
+        .OverlayMessages => m.settings.overlay.max_messages = next.to_u8()
+        .OverlayFade => m.settings.overlay.fade_after_seconds = next.to_u16()
+    }
+    // It knows the limits.
+    m.settings = m.settings.clone().sanitized()
+    settled(mut m)
+}

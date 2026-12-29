@@ -111,3 +111,13 @@ test "the themes folder starts with an example, and lists what is broken too" {
         assert theme_stamp("/t/themes", "bad") is .Some && theme_stamp("/t/themes", "gone") is .None
     }
 }
+
+test "font families come once each, by name" {
+    assert font_families("Noto Sans,Noto Sans Black
+Inter
+noto serif
+Noto Sans
+
+.hidden
+") == ["Inter", "Noto Sans", "noto serif"]
+}
