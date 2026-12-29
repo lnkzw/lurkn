@@ -37,7 +37,8 @@ pub enum RuleList { Highlights, IgnoredUsers, IgnoredPhrases, Filters, Commands 
 
 @derive(Eq, Show)
 pub enum Msg {
-    Login
+    /// `more` also asks for whispers and moderation; reading and writing chat needs neither.
+    Login { more: bool }
     CancelLogin
     OpenActivation
     Logout
@@ -120,7 +121,8 @@ pub enum News {
 }
 
 pub enum Job {
-    Login
+    /// `more` also asks for whispers and moderation; reading and writing chat needs neither.
+    Login { more: bool }
     CancelLogin
     Logout
     LoadGlobals

@@ -2,6 +2,8 @@
 namespace lurkn.state
 
 pub const MAX_LOG: u64 = 500
+/// Twitch keeps no whisper history for apps, so these are kept here, the latest of them.
+pub const MAX_WHISPERS: u64 = 5000
 pub const MAX_MESSAGE: u64 = 500
 const POLL_MS: i64 = 60_000
 const POLL_JITTER_MS: i64 = 10_000
@@ -129,10 +131,6 @@ priv fn filters_of(s: lurkn.core.Settings) -> Vec<lurkn.core.Filter> {
         if f.enabled { out.push(lurkn.core.Filter.parse(f.expression) ?? continue) }
     }
     out
-}
-
-pub fn Model.is_live(m: Model) -> bool {
-    if m.channel is .Some(c) { c.stream is .Some } else { false }
 }
 
 /// Whether the reader may moderate the open channel: their own, or one that made them a moderator.

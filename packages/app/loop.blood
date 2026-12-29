@@ -13,7 +13,7 @@ fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
 }
 
 fn window_loop(
-    mut app: App, lines: Lines
+    mut app: App, dir: str, lines: Lines
     wanted: std.sync.Shared<std.sync.Mutex<lurkn.net.Wanted>>, round: std.sync.Atomic<u64>
 ) -> u8 needs { ui.WindowHost, lurkn.net.Session, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let r = ui.app.Runner.open<Win, Ui>()
@@ -37,6 +37,7 @@ fn window_loop(
         let jobs = app.m.take_jobs()
         for job in jobs { hand_out(mut app, job, lines, mut pages, wanted, round, mut r) }
         if changed || !jobs.is_empty() {
+            app.in_file = lurkn.host.secret_place(dir) is .File
             overlay_follows_settings(app, mut pages, lines)
             order_pictures(mut app, lines, mut r)
             r.invalidate(.Main)
@@ -177,9 +178,9 @@ fn hand_out(
     wanted: std.sync.Shared<std.sync.Mutex<lurkn.net.Wanted>>, round: std.sync.Atomic<u64>, mut r: ui.app.Runner<Win, Ui>
 ) needs { ui.WindowHost, lurkn.net.Session, std.sys.Fs, std.sys.Env, std.sys.Process } {
     match job {
-        .Login => {
+        .Login { more } => {
             let mine = round.fetch_add(1, .AcqRel) + 1
-            let _ = lines.work.send(.Login { round: mine })
+            let _ = lines.work.send(.Login { round: mine, more })
         }
         .CancelLogin => { let _ = round.fetch_add(1, .AcqRel) }
         .Listen { channels } => {

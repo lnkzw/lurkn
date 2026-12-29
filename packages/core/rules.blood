@@ -49,12 +49,6 @@ priv fn compile(pattern: str, is_regex: bool, case_sensitive: bool, whole_word: 
     regex.Matcher.compile(source, regex.CompileOptions { budget: .Runtime })?
 }
 
-/// What is wrong with a pattern, or `None` when it works.
-pub fn check_pattern(pattern: str, is_regex: bool) -> Option<str> {
-    if !is_regex || pattern.is_empty() { return .None }
-    try { let _ = compile(pattern, true, true, false)?; .None } catch { regex.Refused { why, .. } => .Some(why) }
-}
-
 pub fn ChatRules.compile(s: Settings) -> ChatRules {
     let rules = ChatRules {}
     for p in s.highlights.phrases {

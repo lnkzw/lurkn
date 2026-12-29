@@ -62,7 +62,7 @@ test "moderation, room state, raids and whispers" {
 test "what cannot be read is skipped, never fatal" {
     for kind in [CHAT_MESSAGE, CHAT_NOTIFICATION, CHAT_CLEAR, CHAT_SETTINGS, CHANNEL_RAID, WHISPER, "channel.new.thing"] {
         for body in ["", "{}", "[]", "null", "{\"broadcaster_user_id\":5}"] {
-            if parse_event(kind, body, NOW) is .Some(_) { std.test.fail_msg("$kind $body") }
+            assert parse_event(kind, body, NOW) is .None
         }
     }
 }

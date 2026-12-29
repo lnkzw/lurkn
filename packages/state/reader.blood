@@ -3,7 +3,7 @@ namespace lurkn.state
 
 pub fn Model.act(mut m: Model, msg: Msg) {
     match msg {
-        .Login => { m.phase = .Contacting; m.jobs.push(.Login) }
+        .Login { more } => { m.phase = .Contacting; m.jobs.push(.Login { more }) }
         .CancelLogin => { m.phase = .LoggedOut { why: "" }; m.jobs.push(.CancelLogin) }
         .OpenActivation => if m.phase is .Code { url, .. } { m.jobs.push(.OpenUrl { url: url.clone() }) }
         .Logout => log_out(mut m)

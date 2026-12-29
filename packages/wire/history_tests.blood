@@ -14,7 +14,7 @@ test "a plain line becomes a message" {
 
 test "only chat messages survive" {
     for line in ["@msg-id=sub :tmi.twitch.tv USERNOTICE #a :subbed", ":tmi.twitch.tv CLEARCHAT #a", "nonsense", "", "@", ":"] {
-        if parse_irc_line(line, user_id("1")) is .Some(_) { std.test.fail_msg(line) }
+        assert parse_irc_line(line, user_id("1")) is .None
     }
 }
 

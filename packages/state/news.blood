@@ -216,6 +216,7 @@ priv fn keep_whisper(mut m: Model, whisper: lurkn.core.Whisper) {
     let kept = whisper.clone()
     if m.panel is .Whispers && peer_is(m, whisper.peer_id) { kept.read = true }
     m.whispers.push(kept)
+    while m.whispers.len() > MAX_WHISPERS { let _ = try m.whispers.remove(0) }
     m.jobs.push(.SaveWhispers { list: m.whispers.clone() })
 }
 

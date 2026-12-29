@@ -10,7 +10,7 @@ pub enum Inbox {
 
 pub enum Work {
     Restore
-    Login { round: u64 }
+    Login { round: u64, more: bool }
     /// `me` is the account the job runs as.
     Do { me: lurkn.core.UserId, job: lurkn.state.Job }
 }
@@ -28,7 +28,7 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process, std.task
         let order = orders.recv() ?? return
         match order {
             .Restore => restore(to)
-            .Login { round: mine } => log_in(mine, round, to)
+            .Login { round: mine, more } => log_in(mine, more, round, to)
             .Do { me, job } => run(me, job, to)
         }
     }
@@ -52,11 +52,13 @@ priv fn welcome(id: lurkn.net.Identity, to: std.sync.Sink<Inbox>) needs { http.C
     if (try lurkn.net.moderated_channels(me.id)) is .Ok(channels) { tell(to, .Moderates { channels }) }
 }
 
-priv fn log_in(mine: u64, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
+priv fn log_in(mine: u64, more: bool, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
 needs { http.Client, lurkn.net.Session, std.sys.Clock, std.tasks.Tasks } {
     let extra: Vec<str> = []
-    for s in lurkn.core.WHISPER_SCOPES { extra.push(s.clone()) }
-    for s in lurkn.core.MODERATION_SCOPES { extra.push(s.clone()) }
+    if more {
+        for s in lurkn.core.WHISPER_SCOPES { extra.push(s.clone()) }
+        for s in lurkn.core.MODERATION_SCOPES { extra.push(s.clone()) }
+    }
     let prompt = lurkn.net.begin_login(extra) catch { e => { tell(to, .LoggedOut { why: e.describe() }); return } }
     if round.load(.Acquire) != mine { return }
     tell(to, .LoginCode { code: prompt.user_code.clone(), url: prompt.verification_uri.clone() })
@@ -233,9 +235,15 @@ pub fn keeper(orders: std.sync.Channel<lurkn.state.Job>, dir: str, to: std.sync.
 pub fn painter(orders: std.sync.Channel<str>, to: std.sync.Sink<Inbox>) needs { http.Client } {
     while true {
         let url = orders.recv() ?? return
-        let art: Option<Art> = try { .Some(decode_art(lurkn.net.image(url)?)?) } catch { _ => .None }
+        let art = fetch_art(url)
         let _ = to.send(.Drawn { url, art })
     }
+}
+
+/// `None` for whatever reason: the window keeps the empty frame in the picture's place.
+pub fn fetch_art(url: str) -> Option<Art> needs { http.Client } {
+    let bytes = lurkn.net.image(url) ?? return .None
+    .Some(decode_art(bytes) ?? return .None)
 }
 
 /// Keeps the chat connection up for whoever is logged in.

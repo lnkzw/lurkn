@@ -277,6 +277,19 @@ test "a whisper is saved before it is announced" {
     assert m.whispers.len() == 1
 }
 
+test "old whispers make room for new ones" {
+    let m = ready()?
+    let w = lurkn.core.Whisper {
+        id: "x", peer_id: lurkn.core.UserId { text: "5" }, peer_login: lurkn.core.Login.parse("chatter")?, peer_name: "Chatter"
+        outgoing: false, body: "hi", sent_at_ms: 1, read: true
+    }
+    m.whispers = [w.clone() for _i in 0..MAX_WHISPERS]
+    w.id = "new"
+    m.hear(.Chat { event: .Whispered { whisper: w } })
+    assert m.whispers.len() == MAX_WHISPERS
+    assert m.whispers[MAX_WHISPERS - 1].id == "new"
+}
+
 test "the overlay listens to the reader's own chat beside the open one" {
     let m = ready()?
     m.act(.Flip { which: .Overlay })

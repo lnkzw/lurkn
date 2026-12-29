@@ -1,0 +1,19 @@
+# Decisions
+
+1. **Native window instead of a WebView.** Blood ships `ui`; a WebView would have meant C
+   bindings and a second language. The price is in [parity.md](parity.md): no colour emoji, no
+   screen reader support, no input methods on Wayland.
+2. **State as pure functions with jobs as output.** `state` has no capabilities, so the
+   compiler guarantees that its tests cover the behaviour without mocks.
+3. **JSON files instead of SQLite.** The data is small and always read whole. Files are
+   replaced atomically; one that cannot be read is renamed to `*.broken`, not overwritten.
+4. **An own data folder and keyring entry.** Twitch replaces the refresh token on every use, so
+   two programs sharing one session would log each other out.
+5. **The pages are kept as HTML and JavaScript.** They run in the reader's browser and in OBS.
+   They are the original's pages with the server side ported.
+6. **Whispers and moderation by a separate login button**, so the plain login asks for less.
+7. **`-fno-vectorize`.** Clang 23.1 miscompiled some of Blood's loops with vectorization on.
+   It is set in the wrapper that `scripts/setup-wgpu.sh` writes. Remove it once a newer Clang
+   or Blood passes the tests without it.
+8. **Lint warnings fail the gates, advice does not.** Most remaining advice is about results
+   dropped on purpose, such as removing a file that may not exist.

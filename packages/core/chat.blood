@@ -13,16 +13,7 @@ pub fn Rgb.parse(hex: str) -> Option<Rgb> {
     .Some(Rgb { r, g, b })
 }
 
-pub fn Rgb.to_css(c: Rgb) -> str {
-    let out = "#"
-    for v in [c.r, c.g, c.b] {
-        out.push_byte(hex_digit(v >> 4))
-        out.push_byte(hex_digit(v & 15))
-    }
-    out
-}
-
-priv fn hex_digit(v: u8) -> u8 { if v < 10 { '0' + v } else { 'a' + (v - 10) } }
+pub fn Rgb.to_css(c: Rgb) -> str { "#${std.text.to_hex([c.r, c.g, c.b])}" }
 
 priv fn hex_value(b: u8) -> Option<u8> {
     if b >= '0' && b <= '9' { return .Some(b - '0') }

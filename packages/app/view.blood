@@ -12,6 +12,8 @@ pub struct App {
     lively: bool = false
     /// Seconds east of UTC, so that drawing needs no clock.
     zone_s: i64 = 0
+    /// The session is in a file, for want of a keyring. The settings say so.
+    in_file: bool = false
 }
 
 const SIDEBAR_W: f32 = 232.0
@@ -143,7 +145,8 @@ fn login(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
                 say(mut v, "title", "Welcome to Lurkn", l.p.text, 22.0, ui.FACE_SEMIBOLD)
                 say(mut v, "hint", "Log in with Twitch to see who is live, read chat and join in.", l.p.text_dim, 14.0, 0)
                 if !why.is_empty() { say(mut v, "why", why, l.p.warn, 13.0, 0) }
-                press(mut v, "go", "Log in with Twitch", .Main, l, .Login)
+                press(mut v, "go", "Log in with Twitch", .Main, l, .Login { more: false })
+                press(mut v, "more", "Log in, with whispers and moderation", .Quiet, l, .Login { more: true })
                 say(mut v, "fine", "Lurkn never sees your password, and video stays in your own browser.", l.p.text_dim, 12.0, 0)
             }
             .Ready => ()

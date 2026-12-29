@@ -19,7 +19,7 @@ pub fn main() -> u8 {
         let client = if own.trim().is_empty() { lurkn.net.DEFAULT_CLIENT_ID.clone() } else { own.trim().clone() }
         provide { lurkn.host.Keyring(dir.clone()) } {
             provide { lurkn.net.Session.Live(client) } {
-                let app = start_app(dir) catch { _ => return 3 }
+                let app = start_app(dir) catch { e => { std.sys.Stdio.eprintln("lurkn: no random numbers from the system: $e"); return 3 } }
                 let lines = Lines.open()
                 let wanted = std.sync.Shared.new_mutex(lurkn.net.Wanted { channels: [], stop: false })
                 let round: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
@@ -41,7 +41,7 @@ pub fn main() -> u8 {
                     let t10 = fork { page_host(lines.watch, lines.watch_news, say_watch) }
                     let t11 = fork { page_host(lines.overlay, lines.overlay_news, say_overlay) }
                     // Only this thread may reach the window system, so only it is given one.
-                    let result = provide { ui.WindowHost } { window_loop(mut app, lines, wanted, round) }
+                    let result = provide { ui.WindowHost } { window_loop(mut app, dir, lines, wanted, round) }
 
                     // Closed channels still hand out what is queued, so every save is written; cancelling
                     // ends what waits for the network.

@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    # Blood's window library needs Clang 19 or newer.
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: System packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel clang lld git curl unzip nodejs python \
+            wayland wayland-protocols libxcb xcb-util-cursor libxkbcommon libxkbcommon-x11 \
+            freetype2 harfbuzz fontconfig vulkan-icd-loader vulkan-headers
+      - uses: actions/checkout@v5
+      - name: Blood
+        run: curl -fsSL https://blood-lang.org/install.sh | sh
+      - run: scripts/setup-wgpu.sh
+      - run: scripts/gates.sh

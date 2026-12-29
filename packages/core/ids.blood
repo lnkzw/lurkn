@@ -43,7 +43,7 @@ pub fn normalize_login(raw: str) -> str {
     let lowered = std.text.ascii_lower_str(raw)
     for i in 0..lowered.len() {
         let b = lowered.byte(i)
-        if is_login_byte(b) && out.len() < 25 { out.push_byte(b) }
+        if is_login_byte(b) && out.len() < 25 { out.push(lowered[i..(i + 1)]) }
     }
     out
 }

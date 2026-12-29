@@ -42,9 +42,6 @@ test "a broken pattern is skipped and reported" {
     let s = Settings {}
     s.highlights.phrases = [HighlightPhrase { pattern: "(unclosed", regex: true }, HighlightPhrase { pattern: "poe" }]
     assert marks(ChatRules.compile(s), "poe")?
-    assert check_pattern("(unclosed", true) is .Some(_)
-    assert check_pattern("(unclosed", false) is .None
-    assert check_pattern(r"^!\w+", true) is .None
 }
 
 test "chatters and badges carry their colour, excluded users never highlight" {

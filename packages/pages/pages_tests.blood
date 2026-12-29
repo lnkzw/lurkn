@@ -189,7 +189,7 @@ test "a served window answers its page, guards it and follows the channel" {
         let say = reports.sink()
         let result = scope {
             let client = fork {
-                let r = drive(to, reports) catch { _ => "io error" }
+                let r = drive(to, reports) ?? "io error"
                 to.close()
                 r
             }

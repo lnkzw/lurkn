@@ -14,7 +14,7 @@ fn panel(mut v: ui.View<Ui>, app: App, l: Look) {
     }
     column(mut v, title, l) { mut v =>
         match m.panel {
-            .Settings => settings(mut v, m, l)
+            .Settings => settings(mut v, app, l)
             .Search => search(mut v, m, l)
             .Whispers => whispers(mut v, app, l)
             .Activity => activity(mut v, app, l)
@@ -186,7 +186,8 @@ fn switch(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, which: lu
     }
 }
 
-fn settings(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
+    let m = app.m
     let s = m.settings.clone()
     heading(mut v, "h-chat", "CHAT", l)
     switch(mut v, "light", "Light theme", s.theme is .Light, l, .LightTheme)
@@ -243,6 +244,7 @@ fn settings(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     rules(mut v, m, "commands", "Command: /hi Hello {1}", .Commands, l)
     heading(mut v, "h-account", "ACCOUNT", l)
     if m.me is .Some(me) { say(mut v, "me", "Logged in as ${me.display_name}", l.p.text, 13.0, 0) }
+    if app.in_file { say(mut v, "place", "No keyring was found, so your session is kept in a file only your account can read.", l.p.warn, 12.0, 0) }
     press(mut v, "logout", "Log out", .Danger, l, .Logout)
 }
 

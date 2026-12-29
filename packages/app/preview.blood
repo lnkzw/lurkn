@@ -68,7 +68,7 @@ priv fn shots() -> Vec<Shot> {
 pub fn main() -> u8 {
     provide { ui.WindowHost, http.Client.Host } {
         let dir = std.sys.Env.arg(0) ?? "build"
-        let app = sample() catch { _ => return 2 }
+        let app = sample() catch { e => { std.sys.Stdio.eprintln("preview: $e"); return 2 } }
         let r = ui.app.Runner.open_headless<lurkn.app.Win, lurkn.app.Ui>(.Scale1x)
         defer r.close()
         let list = shots()
@@ -86,8 +86,7 @@ pub fn main() -> u8 {
             {
                 for url in app.m.pictures() {
                     if app.pictures.contains(url) { continue }
-                    let art: Option<lurkn.app.Art> = try { .Some(lurkn.app.decode_art(lurkn.net.image(url)?)?) } catch { _ => .None }
-                    lurkn.app.hang(mut app, url, art, mut r)
+                    lurkn.app.hang(mut app, url, lurkn.app.fetch_art(url), mut r)
                 }
             }
             frames += 1

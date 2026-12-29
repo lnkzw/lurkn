@@ -52,8 +52,6 @@ pub fn load_cache(dir: str) -> Cache needs { std.sys.Fs } {
 pub fn save_cache(dir: str, c: Cache) needs { std.sys.Fs } fails { std.sys.IoError } { save(dir, "cache.json", c)? }
 
 /// Twitch keeps no whisper history for apps: what is not saved here is gone.
-pub const MAX_WHISPERS: u64 = 5000
-
 pub fn load_whispers(dir: str) -> Vec<lurkn.core.Whisper> needs { std.sys.Fs } {
     load<Vec<lurkn.core.Whisper>>(dir, "whispers.json") ?? []
 }
