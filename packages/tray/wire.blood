@@ -1,0 +1,178 @@
+/// D-Bus messages as bytes, little endian: https://dbus.freedesktop.org/doc/dbus-specification.html
+namespace lurkn.tray
+
+pub const CALL: u8 = 1
+pub const ANSWER: u8 = 2
+pub const FAILURE: u8 = 3
+pub const SIGNAL: u8 = 4
+/// A tray speaks in small messages. Anything bigger is not for us.
+pub const MAX_MESSAGE: u64 = 1_048_576
+
+/// Writes values with the alignment D-Bus wants, counted from the start of the buffer.
+pub struct Out { pub b: Vec<u8> = [] }
+
+pub fn Out.align(mut o: Out, n: u64) { while o.b.len() % n != 0 { o.b.push(0) } }
+pub fn Out.byte(mut o: Out, v: u8) { o.b.push(v) }
+pub fn Out.u32(mut o: Out, v: u32) {
+    o.align(4)
+    for i in 0..4 { o.b.push(((v >> (8 * i).to_u32()) & 255).to_u8()) }
+}
+pub fn Out.i32(mut o: Out, v: i64) { o.u32((v & 0xffff_ffff).to_u32()) }
+pub fn Out.flag(mut o: Out, v: bool) { o.u32(if v { 1 } else { 0 }) }
+pub fn Out.text(mut o: Out, s: str) {
+    o.u32(s.len().to_u32())
+    for i in 0..s.len() { o.b.push(s.byte(i)) }
+    o.b.push(0)
+}
+pub fn Out.signature(mut o: Out, s: str) {
+    o.b.push(s.len().to_u8())
+    for i in 0..s.len() { o.b.push(s.byte(i)) }
+    o.b.push(0)
+}
+/// Leaves room for an array's length; `end` fills it in. `item` is the alignment of its elements,
+/// whose padding does not count.
+pub fn Out.begin(mut o: Out, item: u64) -> (u64, u64) {
+    o.u32(0)
+    let at = o.b.len() - 4
+    o.align(item)
+    (at, o.b.len())
+}
+pub fn Out.end(mut o: Out, mark: (u64, u64)) {
+    let (at, from) = mark
+    let n = (o.b.len() - from).to_u32()
+    for i in 0..4 { o.b[at + i] = ((n >> (8 * i).to_u32()) & 255).to_u8() }
+}
+pub fn Out.text_value(mut o: Out, s: str) { o.signature("s"); o.text(s) }
+pub fn Out.flag_value(mut o: Out, v: bool) { o.signature("b"); o.flag(v) }
+
+/// Reads values and never past the end: whatever is wrong with a message is `None`.
+pub struct In { pub b: Vec<u8>, pub at: u64 = 0 }
+
+pub fn In.align(mut r: In, n: u64) { while r.at % n != 0 { r.at += 1 } }
+pub fn In.byte(mut r: In) -> Option<u8> {
+    if r.at >= r.b.len() { return .None }
+    r.at += 1
+    .Some(r.b[r.at - 1])
+}
+pub fn In.u32(mut r: In) -> Option<u32> {
+    r.align(4)
+    if r.at + 4 > r.b.len() { return .None }
+    let v = std.bytes.load_u32_le(r.b, r.at)
+    r.at += 4
+    .Some(v)
+}
+pub fn In.i32(mut r: In) -> Option<i64> {
+    let v = (r.u32() ?? return .None).to_i64()
+    .Some(if v > 0x7fff_ffff { v - 0x1_0000_0000 } else { v })
+}
+priv fn In.take(mut r: In, n: u64) -> Option<str> {
+    // One more byte: every text ends in a zero.
+    if n >= r.b.len() || r.at + n + 1 > r.b.len() { return .None }
+    let s = std.text.from_utf8_lossy(r.b[r.at..r.at + n])
+    r.at += n + 1
+    .Some(s)
+}
+pub fn In.text(mut r: In) -> Option<str> {
+    let n = (r.u32() ?? return .None).to_u64()
+    r.take(n)
+}
+pub fn In.signature(mut r: In) -> Option<str> {
+    let n = (r.byte() ?? return .None).to_u64()
+    r.take(n)
+}
+
+@derive(Eq, Show)
+pub struct Message {
+    pub kind: u8 = 1
+    pub serial: u32 = 0
+    pub path: str = ""
+    pub interface: str = ""
+    pub member: str = ""
+    pub destination: str = ""
+    pub sender: str = ""
+    pub reply_to: u32 = 0
+    pub signature: str = ""
+    /// Whether the caller waits for an answer.
+    pub wants_reply: bool = true
+    pub body: Vec<u8> = []
+}
+
+priv fn field(mut o: Out, code: u8, kind: str, value: str) {
+    if value.is_empty() { return }
+    o.align(8)
+    o.byte(code)
+    o.signature(kind)
+    if kind == "g" { o.signature(value) } else { o.text(value) }
+}
+
+pub fn Message.encode(m: Message) -> Vec<u8> {
+    let o = Out {}
+    o.byte('l')
+    o.byte(m.kind)
+    o.byte(if m.wants_reply && m.kind == CALL { 0 } else { 1 })
+    o.byte(1)
+    o.u32(m.body.len().to_u32())
+    o.u32(m.serial)
+    let fields = o.begin(8)
+    field(mut o, 1, "o", m.path)
+    field(mut o, 2, "s", m.interface)
+    field(mut o, 3, "s", m.member)
+    if m.kind == FAILURE { field(mut o, 4, "s", "org.freedesktop.DBus.Error.UnknownMethod") }
+    if m.reply_to > 0 {
+        o.align(8)
+        o.byte(5)
+        o.signature("u")
+        o.u32(m.reply_to)
+    }
+    field(mut o, 6, "s", m.destination)
+    field(mut o, 8, "g", m.signature)
+    o.end(fields)
+    o.align(8)
+    for x in m.body { o.b.push(x) }
+    o.b
+}
+
+/// How long the message at the front of `b` is; 0 while its head is incomplete, `None` when it is
+/// not a message this program reads.
+pub fn message_length(b: Vec<u8>) -> Option<u64> {
+    if b.len() < 16 { return .Some(0) }
+    if b[0] != 'l' || b[3] != 1 { return .None }
+    let body = std.bytes.load_u32_le(b, 4).to_u64()
+    let fields = std.bytes.load_u32_le(b, 12).to_u64()
+    let total = 16 + (fields + 7) / 8 * 8 + body
+    if total > MAX_MESSAGE { .None } else { .Some(total) }
+}
+
+/// Reads one whole message.
+pub fn decode(b: Vec<u8>) -> Option<Message> {
+    let total = message_length(b) ?? return .None
+    if total == 0 || b.len() < total { return .None }
+    let m = Message { kind: b[1], wants_reply: b[2] & 1 == 0, serial: std.bytes.load_u32_le(b, 8) }
+    let end = 16 + std.bytes.load_u32_le(b, 12).to_u64()
+    let r = In { b: b[0..end].to_vec(), at: 16 }
+    while r.at < end {
+        r.align(8)
+        if r.at >= end { break }
+        let code = r.byte() ?? return .None
+        let kind = r.signature() ?? return .None
+        match kind {
+            "u" => { let v = r.u32() ?? return .None; if code == 5 { m.reply_to = v } }
+            "s" | "o" => {
+                let v = r.text() ?? return .None
+                match code {
+                    1 => m.path = v
+                    2 => m.interface = v
+                    3 => m.member = v
+                    6 => m.destination = v
+                    7 => m.sender = v
+                    _ => ()
+                }
+            }
+            "g" => { let v = r.signature() ?? return .None; if code == 8 { m.signature = v } }
+            _ => return .None
+        }
+    }
+    let from = (end + 7) / 8 * 8
+    m.body = b[from..total].to_vec()
+    .Some(m)
+}

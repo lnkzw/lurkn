@@ -57,8 +57,9 @@ fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
 }
 
 fn emotes(mut v: ui.View<Ui>, app: App, l: Look) {
-    say(mut v, "hint", "Third-party emotes in this channel. Click to insert.", l.p.text_dim, 12.0, 0)
+    v.field("query", "Search emotes", app.m.emote_query, ui.FieldSpec {}, { move text => act(.EmoteQuery { text }) })
     let list = app.m.picker()
+    if list.is_empty() { say(mut v, "none", "No emote matches that.", l.p.text_dim, 13.0, 0) }
     let base = ink(l.p.surface)
     let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
     let at: u64 = 0
@@ -206,14 +207,34 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     switch(mut v, "alternate", "Alternating rows", s.chat.alternate_backgrounds, l, .AlternateRows)
     switch(mut v, "events", "Subs, raids and announcements", s.chat.show_channel_events, l, .ChannelEvents)
     switch(mut v, "mentions", "Highlight my name", s.chat.highlight_mentions, l, .Mentions)
+    switch(mut v, "reply", "Show what a reply answers", s.chat.show_reply_preview, l, .ReplyPreview)
+    switch(mut v, "header", "Header", s.window.show_header, l, .Header)
+    v.row("face", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        v.field("name", "Chat font, such as Inter", m.font_name, ui.FieldSpec {}, { move text => act(.FontDraft { text }) })
+        v.on_key(.Enter, ui.Mods {}, act(.UseFont))
+        button(mut v, "use", "Use", l, .UseFont)
+    }
+    heading(mut v, "h-field", "MESSAGE FIELD", l)
+    switch(mut v, "hints", "Hints below it", s.chat.show_composer_hints, l, .ComposerHints)
+    switch(mut v, "commands-button", "Button for channel commands", s.chat.show_command_button, l, .CommandButton)
+    switch(mut v, "send-button", "Send button", s.chat.show_send_button, l, .SendButton)
+    heading(mut v, "h-history", "HISTORY", l)
     switch(mut v, "history", "Load recent messages", s.chat.history_on_join, l, .History)
     say(mut v, "history-note", "Recent messages come from recent-messages.robotty.de, which then learns the channel you open.", l.p.text_dim, 11.5, 0)
     heading(mut v, "h-list", "CHANNEL LIST", l)
+    v.row("where", ui.Box { gap: 6.0 }) { mut v =>
+        chosen(mut v, "left", "Left", s.sidebar.position is .Left, l, .ListAt { position: .Left })
+        chosen(mut v, "right", "Right", s.sidebar.position is .Right, l, .ListAt { position: .Right })
+        chosen(mut v, "top", "Top", s.sidebar.position is .Top, l, .ListAt { position: .Top })
+    }
+    switch(mut v, "pictures", "Pictures only", s.sidebar.collapsed, l, .ListCollapsed)
     switch(mut v, "offline", "Show offline channels", s.sidebar.show_offline, l, .ShowOffline)
     heading(mut v, "h-notify", "NOTIFICATIONS", l)
     switch(mut v, "n-live", "A channel goes live", s.notifications.live, l, .NotifyLive)
     switch(mut v, "n-whisper", "Whispers", s.notifications.whispers, l, .NotifyWhispers)
     switch(mut v, "n-high", "Highlights", s.notifications.highlights, l, .NotifyHighlights)
+    heading(mut v, "h-browser", "BROWSER FOR STREAMS", l)
+    browsers(mut v, m, l)
     heading(mut v, "h-watch", "WATCHING", l)
     switch(mut v, "sync", "One window that follows the channel", s.browser.sync_window, l, .SyncWindow)
     switch(mut v, "sync-chat", "Its chat floats over the video", s.browser.sync_chat_layout is .Overlay, l, .SyncOverlayChat)
@@ -242,10 +263,40 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     rules(mut v, m, "phrases", "Ignore a phrase", .IgnoredPhrases, l)
     rules(mut v, m, "filters", "Filter expression", .Filters, l)
     rules(mut v, m, "commands", "Command: /hi Hello {1}", .Commands, l)
+    heading(mut v, "h-original", "ORIGINAL LURKN", l)
+    say(mut v, "original-note", "Replaces the settings here with those of the original. Its files are only read.", l.p.text_dim, 11.5, 0)
+    button(mut v, "original", "Take over its settings", l, .ImportSettings)
     heading(mut v, "h-account", "ACCOUNT", l)
     if m.me is .Some(me) { say(mut v, "me", "Logged in as ${me.display_name}", l.p.text, 13.0, 0) }
     if app.in_file { say(mut v, "place", "No keyring was found, so your session is kept in a file only your account can read.", l.p.warn, 12.0, 0) }
     press(mut v, "logout", "Log out", .Danger, l, .Logout)
+}
+
+/// Which browser streams open in, and how.
+fn browsers(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
+    let b = m.settings.browser.clone()
+    v.col("browsers", ui.Box { gap: 4.0 }) { mut v =>
+        chosen(mut v, "system", "System default", b.choice is .System, l, .UseBrowser { choice: .System })
+        for i in 0..m.browsers.len() {
+            let one = m.browsers[i].clone()
+            let on = if b.choice is .Installed { id } { id == one.id } else { false }
+            chosen(mut v, "b$i", one.name, on, l, .UseBrowser { choice: .Installed { id: one.id.clone() } })
+        }
+        v.row("own", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.field("line", "Own command, %u is the address", m.browser_line, ui.FieldSpec {}, { move text => act(.CommandDraft { text }) })
+            let mine: lurkn.state.Msg = .UseBrowser { choice: .Command { line: m.browser_line.trim().clone() } }
+            if !m.browser_line.trim().is_empty() {
+                v.on_key(.Enter, ui.Mods {}, act(mine))
+                chosen(mut v, "use", "Use", b.choice is .Command, l, mine)
+            }
+        }
+        v.row("mode", ui.Box { gap: 6.0 }) { mut v =>
+            chosen(mut v, "normal", "Window", b.mode is .Normal, l, .UseMode { mode: .Normal })
+            chosen(mut v, "app", "App", b.mode is .App, l, .UseMode { mode: .App })
+            chosen(mut v, "kiosk", "Full screen", b.mode is .Kiosk, l, .UseMode { mode: .Kiosk })
+        }
+        say(mut v, "mode-note", "App hides tabs and address bar. Firefox has no such mode and goes full screen instead.", l.p.text_dim, 11.5, 0)
+    }
 }
 
 fn rules(mut v: ui.View<Ui>, m: lurkn.state.Model, key: str, label: str, list: lurkn.state.RuleList, l: Look) {

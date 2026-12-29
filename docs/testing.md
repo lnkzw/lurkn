@@ -8,14 +8,16 @@
 | Payloads of Twitch and the emote providers | `wire`, recorded shapes and malformed input |
 | Every behaviour of the app | `state`: messages in, state and jobs out |
 | The served pages | `pages`: a real server on loopback, with token, host, method and stream checks |
+| The tray's messages and menu | `tray`: encoding, malformed input, what a click means |
 | Line breaking, picture frames | `app` |
 
 Not covered by an automatic test:
 
-- **Anything behind a login.** Calls to Helix, EventSub subscriptions, sending, whispers and
-  moderation have been written from the documentation and the original, and have not been run
-  against a real account. Do this by hand before relying on it: log in, open a live channel,
-  send a message, reply, open a profile, send a whisper, time out a test account, log out.
+- **Most of what is behind a login.** Login, follows, live chat, badges and history have been used
+  with a real account. Sending, whispers and moderation have not. Do this by hand before relying on
+  them: send a message, reply, open a profile, send a whisper, time out a test account, log out.
+- **The tray on a real desktop.** It was tried with Noctalia on Hyprland: hide, show, open from the
+  menu, quit.
 - **The look of the window.** `scripts/preview.sh` draws every view for looking at.
 - **The pages' JavaScript.** The gates only parse it. It was run once in headless Chromium.
 

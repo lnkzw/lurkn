@@ -15,6 +15,7 @@ const FOLLOWS_MAX_AGE_MS: i64 = 900_000
 const QUIET_GAP_MS: i64 = 300_000
 const SEND_WINDOW_MS: i64 = 30_000
 const SEND_LIMIT: u64 = 20
+const MAX_SENT: u64 = 30
 
 pub enum Phase {
     /// Looking for a saved login.
@@ -62,6 +63,17 @@ pub struct Model {
     pub sending: bool
     pub error: str
 
+    /// What the reader sent, as typed, the latest last.
+    priv typed: Vec<str>
+    priv recall: Option<u64>
+    pub popup: Popup
+    /// The last message that came from the history service rather than live.
+    pub history_end: Option<str>
+    pub browsers: Vec<BrowserOption>
+    pub browser_line: str
+    pub font_name: str
+    pub emote_query: str
+
     pub panel: Panel
     pub menu: Option<str>
     pub card: Option<lurkn.core.ChatAuthor>
@@ -108,6 +120,8 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         phase: .Starting, me: .None, now_ms: 0, settings: settings.clone(), follows, loading: false, stale: ""
         channel, log: [], trimmed: 0, anchor: .None, unseen: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
+        typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], font_name: settings.chat.custom_font.clone()
+        browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
         panel: .None, menu: .None, card: .None, profile: .None, search: "", searching: false, hits: []
         whispers, peer: .None, whisper_draft: "", drafts: RuleDrafts {}, rule_error: "", overlay_url: "", key
         rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
@@ -199,14 +213,29 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
         }
         for t in message.tokens { if t is .Emote { emote } { out.push(emote_url(emote)) } }
     }
+    if m.offers_emotes() { for name in m.completions { if m.emotes.get(name) is .Some(e) { out.push(emote_url(e)) } } }
     if m.panel is .Emotes { for e in m.picker() { out.push(emote_url(e)) } }
+    out
+}
+
+/// Whether the list of completions holds emotes, which have pictures.
+pub fn Model.offers_emotes(m: Model) -> bool {
+    if lurkn.core.active_token(m.draft) is .Some(t) { t.kind is .Emote } else { false }
+}
+
+/// What the command button offers: the reader's own commands marked for it, then the title's.
+pub fn Model.quick_commands(m: Model) -> Vec<str> {
+    let out: Vec<str> = [c.trigger.clone() for c in m.settings.commands if c.in_menu]
+    if m.channel is .Some(c) {
+        for name in lurkn.core.title_commands(c.channel.title.clone() ?? "") { if !out.contains("!$name") { out.push("!$name") } }
+    }
     out
 }
 
 /// The emotes the picker offers.
 pub fn Model.picker(m: Model) -> Vec<lurkn.core.Emote> {
     let out: Vec<lurkn.core.Emote> = []
-    for name in m.emotes.complete("", 160) { if m.emotes.get(name) is .Some(e) { out.push(e.clone()) } }
+    for name in m.emotes.complete(m.emote_query.trim(), 160) { if m.emotes.get(name) is .Some(e) { out.push(e.clone()) } }
     out
 }
 
@@ -233,6 +262,7 @@ priv fn open_channel(mut m: Model, target: lurkn.core.FollowedChannel, follow: b
     m.unseen = 0
     m.joined = true
     m.room = lurkn.core.RoomState {}
+    m.history_end = .None
     m.reply_to = .None
     m.menu = .None
     m.card = .None

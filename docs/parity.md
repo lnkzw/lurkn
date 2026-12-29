@@ -9,7 +9,11 @@ and suggestions · chat over EventSub with reconnect · emotes and badges of Twi
 FFZ, moving GIFs and overlays included · replies, mentions, links · highlights, ignores, filter
 expressions, own commands · completion of emotes, names and commands · whispers · profile card ·
 activity list · ban, timeout, delete, clear, announce, room modes · chat history · notifications ·
-watching in the browser · synced window · OBS overlay · dark and light theme.
+watching in the browser, with a choice of browser and launch mode · synced window · OBS overlay ·
+dark and light theme · tray icon with menu, which keeps the program when the window closes ·
+channel list left, right or on top, with names or pictures only · hints, command menu, emote
+button and sent-message history at the message field · chat font · import of the original's
+settings.
 
 ## Missing because of the platform
 
@@ -24,16 +28,15 @@ watching in the browser · synced window · OBS overlay · dark and light theme.
 
 - German translation; the window is in English only
 - Update check and packages for distributions
-- System theme, theme files, choice of fonts, sidebar and status bar positions
-- Settings and activity in windows of their own, collapsing the sidebar
+- Following the system theme (`system` shows dark), theme files, header font, status bar and its position
+- Settings and activity in windows of their own, hiding the title bar or scrollbars
 - Pinned messages, unread divider, thread view, channel preview, keyboard settings
 - A log file and its view
 - Following and announcing your own stream
 - Overlay: test messages and preview
-- Import of the original's settings
+- Import of the original's whispers; its overlay is imported switched off, since both would want the same port
 
 ## Only in the settings file
 
-`settings.json` knows these, but the window has no control for them: which browser and launch
-mode, colours, regular expressions and notifications of single highlights, highlighted users and
+`settings.json` knows these, but the window has no control for them: colours, regular expressions and notifications of single highlights, highlighted users and
 badges, replacing instead of hiding a phrase, and the overlay's port, colours, sizes and fading.

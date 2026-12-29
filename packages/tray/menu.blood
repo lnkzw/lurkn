@@ -1,0 +1,233 @@
+/// What the tray shows and how it answers the desktop. Nothing here touches the bus.
+namespace lurkn.tray
+
+pub const ITEM_PATH: str = "/StatusNotifierItem"
+pub const MENU_PATH: str = "/MenuBar"
+pub const WATCHER: str = "org.kde.StatusNotifierWatcher"
+/// Busiest first; a longer list is read in the window.
+pub const MAX_LIVE: u64 = 12
+
+@derive(Eq, Show)
+pub struct LiveChannel { pub login: str, pub label: str }
+
+@derive(Eq, Show)
+pub struct Look { pub unread: u64 = 0, pub live: Vec<LiveChannel> = [] }
+
+/// Square pictures as D-Bus wants them: alpha, red, green, blue per pixel.
+@derive(Eq, Show)
+pub struct Icon { pub side: u32, pub argb: Vec<u8> }
+
+@derive(Eq, Show)
+pub enum Said {
+    /// Whether a tray shows the icon. Without one, closing the window has to end the program.
+    Up { on: bool }
+    Show
+    /// A click on the icon itself.
+    Toggle
+    Open { login: str }
+    Whispers
+    Settings
+    Quit
+}
+
+const ID_SHOW: i64 = 1
+const ID_LIVE: i64 = 2
+const ID_WHISPERS: i64 = 3
+const ID_SETTINGS: i64 = 4
+const ID_LINE: i64 = 5
+const ID_QUIT: i64 = 6
+const ID_NOBODY: i64 = 7
+const ID_CHANNEL: i64 = 100
+
+pub fn tooltip(unread: u64) -> str {
+    match unread {
+        0 => "Lurkn"
+        1 => "Lurkn — 1 unread whisper"
+        _ => "Lurkn — $unread unread whispers"
+    }
+}
+
+/// What a click on the entry `id` means.
+pub fn said_by(id: i64, look: Look) -> Option<Said> {
+    match id {
+        ID_SHOW => .Some(.Show)
+        ID_WHISPERS => .Some(.Whispers)
+        ID_SETTINGS => .Some(.Settings)
+        ID_QUIT => .Some(.Quit)
+        _ => {
+            if id < ID_CHANNEL || (id - ID_CHANNEL).to_u64() >= look.live.len() { return .None }
+            .Some(.Open { login: look.live[(id - ID_CHANNEL).to_u64()].login.clone() })
+        }
+    }
+}
+
+priv fn label_of(id: i64, look: Look) -> str {
+    let label = match id {
+        ID_SHOW => "Show Lurkn"
+        ID_LIVE => if look.live.is_empty() { "Live now" } else { "Live now (${look.live.len()})" }
+        ID_WHISPERS => match look.unread { 0 => "Whispers", n => if n > 99 { "Whispers (99+)" } else { "Whispers ($n)" } }
+        ID_SETTINGS => "Settings"
+        ID_QUIT => "Quit"
+        ID_NOBODY => "Nobody is live"
+        _ => {
+            let i = id - ID_CHANNEL
+            if i >= 0 && i.to_u64() < look.live.len() { look.live[i.to_u64()].label.clone() } else { "" }
+        }
+    }
+    // A single underscore would mark a shortcut letter.
+    label.replace("_", "__")
+}
+
+priv fn children(id: i64, look: Look) -> Vec<i64> {
+    match id {
+        0 => [ID_SHOW, ID_LIVE, ID_WHISPERS, ID_SETTINGS, ID_LINE, ID_QUIT]
+        ID_LIVE => if look.live.is_empty() { [ID_NOBODY] } else { [ID_CHANNEL + i.to_i64() for i in 0..look.live.len()] }
+        _ => []
+    }
+}
+
+priv fn key(mut o: Out, name: str) { o.align(8); o.text(name) }
+
+/// An entry's properties: `a{sv}`.
+priv fn properties(mut o: Out, id: i64, look: Look) {
+    let all = o.begin(8)
+    if id == ID_LINE {
+        key(mut o, "type")
+        o.text_value("separator")
+    } else if id != 0 {
+        key(mut o, "label")
+        o.text_value(label_of(id, look))
+    }
+    if id == ID_NOBODY { key(mut o, "enabled"); o.flag_value(false) }
+    if id == 0 || id == ID_LIVE { key(mut o, "children-display"); o.text_value("submenu") }
+    o.end(all)
+}
+
+/// `(ia{sv}av)`, down to `depth` levels; negative is all of them.
+priv fn entry(mut o: Out, id: i64, look: Look, depth: i64) {
+    o.align(8)
+    o.i32(id)
+    properties(mut o, id, look)
+    let kids = o.begin(1)
+    if depth != 0 {
+        for c in children(id, look) {
+            o.signature("(ia{sv}av)")
+            entry(mut o, c, look, depth - 1)
+        }
+    }
+    o.end(kids)
+}
+
+priv fn pictures(mut o: Out, icon: Option<Icon>) {
+    let list = o.begin(8)
+    if icon is .Some(i) {
+        o.align(8)
+        o.i32(i.side.to_i64())
+        o.i32(i.side.to_i64())
+        let bytes = o.begin(1)
+        for x in i.argb { o.byte(x) }
+        o.end(bytes)
+    }
+    o.end(list)
+}
+
+const ITEM_PROPERTIES: [str; 11] = [
+    "Category", "Id", "Title", "Status", "WindowId", "IconName", "IconPixmap", "AttentionIconName", "ToolTip", "ItemIsMenu", "Menu"
+]
+const MENU_PROPERTIES: [str; 4] = ["Version", "Status", "TextDirection", "IconThemePath"]
+
+/// One property as a variant. Answers whether there is one of that name.
+priv fn property(mut o: Out, name: str, path: str, look: Look, icon: Icon) -> bool {
+    if path == MENU_PATH {
+        match name {
+            "Version" => { o.signature("u"); o.u32(3) }
+            "Status" => o.text_value("normal")
+            "TextDirection" => o.text_value("ltr")
+            "IconThemePath" => { o.signature("as"); o.u32(0) }
+            _ => return false
+        }
+        return true
+    }
+    match name {
+        "Category" => o.text_value("Communications")
+        "Id" => o.text_value("lurkn-blood")
+        "Title" => o.text_value("Lurkn")
+        "Status" => o.text_value("Active")
+        "WindowId" => { o.signature("i"); o.u32(0) }
+        "IconName" | "AttentionIconName" => o.text_value("")
+        "IconPixmap" => { o.signature("a(iiay)"); pictures(mut o, .Some(icon.clone())) }
+        "ToolTip" => {
+            o.signature("(sa(iiay)ss)")
+            o.align(8)
+            o.text("")
+            pictures(mut o, .None)
+            o.text(tooltip(look.unread))
+            o.text("")
+        }
+        "ItemIsMenu" => o.flag_value(false)
+        "Menu" => { o.signature("o"); o.text(MENU_PATH) }
+        _ => return false
+    }
+    true
+}
+
+/// The answer to a call, and what the reader meant by it.
+pub struct Answered { pub answer: Message, pub said: Option<Said> }
+
+pub fn answer(call: Message, look: Look, icon: Icon, revision: u32) -> Answered {
+    let o = Out {}
+    let r = In { b: call.body.clone() }
+    let said: Option<Said> = .None
+    let signature: Option<str> = match call.member {
+        "Get" => {
+            let _ = r.text()
+            if property(mut o, r.text() ?? "", call.path, look, icon) { .Some("v") } else { .None }
+        }
+        "GetAll" => {
+            let all = o.begin(8)
+            let names: Vec<str> = if call.path == MENU_PATH { [n.clone() for n in MENU_PROPERTIES] } else { [n.clone() for n in ITEM_PROPERTIES] }
+            for n in names { key(mut o, n); let _ = property(mut o, n, call.path, look, icon) }
+            o.end(all)
+            .Some("a{sv}")
+        }
+        "Activate" => { said = .Some(.Toggle); .Some("") }
+        "SecondaryActivate" | "ContextMenu" | "Scroll" | "Ping" => .Some("")
+        "GetLayout" => {
+            let id = r.i32() ?? 0
+            let depth = r.i32() ?? -1
+            o.u32(revision)
+            entry(mut o, id, look, depth)
+            .Some("u(ia{sv}av)")
+        }
+        "GetGroupProperties" => {
+            let n = (r.u32() ?? 0) / 4
+            let ids: Vec<i64> = []
+            for _ in 0..n { ids.push(r.i32() ?? break) }
+            if ids.is_empty() { ids = [ID_SHOW, ID_LIVE, ID_WHISPERS, ID_SETTINGS, ID_LINE, ID_QUIT] }
+            let all = o.begin(8)
+            for id in ids { o.align(8); o.i32(id); properties(mut o, id, look) }
+            o.end(all)
+            .Some("a(ia{sv})")
+        }
+        "Event" => {
+            let id = r.i32() ?? 0
+            if (r.text() ?? "") == "clicked" { said = said_by(id, look) }
+            .Some("")
+        }
+        "EventGroup" => {
+            // a(isvu): the first click counts, the variant after it need not be read for that.
+            let _ = r.u32()
+            r.align(8)
+            let id = r.i32() ?? 0
+            if (r.text() ?? "") == "clicked" { said = said_by(id, look) }
+            o.u32(0)
+            .Some("ai")
+        }
+        "AboutToShow" => { o.flag(false); .Some("b") }
+        "AboutToShowGroup" => { o.u32(0); o.u32(0); .Some("aiai") }
+        _ => .None
+    }
+    let reply = Message { kind: if signature is .None { FAILURE } else { ANSWER }, reply_to: call.serial, destination: call.sender.clone() }
+    if signature is .Some(s) { reply.signature = s; reply.body = o.b }
+    Answered { answer: reply, said }
+}

@@ -243,7 +243,16 @@ pub fn painter(orders: std.sync.Channel<str>, to: std.sync.Sink<Inbox>) needs { 
 /// `None` for whatever reason: the window keeps the empty frame in the picture's place.
 pub fn fetch_art(url: str) -> Option<Art> needs { http.Client } {
     let bytes = lurkn.net.image(url) ?? return .None
-    .Some(decode_art(bytes) ?? return .None)
+    let art = decode_art(bytes) ?? return .None
+    if url.contains("/jtv_user_pictures/") { round(mut art) }
+    .Some(art)
+}
+
+/// Shows the tray icon for as long as there is a bus to show it on.
+pub fn tray_keeper(socket: str, looks: std.sync.Channel<lurkn.tray.Look>, say: std.sync.Sink<lurkn.tray.Said>)
+needs { std.sys.Clock, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    let icon = tray_icon() ?? { let _ = say.send(.Up { on: false }); return }
+    lurkn.tray.run_tray(socket, icon, looks, say)
 }
 
 /// Keeps the chat connection up for whoever is logged in.

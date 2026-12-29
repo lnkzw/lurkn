@@ -17,3 +17,9 @@
    or Blood passes the tests without it.
 8. **Lint warnings fail the gates, advice does not.** Most remaining advice is about results
    dropped on purpose, such as removing a file that may not exist.
+9. **D-Bus by hand for the tray.** Blood has no D-Bus package. `tray` speaks the part a
+   StatusNotifierItem and its menu need, over `std.sys.Unix`, and polls the socket eight times a
+   second. Without a tray, closing the window ends the program.
+10. **The original's settings are imported once**, on the first start beside it, and again only by
+   a button. Its SQLite file is opened read only with `bsqlite`. The settings that were here
+   before stay in `settings.before-import.json`.

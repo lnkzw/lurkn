@@ -53,7 +53,27 @@ pub fn Model.hear(mut m: Model, news: News) {
         .Failed { why } => { m.sending = false; m.searching = false; m.error = why.clone() }
         .PageFont { bigger } => font_step(mut m, bigger)
         .OverlayAt { url } => m.overlay_url = url.clone()
+        .Browsers { list } => m.browsers = list.clone()
+        .Imported { settings } => take_over(mut m, settings)
     }
+}
+
+/// The settings of the original Lurkn. Its overlay stays off here: both would want the same port,
+/// and OBS shows the other one's.
+pub fn adopt(theirs: lurkn.core.Settings) -> lurkn.core.Settings {
+    let s = theirs.clone().sanitized()
+    s.overlay.enabled = false
+    s.imported = true
+    s
+}
+
+priv fn take_over(mut m: Model, theirs: lurkn.core.Settings) {
+    m.settings = adopt(theirs)
+    m.font_name = m.settings.chat.custom_font.clone()
+    m.browser_line = if m.settings.browser.choice is .Command { line } { line.clone() } else { "" }
+    m.overlay_url = ""
+    settled(mut m)
+    if m.phase is .Ready { listen(mut m) }
 }
 
 priv fn is_open(m: Model, id: lurkn.core.UserId) -> bool {
@@ -148,6 +168,7 @@ priv fn backfill(mut m: Model, list: Vec<lurkn.core.ChatMessage>) {
     m.jobs.push(.PageHistory { channel: older[0].channel_id.clone(), list: older.clone() })
     let room = MAX_LOG - std.num.min(m.log.len(), MAX_LOG)
     let from = if older.len() > room { older.len() - room } else { 0 }
+    m.history_end = .Some(older[older.len() - 1].id.text.clone())
     let all = older[from..older.len()].to_vec()
     all.append_cloned(m.log)
     m.log = all

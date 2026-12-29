@@ -48,7 +48,7 @@ priv struct Fragment {
 @derive(std.Json)
 priv struct Body { text: str = "", fragments: Vec<Fragment> = [] }
 @derive(std.Json)
-priv struct Reply { parent_message_id: str }
+priv struct Reply { parent_message_id: str, parent_user_name: str = "", parent_message_body: str = "" }
 @derive(std.Json)
 priv struct Cheer { bits: u32 = 0 }
 
@@ -207,6 +207,8 @@ priv fn message_of(e: MessageEvent, now_ms: i64) -> Option<lurkn.core.ChatMessag
         sent_at_ms: now_ms
         kind
         reply_to: if e.reply is .Some(r) { .Some(lurkn.core.MessageId { text: r.parent_message_id.clone() }) } else { .None }
+        reply_name: if e.reply is .Some(r) { r.parent_user_name.clone() } else { "" }
+        reply_text: if e.reply is .Some(r) { r.parent_message_body.clone() } else { "" }
         event
     })
 }

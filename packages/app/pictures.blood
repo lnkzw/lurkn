@@ -9,6 +9,8 @@ pub struct Picture { frames: Vec<ui.ImageId>, delays: Vec<u32>, length_ms: u64, 
 
 const MAX_SIDE: u32 = 96
 const MAX_FRAMES: u64 = 40
+/// Frames read of one file at most.
+const MAX_STEPS: u64 = 600
 /// Bigger than any emote or avatar a provider serves; a bomb stops here.
 const DECODE_CAPS: image.Caps = image.Caps { max_pixels: 4_000_000 }
 
@@ -29,19 +31,50 @@ pub fn decode_art(bytes: Vec<u8>) -> Art fails { image.Error } {
 priv fn decode_gif(bytes: Vec<u8>) -> Art fails { image.Error } {
     let r = image.gif_open(bytes, DECODE_CAPS)?
     let out = Art { w: 0, h: 0, frames: [], delays: [] }
-    while out.frames.len() < MAX_FRAMES {
+    // A long animation is thinned out rather than cut off: its beginning alone can be nearly empty.
+    let every: u64 = 1
+    let seen: u64 = 0
+    while seen < MAX_STEPS {
         // A file that breaks off keeps the frames before the break.
         let step = image.gif_next(bytes, mut r) ?? break
         let .Some(f) = step else { break }
+        // Browsers play anything faster than 20 ms at 100 ms, and emotes are made for browsers.
+        let delay = if f.delay_ms < 20 { 100 } else { f.delay_ms }
+        seen += 1
+        if (seen - 1) % every != 0 { out.delays[out.delays.len() - 1] += delay; continue }
+        if out.frames.len() == MAX_FRAMES {
+            every *= 2
+            for i in 0..MAX_FRAMES / 2 {
+                out.frames[i] = out.frames[i * 2].clone()
+                out.delays[i] = out.delays[i * 2] + out.delays[i * 2 + 1]
+            }
+            out.frames.truncate(MAX_FRAMES / 2)
+            out.delays.truncate(MAX_FRAMES / 2)
+        }
         let small = fitted(r.frame())?
         out.w = small.w
         out.h = small.h
         out.frames.push(small.pixels)
-        // Browsers play anything faster than 20 ms at 100 ms, and emotes are made for browsers.
-        out.delays.push(if f.delay_ms < 20 { 100 } else { f.delay_ms })
+        out.delays.push(delay)
     }
     if out.frames.is_empty() { fail image.Error.Malformed }
     out
+}
+
+/// Cuts a picture to a disc, with a soft edge. The toolkit rounds boxes, not pictures.
+pub fn round(mut a: Art) {
+    let r = std.num.min(a.w, a.h).to_f32() / 2.0
+    for f in mut a.frames {
+        for y in 0..a.h {
+            for x in 0..a.w {
+                let dx = x.to_f32() + 0.5 - a.w.to_f32() / 2.0
+                let dy = y.to_f32() + 0.5 - a.h.to_f32() / 2.0
+                let cover = std.num.clamp(r - (dx * dx + dy * dy).sqrt() + 0.5, 0.0, 1.0)
+                let at = ((y * a.w + x) * 4 + 3).to_u64()
+                f[at] = (f[at].to_f32() * cover).to_u8()
+            }
+        }
+    }
 }
 
 /// The frame to show at `clock_ms`.

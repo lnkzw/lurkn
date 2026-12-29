@@ -1,0 +1,8 @@
+/// The tray icon and its menu, spoken over D-Bus. Blood has no D-Bus of its own, so the part of
+/// the protocol a tray icon needs is here.
+Package {
+    name: "lurkn.tray"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Net, .Scheduler]
+    deps: []
+}

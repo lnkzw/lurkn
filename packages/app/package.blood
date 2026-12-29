@@ -8,7 +8,8 @@ Package {
         Dep { name: "lurkn.wire", caps: [] }
         Dep { name: "lurkn.state", caps: [] }
         Dep { name: "lurkn.net", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "lurkn.host", caps: [.Clock, .Fs, .Process, .Env] }
+        Dep { name: "lurkn.host", caps: [.Clock, .Fs, .Process, .Env, .Stdio] }
+        Dep { name: "lurkn.tray", caps: [.Clock, .Fs, .Net, .Scheduler] }
         Dep { name: "lurkn.pages", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "image", source: .Blood, caps: [] }

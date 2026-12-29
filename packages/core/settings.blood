@@ -4,7 +4,15 @@ namespace lurkn.core
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
-pub enum ThemePreference { Dark, Light }
+pub enum ThemePreference { System, Dark, Light }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum ChatFont { System, Sans, Serif, Monospace, Custom }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum ListPosition { Left, Right, Top }
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
@@ -53,11 +61,27 @@ pub struct ChatSettings {
     pub show_channel_events: bool = true
     pub highlight_mentions: bool = true
     pub history_on_join: bool = false
+    pub show_reply_preview: bool = true
+    pub show_composer_hints: bool = true
+    pub show_command_button: bool = true
+    pub show_send_button: bool = false
+    pub font: ChatFont = .System
+    /// A family name, used when `font` is `Custom`.
+    pub custom_font: str = ""
 }
 
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
-pub struct SidebarSettings { pub collapsed: bool = false, pub show_offline: bool = true }
+pub struct WindowSettings { pub show_header: bool = true }
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SidebarSettings {
+    pub position: ListPosition = .Left
+    /// Pictures only.
+    pub collapsed: bool = false
+    pub show_offline: bool = true
+}
 
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
@@ -150,12 +174,20 @@ pub struct ChatFilter { pub name: str, pub expression: str, pub enabled: bool = 
 
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
-pub struct CustomCommand { pub trigger: str, pub template: str }
+pub struct CustomCommand {
+    pub trigger: str
+    pub template: str
+    /// Offered by the command button beside the message field.
+    pub in_menu: bool = false
+}
 
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct Settings {
+    /// Whether the settings of the original Lurkn were taken over, which happens once.
+    pub imported: bool = false
     pub theme: ThemePreference = .Dark
+    pub window: WindowSettings = WindowSettings {}
     pub chat: ChatSettings = ChatSettings {}
     pub sidebar: SidebarSettings = SidebarSettings {}
     pub notifications: NotificationSettings = NotificationSettings {}
@@ -176,6 +208,7 @@ pub const MAX_COMMAND_LINE: u64 = 512
 /// Every value inside its limits, whatever a hand-edited file said.
 pub fn Settings.sanitized(move s: Settings) -> Settings {
     s.chat.font_size = std.num.clamp(s.chat.font_size, MIN_FONT_SIZE, MAX_FONT_SIZE)
+    s.chat.custom_font = bounded(s.chat.custom_font.trim(), 100)
 
     let choice: BrowserChoice = match s.browser.choice {
         .System => .System
@@ -215,6 +248,7 @@ pub fn Settings.sanitized(move s: Settings) -> Settings {
         f.name = bounded(f.name.trim(), 64)
         f.expression = bounded(f.expression, MAX_PATTERN)
     }
+    s.commands = [c.clone() for c in s.commands if !c.trigger.trim().is_empty()]
     s.commands.truncate(MAX_RULES)
     for c in mut s.commands {
         c.trigger = bounded(first_word(c.trigger), 32)

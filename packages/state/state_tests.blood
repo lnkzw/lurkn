@@ -330,3 +330,67 @@ test "logging out leaves nothing of the account" {
     for j in m.take_jobs() { if j is .ForgetAccount { forgot = true } }
     assert forgot
 }
+
+test "arrow up walks through what was sent, and never over a draft" {
+    let m = ready()?
+    for text in ["one", "two", "two"] {
+        m.act(.Draft { text: text.clone() })
+        m.act(.Submit)
+        m.hear(.Sent)
+    }
+    m.act(.Recall { older: true })
+    assert m.draft == "two"
+    m.act(.Recall { older: true })
+    m.act(.Recall { older: true })
+    assert m.draft == "one"
+    m.act(.Recall { older: false })
+    m.act(.Recall { older: false })
+    assert m.draft == ""
+    m.act(.Draft { text: "half" })
+    m.act(.Recall { older: true })
+    assert m.draft == "half"
+}
+
+test "a command from the menu goes out and leaves the draft alone" {
+    let m = ready()?
+    m.hear(.Live { streams: [on_air("10")] })
+    m.settings.commands = [lurkn.core.CustomCommand { trigger: "!hi", template: "Hello {1}", in_menu: true }]
+    assert m.quick_commands() == ["!hi", "!drops"]
+    m.act(.Draft { text: "half" })
+    let _ = m.take_jobs()
+    m.act(.Post { text: "!drops" })
+    let sent: Vec<str> = []
+    for j in m.take_jobs() { if j is .Send { text, .. } { sent.push(text.clone()) } }
+    assert sent == ["!drops"] && m.draft == "half"
+}
+
+test "Escape closes a menu and nothing under it" {
+    let m = ready()?
+    m.act(.Show { panel: .Settings })
+    m.act(.Open { popup: .App })
+    m.act(.Dismiss)
+    assert m.popup is .None && m.panel is .Settings
+    m.act(.Dismiss)
+    assert m.panel is .None
+}
+
+test "the original's settings come over, its overlay port stays its own" {
+    let m = ready()?
+    let theirs = lurkn.core.Settings {}
+    theirs.overlay.enabled = true
+    theirs.sidebar.collapsed = true
+    theirs.browser.choice = .Installed { id: "chromium.desktop" }
+    m.hear(.Imported { settings: theirs })
+    assert m.settings.imported && m.settings.sidebar.collapsed && !m.settings.overlay.enabled
+    let saved = false
+    for j in m.take_jobs() { if j is .SaveSettings { settings } { saved = settings.browser.choice is .Installed } }
+    assert saved
+}
+
+test "opening the settings asks which browsers there are" {
+    let m = ready()?
+    m.act(.Show { panel: .Settings })
+    let asked = false
+    for j in m.take_jobs() { if j is .LoadBrowsers { asked = true } }
+    assert asked
+}

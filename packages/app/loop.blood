@@ -2,13 +2,15 @@
 namespace lurkn.app
 
 fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
-    let name = if app.m.channel is .Some(c) { "${c.channel.user.display_name} — Lurkn" } else { "Lurkn" }
+    sh.every("beat", std.time.seconds(BEAT_S), .Beat)
+    if app.hidden { return }
+    let name = if app.opened && app.m.channel is .Some(c) { "${c.channel.user.display_name} — Lurkn" } else { "Lurkn" }
     let size = ui.Size { w: 1080.0, h: 720.0 }
     sh.window_with(.Main, name, ui.app.WindowSpec {
         kind: .Standard { initial_size: size, min: .Some(ui.Size { w: 760.0, h: 420.0 }) }
         theme: look_of(app.m).theme, capacity: 2048
     })
-    sh.every("beat", std.time.seconds(BEAT_S), .Beat)
+    sh.on_close(.CloseWindow)
     if app.lively { sh.every("frame", std.time.millis(100), .Frame) }
 }
 
@@ -19,6 +21,10 @@ fn window_loop(
     let r = ui.app.Runner.open<Win, Ui>()
     defer r.close()
     r.set_idle_wait_ms(BATCH_MS)
+    // The tray outlives the window.
+    r.set_quit_policy(.Explicit)
+    let family = set_font(app, "", mut r)
+    let shown = lurkn.tray.Look {}
     let pages = Pages {}
     beat(mut app)
     let _ = lines.work.send(.Restore)
@@ -33,17 +39,73 @@ fn window_loop(
             if r.has_open_error(.Main) { return 2 }
             seen = r.is_open(.Main)
         }
+        if r.is_open(.Main) != app.opened { app.opened = !app.opened; r.invalidate(.Main) }
+        if r.quit_requested() { break }
         let changed = take_news(mut app, mut pages, lines, mut r)
+        if tray_said(mut app, lines, mut r) { changed = true }
         let jobs = app.m.take_jobs()
         for job in jobs { hand_out(mut app, job, lines, mut pages, wanted, round, mut r) }
         if changed || !jobs.is_empty() {
             app.in_file = lurkn.host.secret_place(dir) is .File
             overlay_follows_settings(app, mut pages, lines)
-            order_pictures(mut app, lines, mut r)
-            r.invalidate(.Main)
+            family = set_font(app, family, mut r)
+            let look = tray_look(app.m)
+            if look != shown { shown = look.clone(); let _ = lines.tray.send(look) }
+            if !app.hidden {
+                order_pictures(mut app, lines, mut r)
+                r.invalidate(.Main)
+            }
         }
     }
     0
+}
+
+/// Registers the reader's chat font when it changed. Answers the family in use.
+fn set_font(app: App, before: str, mut r: ui.app.Runner<Win, Ui>) -> str needs { ui.WindowHost } {
+    let family = chat_family(app.m.settings.chat)
+    if family != before && !family.is_empty() {
+        r.font(CHAT_FACE, family)
+        r.font(CHAT_FACE_BOLD, family, ui.FACE_SEMIBOLD)
+    }
+    family
+}
+
+/// What the tray shows: the busiest live channels and how many whispers wait.
+pub fn tray_look(m: lurkn.state.Model) -> lurkn.tray.Look {
+    let out = lurkn.tray.Look { unread: m.unread_whispers() }
+    // The follows are sorted, the busiest live ones first.
+    for f in m.follows {
+        let .Some(s) = f.stream else { continue }
+        if out.live.len() == lurkn.tray.MAX_LIVE { break }
+        let game = if s.category is .Some(c) { " — ${c.name}" } else { "" }
+        out.live.push(lurkn.tray.LiveChannel { login: f.channel.user.login.as_str().to_owned(), label: "${f.channel.user.display_name}$game" })
+    }
+    out
+}
+
+/// Closing the window lets go of its pictures; they are fetched again for the next one.
+fn hide(mut app: App) {
+    app.hidden = true
+    app.lively = false
+    app.pictures = Map.new()
+}
+
+fn tray_said(mut app: App, lines: Lines, mut r: ui.app.Runner<Win, Ui>) -> bool {
+    let said: Vec<lurkn.tray.Said> = []
+    let _ = lines.tray_says.drain(mut said)
+    for s in said {
+        match s {
+            // Without a tray there would be no way back to a hidden window.
+            .Up { on } => { app.tray = on; if !on { app.hidden = false } }
+            .Show => app.hidden = false
+            .Toggle => if app.hidden { app.hidden = false } else { hide(mut app) }
+            .Open { login } => { app.hidden = false; app.m.act(.Pick { login: login.clone() }) }
+            .Whispers => { app.hidden = false; if !(app.m.panel is .Whispers) { app.m.act(.Show { panel: .Whispers }) } }
+            .Settings => { app.hidden = false; if !(app.m.panel is .Settings) { app.m.act(.Show { panel: .Settings }) } }
+            .Quit => r.request_quit()
+        }
+    }
+    !said.is_empty()
 }
 
 fn beat(mut app: App) needs { std.sys.Clock } {
@@ -56,6 +118,8 @@ fn update(mut app: App, msg: Ui, mut cmds: ui.Cmds<Ui>) needs { std.sys.Clock } 
     match msg {
         .Frame => app.clock_ms += 100
         .Beat => beat(mut app)
+        .CloseWindow => if app.tray { hide(mut app) } else { cmds.quit() }
+        .At { msg: what, x, y } => { app.at_x = x; app.at_y = y; app.m.act(what) }
         .Act(what) => {
             let before = app.m.draft.clone()
             app.m.act(what)
@@ -226,6 +290,17 @@ fn hand_out(
         .PageClearUser { channel, login } => to_pages(app, pages, lines, channel, { => .ClearUser(login.clone()) })
         .PageClear { channel } => to_pages(app, pages, lines, channel, { => .Clear })
         .FocusComposer => ()
+        .LoadBrowsers => {
+            let list = [lurkn.state.BrowserOption { id: b.id.clone(), name: b.name.clone() } for b in lurkn.host.installed_browsers()]
+            app.m.hear(.Browsers { list })
+        }
+        .ImportSettings => {
+            if lurkn.host.original_settings() is .Some(settings) {
+                app.m.hear(.Imported { settings })
+            } else {
+                app.m.hear(.Failed { why: "No settings of the original Lurkn were found" })
+            }
+        }
         _ => {
             let me = if app.m.me is .Some(u) { u.id.clone() } else { lurkn.core.UserId { text: "" } }
             let _ = lines.work.send(.Do { me, job: job.clone() })
@@ -276,6 +351,8 @@ fn moves(app: App) -> bool {
 
 fn hang(mut app: App, url: str, art: Option<Art>, mut r: ui.app.Runner<Win, Ui>) needs { ui.WindowHost } {
     let .Some(a) = art else { return }
+    // Ordered for a window that has closed since.
+    if !app.pictures.contains(url) { return }
     let ids: Vec<ui.ImageId> = []
     let _ = r.with_window(.Main) { mut w =>
         for f in a.frames { ids.push(w.upload_image(f, a.w.to_u64(), a.h.to_u64())) }

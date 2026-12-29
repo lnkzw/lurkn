@@ -13,6 +13,8 @@ pub struct Atom {
     face: u8 = 0
     w: f32 = 0.0
     h: f32 = 0.0
+    /// Empty room after a picture, part of `w`.
+    gap: f32 = 2.0
     act: Option<lurkn.state.Msg> = .None
     /// The next atom may not start a new row, as the colon after a name.
     glued: bool = false

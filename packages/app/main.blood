@@ -27,6 +27,9 @@ pub fn main() -> u8 {
                 let say_heard = lines.heard.sink()
                 let say_watch = lines.watch_says.sink()
                 let say_overlay = lines.overlay_says.sink()
+                let say_tray = lines.tray_says.sink()
+                let socket = lurkn.tray.socket_path(std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "") ?? ""
+                app.hidden = std.sys.Env.var("LURKN_START_HIDDEN") == .Some("1")
 
                 let code: u8 = scope {
                     let t1 = fork { worker(lines.work, round, to) }
@@ -40,6 +43,7 @@ pub fn main() -> u8 {
                     let t9 = fork { listener(lines.chat, wanted, say_heard) }
                     let t10 = fork { page_host(lines.watch, lines.watch_news, say_watch) }
                     let t11 = fork { page_host(lines.overlay, lines.overlay_news, say_overlay) }
+                    let t12 = fork { tray_keeper(socket, lines.tray, say_tray) }
                     // Only this thread may reach the window system, so only it is given one.
                     let result = provide { ui.WindowHost } { window_loop(mut app, dir, lines, wanted, round) }
 
@@ -66,12 +70,14 @@ pub fn main() -> u8 {
                     std.tasks.Task.cancel(move t9)
                     std.tasks.Task.cancel(move t10)
                     std.tasks.Task.cancel(move t11)
+                    std.tasks.Task.cancel(move t12)
                     result
                 }
                 to.release()
                 say_heard.release()
                 say_watch.release()
                 say_overlay.release()
+                say_tray.release()
                 wanted.release_mutex()
                 lines.release()
                 code
@@ -94,6 +100,8 @@ struct Lines {
     heard: std.sync.Channel<lurkn.net.ChatNews>
     watch_says: std.sync.Channel<lurkn.pages.PageReport>
     overlay_says: std.sync.Channel<lurkn.pages.PageReport>
+    tray: std.sync.Channel<lurkn.tray.Look>
+    tray_says: std.sync.Channel<lurkn.tray.Said>
 }
 
 fn Lines.open() -> Lines {
@@ -102,11 +110,12 @@ fn Lines.open() -> Lines {
         chat: std.sync.Channel.unbounded(), watch: std.sync.Channel.unbounded(), watch_news: std.sync.Channel.unbounded()
         overlay: std.sync.Channel.unbounded(), overlay_news: std.sync.Channel.unbounded(), inbox: std.sync.Channel.unbounded()
         heard: std.sync.Channel.unbounded(), watch_says: std.sync.Channel.unbounded(), overlay_says: std.sync.Channel.unbounded()
+        tray: std.sync.Channel.unbounded(), tray_says: std.sync.Channel.unbounded()
     }
 }
 
 fn Lines.release(move l: Lines) {
-    let Lines { work, files, art, chat, watch, watch_news, overlay, overlay_news, inbox, heard, watch_says, overlay_says } = move l
+    let Lines { work, files, art, chat, watch, watch_news, overlay, overlay_news, inbox, heard, watch_says, overlay_says, tray, tray_says } = move l
     work.release()
     files.release()
     art.release()
@@ -119,6 +128,8 @@ fn Lines.release(move l: Lines) {
     heard.release()
     watch_says.release()
     overlay_says.release()
+    tray.release()
+    tray_says.release()
 }
 
 /// What the loop knows about the served pages.
@@ -134,8 +145,18 @@ struct Pages {
 }
 
 /// The state as the last run left it.
-fn start_app(dir: str) -> App needs { std.sys.Fs, std.sys.Random } fails { std.os.Errno } {
+fn start_app(dir: str) -> App needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.os.Errno } {
     let settings = lurkn.host.load_settings(dir)
+    if !settings.imported {
+        // Once, on the first start beside an original. What was set here before is kept in a file.
+        if lurkn.host.original_settings() is .Some(theirs) {
+            let kept = try lurkn.host.back_up_settings(dir)
+            if kept is .Ok {
+                settings = lurkn.state.adopt(theirs)
+                let _ = try lurkn.host.save_settings(dir, settings)
+            }
+        }
+    }
     let cache = lurkn.host.load_cache(dir)
     let seed = std.sys.Random.bytes(16)?
     let key_bytes: [u8; 16] = [0; 16]

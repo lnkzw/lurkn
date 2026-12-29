@@ -61,6 +61,7 @@ pub fn parse_irc_line(line: str, channel: lurkn.core.UserId) -> Option<lurkn.cor
         tokens: irc_tokens(text, tag(tags, "emotes") ?? "")
         raw_text: text, sent_at_ms, kind
         reply_to: if tag(tags, "reply-parent-msg-id") is .Some(id) { .Some(lurkn.core.MessageId { text: id }) } else { .None }
+        reply_name: tag(tags, "reply-parent-display-name") ?? "", reply_text: tag(tags, "reply-parent-msg-body") ?? ""
     })
 }
 

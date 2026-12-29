@@ -1,0 +1,50 @@
+namespace lurkn.tray
+
+priv fn icon() -> Icon { Icon { side: 1, argb: [255, 1, 2, 3] } }
+priv fn look() -> Look { Look { unread: 2, live: [LiveChannel { login: "amy", label: "Amy_x — Chess" }] } }
+
+test "a message survives the wire" {
+    let m = Message { serial: 7, path: "/a", interface: "a.b", member: "Do", destination: "c.d", signature: "s", body: [1, 0, 0, 0, 'x', 0] }
+    let bytes = m.encode()
+    assert message_length(bytes) == .Some(bytes.len())
+    assert decode(bytes) == .Some(m)
+}
+
+test "a message cut short, too long or foreign is refused" {
+    let bytes = Message { serial: 1, path: "/a", member: "Do" }.encode()
+    for n in 0..bytes.len() { assert decode(bytes[0..n].to_vec()) is .None }
+    bytes[4] = 255
+    bytes[5] = 255
+    bytes[6] = 255
+    assert message_length(bytes) is .None
+    bytes[0] = 'B'
+    assert message_length(bytes) is .None
+}
+
+test "text that claims more than there is reads as nothing" {
+    let r = In { b: [255, 255, 255, 255, 'a'] }
+    assert r.text() is .None
+}
+
+test "a click on a live channel opens it, one on nothing does nothing" {
+    let o = Out {}
+    o.i32(100)
+    o.text("clicked")
+    let a = answer(Message { member: "Event", path: MENU_PATH, serial: 3, body: o.b }, look(), icon(), 1)
+    assert a.said == .Some(.Open { login: "amy" })
+    assert a.answer.reply_to == 3 && a.answer.kind == ANSWER
+    assert said_by(101, look()) is .None
+    assert said_by(6, look()) == .Some(.Quit)
+}
+
+test "a method nobody knows is an error, not silence" {
+    assert answer(Message { member: "Explode", serial: 9 }, look(), icon(), 1).answer.kind == FAILURE
+}
+
+test "the socket comes out of the bus address" {
+    assert socket_path("unix:path=/run/user/1/bus,guid=ab") == .Some("/run/user/1/bus")
+    assert socket_path("tcp:host=x;unix:path=/b") == .Some("/b")
+    assert socket_path("unix:abstract=/tmp/x") is .None
+}
+
+test "a name's underscore is not a shortcut" { assert label_of(100, look()) == "Amy__x — Chess" }

@@ -94,6 +94,9 @@ pub struct ChatMessage {
     pub kind: MessageKind = .Chat
     pub state: MessageState = .Sent
     pub reply_to: Option<MessageId> = .None
+    /// Who and what this answers, as Twitch tells it: the parent may never have been in the log.
+    pub reply_name: str = ""
+    pub reply_text: str = ""
     pub event: Option<ChannelEvent> = .None
     pub highlighted: bool = false
     pub highlight_color: Option<Rgb> = .None

@@ -1,0 +1,135 @@
+/// The connection to the session bus.
+namespace lurkn.tray
+
+const PAUSE_MS: i64 = 120
+
+/// The socket in a bus address such as `unix:path=/run/user/1000/bus,guid=…`.
+pub fn socket_path(address: str) -> Option<str> {
+    for one in address.split(";") {
+        if !one.starts_with("unix:") { continue }
+        for part in one[5..one.len()].clone().split(",") {
+            if part.starts_with("path=") { return .Some(part[5..part.len()].clone()) }
+        }
+    }
+    .None
+}
+
+/// The other side does not speak as it should.
+@derive(Eq, Show)
+pub enum Broken { Bus }
+
+priv struct Bus { fd: std.os.Fd, inbox: std.bytes.Bytes, serial: u32 = 0 }
+
+priv fn Bus.post(mut b: Bus, move m: Message) -> u32 needs { std.sys.Net } fails { std.sys.IoError } {
+    b.serial += 1
+    m.serial = b.serial
+    std.sys.Net.send(b.fd, m.encode())?
+    b.serial
+}
+
+/// The next whole message, or `None` when nothing waits.
+priv fn Bus.next(mut b: Bus) -> Option<Message> needs { std.sys.Net } fails { std.sys.IoError, Broken } {
+    while true {
+        let held = b.inbox.view_of().to_vec()
+        let need = message_length(held) ?? fail Broken.Bus
+        if need > 0 && held.len() >= need {
+            b.inbox.consume(need)
+            // One that makes no sense is skipped; its length was sound.
+            if decode(held) is .Some(m) { return .Some(m) }
+            continue
+        }
+        if std.sys.Net.readable(b.fd)? == 0 { return .None }
+        if std.sys.Net.recv_upto(b.fd, mut b.inbox, 65536)? == 0 { fail Broken.Bus }
+    }
+    .None
+}
+
+/// Proves who we are by the user id the kernel vouches for.
+priv fn greet(fd: std.os.Fd) needs { std.sys.Net, std.sys.Unix } fails { std.sys.IoError, Broken } {
+    // The session bus runs as the reader, so its id is ours.
+    let uid = "${std.sys.Unix.peer(fd)?.uid()}"
+    let hex = std.bytes.Bytes.new()
+    for i in 0..uid.len() { hex.push_hex(uid.byte(i).to_u64(), 2, .Lower) }
+    let hello = std.bytes.Bytes.new()
+    hello.push_byte(0)
+    hello.push_str("AUTH EXTERNAL ")
+    hello.push_bytes(hex.view_of())
+    hello.push_str("\r\n")
+    std.sys.Net.send(fd, hello.view_of())?
+    let heard = std.bytes.Bytes.new()
+    while heard.len() < 512 {
+        if std.sys.Net.recv_upto(fd, mut heard, 512)? == 0 { fail Broken.Bus }
+        let line = std.text.from_utf8_lossy(heard.view_of())
+        if !line.ends_with("\r\n") { continue }
+        if !line.starts_with("OK ") { fail Broken.Bus }
+        std.sys.Net.send(fd, std.bytes.of_str("BEGIN\r\n"))?
+        return
+    }
+    fail Broken.Bus
+}
+
+priv fn call(path: str, to: str, interface: str, member: str, args: Vec<str>) -> Message {
+    let o = Out {}
+    let signature = ""
+    for a in args { o.text(a); signature.push("s") }
+    Message { path: path.clone(), destination: to.clone(), interface: interface.clone(), member: member.clone(), signature, body: o.b }
+}
+
+const BUS: str = "org.freedesktop.DBus"
+
+/// Shows the icon until `looks` closes or the bus goes away. Reports every click.
+pub fn run_tray(socket: str, icon: Icon, looks: std.sync.Channel<Look>, say: std.sync.Sink<Said>)
+needs { std.sys.Clock, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    let fd = std.sys.Unix.connect(socket) ?? { let _ = say.send(.Up { on: false }); return }
+    let b = Bus { fd: move fd, inbox: std.bytes.Bytes.new() }
+    let _ended: Option<()> = try serve(mut b, icon, looks, say)
+    let _ = say.send(.Up { on: false })
+    let Bus { fd: open, .. } = move b
+    let _ = try std.sys.Net.close(move open)
+}
+
+priv fn serve(mut b: Bus, icon: Icon, looks: std.sync.Channel<Look>, say: std.sync.Sink<Said>)
+needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, Broken } {
+    greet(b.fd)?
+    let hello = b.post(call("/org/freedesktop/DBus", BUS, BUS, "Hello", []))?
+    // The watcher takes a path for "this connection, there". A bar that restarts has to be told of the icon again.
+    let rule = "type='signal',sender='$BUS',member='NameOwnerChanged',arg0='$WATCHER'"
+    let _ = b.post(call("/org/freedesktop/DBus", BUS, BUS, "AddMatch", [rule]))?
+    let registering: u32 = 0
+    let look = Look {}
+    let revision: u32 = 1
+    while true {
+        while b.next()? is .Some(m) {
+            if m.kind == CALL {
+                let a = answer(m, look, icon, revision)
+                if m.wants_reply { let _ = b.post(a.answer.clone())? }
+                if a.said is .Some(what) { let _ = say.send(what.clone()) }
+            } else if m.reply_to == hello && m.kind == ANSWER {
+                registering = b.post(call("/StatusNotifierWatcher", WATCHER, WATCHER, "RegisterStatusNotifierItem", [ITEM_PATH.clone()]))?
+            } else if registering > 0 && m.reply_to == registering {
+                let _ = say.send(.Up { on: m.kind == ANSWER })
+            } else if m.kind == SIGNAL && m.member == "NameOwnerChanged" && m.sender == BUS {
+                let r = In { b: m.body.clone() }
+                let _ = r.text()
+                let _ = r.text()
+                if (r.text() ?? "").is_empty() {
+                    let _ = say.send(.Up { on: false })
+                } else {
+                    registering = b.post(call("/StatusNotifierWatcher", WATCHER, WATCHER, "RegisterStatusNotifierItem", [ITEM_PATH.clone()]))?
+                }
+            }
+        }
+        let news: Vec<Look> = []
+        let _ = looks.drain(mut news)
+        if !news.is_empty() && news[news.len() - 1] != look {
+            look = news[news.len() - 1].clone()
+            revision += 1
+            let _ = b.post(Message { kind: SIGNAL, path: ITEM_PATH, interface: "org.kde.StatusNotifierItem", member: "NewToolTip" })?
+            let o = Out {}
+            o.u32(revision)
+            o.i32(0)
+            let _ = b.post(Message { kind: SIGNAL, path: MENU_PATH, interface: "com.canonical.dbusmenu", member: "LayoutUpdated", signature: "ui", body: o.b })?
+        }
+        std.tasks.sleep(std.time.millis(PAUSE_MS)) ?? return
+    }
+}

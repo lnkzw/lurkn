@@ -99,3 +99,11 @@ test "every name colour ends up readable on both themes" {
     let fine = Rgb { r: 255, g: 105, b: 180 }
     assert readable(fine, DARK.background) == fine
 }
+
+test "a settings file of the original Lurkn loads" {
+    let text = "{\"theme\":\"system\",\"language\":\"en\",\"chat\":{\"font\":\"custom\",\"customFont\":\"Inter\",\"showStatusBar\":true},\"sidebar\":{\"position\":\"right\",\"collapsed\":true},\"window\":{\"hideTitleBar\":true,\"showHeader\":true},\"commands\":[{\"trigger\":\"\",\"template\":\"\",\"inMenu\":false}],\"browser\":{\"choice\":{\"kind\":\"installed\",\"id\":\"chromium.desktop\"},\"mode\":\"app\"}}"
+    let s = std.json.decode<Settings>(text)?.sanitized()
+    assert s.theme is .System && s.chat.font is .Custom && s.chat.custom_font == "Inter"
+    assert s.sidebar.position is .Right && s.sidebar.collapsed && s.commands.is_empty()
+    assert s.browser.choice is .Installed { id } && id == "chromium.desktop" && s.browser.mode is .App
+}
