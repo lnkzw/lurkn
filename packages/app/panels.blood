@@ -168,44 +168,65 @@ fn whispers(mut v: ui.View<Ui>, app: App, l: Look) {
 
 fn card(mut v: ui.View<Ui>, app: App, a: lurkn.core.ChatAuthor, l: Look) {
     let m = app.m
-    let login = a.login.as_str().to_owned()
     let w = std.num.min(PANEL_W, v.width() - 8.0)
     let h = std.num.min(SHEET_H, v.height() - 8.0)
     // Below the name, or above it where there is more room.
     let y = if app.at_y + 12.0 + h <= v.height() - 4.0 { app.at_y + 12.0 } else { std.num.max(app.at_y - 14.0 - h, 4.0) }
     let x = std.num.clamp(app.at_x - 20.0, 4.0, std.num.max(v.width() - w - 4.0, 4.0))
     let place = ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }
-    sheet(mut v, "card", a.display_name, w, h, place, l, .Dismiss) { mut v =>
-        if m.profile is .Some(p) {
-            avatar(mut v, app, p.user.avatar_url, 72.0, l)
-            if !p.description.is_empty() { say(mut v, "about", p.description, l.p.text, 13.0, 0) }
-            if p.created_at_ms is .Some(at) { say(mut v, "since", "On Twitch since ${std.time.utc(std.time.Timestamp { ns: at * 1_000_000 }).date.year}", l.p.text_dim, 12.0, 0) }
+    sheet(mut v, "card", a.display_name, w, h, place, l, .Dismiss) { mut v => chatter(mut v, app, a, m.profile, app.placed, false, l) }
+}
+
+/// The card in a window of its own.
+pub fn draw_card(app: App, mut v: ui.View<Ui>) {
+    let l = look_of(app.m)
+    let root = v.style(ui.Style { bg: .Some(ink(l.p.surface)), color: .Some(ink(l.p.text)) })
+    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        let .Some(p) = app.m.popout else { return }
+        titled(mut v, p.who.display_name, l, .PopIn) { mut v => chatter(mut v, app, p.who, p.profile, app.card_placed, true, l) }
+    }
+    v.key(.Escape, ui.Mods {}, act(.PopIn))
+}
+
+/// Who somebody is, what can be done about them, and what they said here.
+fn chatter(
+    mut v: ui.View<Ui>, app: App, a: lurkn.core.ChatAuthor, profile: Option<lurkn.state.ProfileCard>
+    placed: Map<str, Placed>, popped: bool, l: Look
+) {
+    let m = app.m
+    let login = a.login.as_str().to_owned()
+    if profile is .Some(p) {
+        picture_in(mut v, "avatar", placed, p.user.avatar_url.clone() ?? "", 72.0, 72.0, l, 36.0)
+        if !p.description.is_empty() { say(mut v, "about", p.description, l.p.text, 13.0, 0) }
+        if p.created_at_ms is .Some(at) { say(mut v, "since", "On Twitch since ${std.time.utc(std.time.Timestamp { ns: at * 1_000_000 }).date.year}", l.p.text_dim, 12.0, 0) }
+    }
+    v.row("actions", ui.Box { gap: 6.0 }) { mut v =>
+        let peer = lurkn.core.User { id: a.id.clone(), login: a.login.clone(), display_name: a.display_name.clone() }
+        button(mut v, "whisper", "Whisper", l, .WhisperTo { peer })
+        button(mut v, "page", "Twitch page", l, .OpenUrl { url: lurkn.core.twitch_channel_url(a.login) })
+        if !popped { button(mut v, "pop", "Own window", l, .PopOut) }
+    }
+    if m.can_moderate() {
+        v.row("mod", ui.Box { gap: 6.0 }) { mut v =>
+            button(mut v, "timeout", "Timeout 10 min", l, .Ban { login: login.clone(), seconds: .Some(600) })
+            button(mut v, "ban", "Ban", l, .Ban { login: login.clone(), seconds: .None })
+            button(mut v, "unban", "Unban", l, .Unban { login: login.clone() })
         }
-        v.row("actions", ui.Box { gap: 6.0 }) { mut v =>
-            let peer = lurkn.core.User { id: a.id.clone(), login: a.login.clone(), display_name: a.display_name.clone() }
-            button(mut v, "whisper", "Whisper", l, .WhisperTo { peer })
-            button(mut v, "page", "Twitch page", l, .OpenUrl { url: lurkn.core.twitch_channel_url(a.login) })
-        }
-        if m.can_moderate() {
-            v.row("mod", ui.Box { gap: 6.0 }) { mut v =>
-                button(mut v, "timeout", "Timeout 10 min", l, .Ban { login: login.clone(), seconds: .Some(600) })
-                button(mut v, "ban", "Ban", l, .Ban { login: login.clone(), seconds: .None })
-                button(mut v, "unban", "Unban", l, .Unban { login: login.clone() })
-            }
-        }
-        heading(mut v, "said", "CONVERSATION", l)
-        let list = m.exchange(a.id)
-        if list.is_empty() { say(mut v, "none", "Nothing in the messages loaded here.", l.p.text_dim, 12.5, 0) }
-        let base = ink(l.p.surface)
-        let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
-        for x in list {
-            v.col(x.id.text, ui.Box { pad: ui.Insets.xy(6.0, 4.0), gap: 1.0, style: hover }) { mut v =>
-                if jump_to(m, .Some(x.id.clone())) is .Some(there) { v.on_click(act(there)) }
-                if reply_line(m, x) is .Some(about) { say_line(mut v, "about", about, l.p.text_dim, 11.5, 0, .Fill) }
-                let color = lurkn.core.readable(x.author.color ?? lurkn.core.fallback_color(x.author.login), l.p.surface)
-                say(mut v, "who", "${x.author.display_name} · ${clock_text(x.sent_at_ms, app.zone_s)}", color, 12.0, ui.FACE_SEMIBOLD)
-                say(mut v, "text", if x.state is .Deleted { "message removed" } else { x.raw_text.clone() }, l.p.text, 12.5, 0)
-            }
+    }
+    heading(mut v, "said", if popped { "CONVERSATION, NEWEST FIRST" } else { "CONVERSATION" }, l)
+    let list = m.exchange(a.id, if popped { lurkn.state.MAX_POPPED } else { lurkn.state.MAX_EXCHANGE })
+    // A window that stays open shows what comes in without scrolling.
+    if popped { list.reverse() }
+    if list.is_empty() { say(mut v, "none", "Nothing in the messages loaded here.", l.p.text_dim, 12.5, 0) }
+    let base = ink(l.p.surface)
+    let hover = v.style(ui.Style { bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, ink(l.p.text), 0.08)), radius: 6.0 })
+    for x in list {
+        v.col(x.id.text, ui.Box { pad: ui.Insets.xy(6.0, 4.0), gap: 1.0, style: hover }) { mut v =>
+            if jump_to(m, .Some(x.id.clone())) is .Some(there) { v.on_click(act(there)) }
+            if reply_line(m, x) is .Some(about) { say_line(mut v, "about", about, l.p.text_dim, 11.5, 0, .Fill) }
+            let color = lurkn.core.readable(x.author.color ?? lurkn.core.fallback_color(x.author.login), l.p.surface)
+            say(mut v, "who", "${x.author.display_name} · ${clock_text(x.sent_at_ms, app.zone_s)}", color, 12.0, ui.FACE_SEMIBOLD)
+            say(mut v, "text", if x.state is .Deleted { "message removed" } else { x.raw_text.clone() }, l.p.text, 12.5, 0)
         }
     }
 }

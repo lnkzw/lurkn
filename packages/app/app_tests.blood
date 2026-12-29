@@ -176,3 +176,39 @@ test "chat stays in use beside a panel, and the panel takes its own clicks" {
     click(mut w, mut app, close.x + close.w / 2.0, close.y + close.h / 2.0)
     assert app.m.panel is .None
 }
+
+priv fn card_shown(mut w: ui.Scene<Ui>, app: App) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, { a, mut v => draw_card(a, mut v) })
+}
+
+test "a card in its own window has the newest message on top and closes by its button" {
+    let me = lurkn.core.User { id: lurkn.core.UserId { text: "1" }, login: lurkn.core.Login.parse("reader")?, display_name: "Reader" }
+    let m = lurkn.state.Model.new(std.crypto.SipKey.from_bytes([7; 16]), lurkn.core.Settings {}, [], .Some(me.clone()), [])
+    m.hear(.LoggedIn { me: me.clone() })
+    let author = lurkn.core.ChatAuthor { id: lurkn.core.UserId { text: "5" }, login: lurkn.core.Login.parse("carol")?, display_name: "Carolina" }
+    m.act(.Card { user: author.clone() })
+    m.act(.PopOut)
+    let app = App { m, pictures: Map.new() }
+    let w = ui.Scene.open<Ui>(2048, 380.0, 560.0)
+    let body = ui.key("root").child("body")
+    for id in ["m1", "m2"] {
+        app.m.hear(.Chat { event: .Message { message: lurkn.core.ChatMessage {
+            id: lurkn.core.MessageId { text: id.clone() }, channel_id: me.id.clone(), author: author.clone()
+            tokens: [.Text { text: "hi" }], raw_text: "hi", sent_at_ms: 1
+        } } })
+    }
+    card_shown(mut w, app)
+    let .Some(old) = w.rect_of(body.child("m1")) else { std.test.fail_msg("no first message"); return }
+    let .Some(new) = w.rect_of(body.child("m2")) else { std.test.fail_msg("no second message"); return }
+    assert new.y < old.y
+    let .Some(close) = w.rect_of(ui.key("root").child("head").child("close")) else { std.test.fail_msg("no way out"); return }
+    let (x, y) = (close.x + close.w / 2.0, close.y + close.h / 2.0)
+    for ev in [ui.Input.Down { x, y }, ui.Input.Up { x, y }] {
+        w.input_with(mut app, ev, { a, mut v => draw_card(a, mut v) }, { mut a, move msg, move cmds => {
+            if msg is .Act { msg: what } { a.m.act(what) }
+            cmds
+        } })
+    }
+    assert app.m.popout is .None
+}

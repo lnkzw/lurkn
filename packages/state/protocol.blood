@@ -97,6 +97,10 @@ pub enum Msg {
     PinMessage { id: str }
     Menu { id: str }
     Card { user: lurkn.core.ChatAuthor }
+    /// Moves the open card into a window of its own, in place of the one there.
+    PopOut
+    /// Closes that window.
+    PopIn
     /// Nothing: a click on something that lies over other things ends there.
     Rest
     /// Closes whatever lies on top: a menu, a card, a reply, a panel.
@@ -129,6 +133,10 @@ pub struct BadgeArt { pub set_id: str, pub version: str, pub url: str, pub title
 
 @derive(Eq, Show)
 pub struct ProfileCard { pub user: lurkn.core.User, pub description: str, pub created_at_ms: Option<i64> }
+
+/// A chatter's card in a window of its own.
+@derive(Eq, Show)
+pub struct Popout { pub who: lurkn.core.ChatAuthor, pub profile: Option<ProfileCard> = .None }
 
 pub enum News {
     /// The five second beat, with the wall clock.

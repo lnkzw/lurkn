@@ -446,8 +446,10 @@ test "a card shows both sides of a conversation and nobody else" {
     let thanks = line("t", "10", "8", "third", "thanks")?
     thanks.reply_to = .Some(lurkn.core.MessageId { text: "a" })
     say_in(mut m, thanks)
-    let ids = [x.id.text.clone() for x in m.exchange(lurkn.core.UserId { text: "5" })]
+    let ids = [x.id.text.clone() for x in m.exchange(lurkn.core.UserId { text: "5" }, MAX_EXCHANGE)]
     assert ids == ["q", "a", "t"]
+    let latest = [x.id.text.clone() for x in m.exchange(lurkn.core.UserId { text: "5" }, 2)]
+    assert latest == ["a", "t"]
 }
 
 priv fn pin_asks(mut m: Model) -> u64 {
@@ -547,4 +549,39 @@ test "Escape closes from the top down: card, emotes, reply" {
     assert m.panel is .None && m.reply_to is .Some
     m.act(.Dismiss)
     assert m.reply_to is .None
+}
+
+test "a card moves into its own window, and its profile finds it there" {
+    let m = ready()?
+    say_in(mut m, line("m1", "10", "5", "carol", "hi")?)
+    m.act(.PopOut)
+    assert m.popout is .None
+    let who = m.log[0].author.clone()
+    m.act(.Card { user: who.clone() })
+    m.act(.PopOut)
+    assert m.card is .None && m.popout == .Some(Popout { who: who.clone() })
+    let user = lurkn.core.User { id: who.id.clone(), login: who.login.clone(), display_name: "Carol", avatar_url: .Some("https://a/c.png") }
+    m.hear(.Profile { card: ProfileCard { user, description: "", created_at_ms: .None } })
+    assert m.popout_pictures() == ["https://a/c.png"] && m.pictures().contains("https://a/c.png")
+    m.act(.Dismiss)
+    assert m.popout is .Some
+    m.act(.PopIn)
+    assert m.popout is .None
+}
+
+test "a card's window closes with its channel and with the session" {
+    let m = ready()?
+    say_in(mut m, line("m1", "10", "5", "carol", "hi")?)
+    let who = m.log[0].author.clone()
+    m.act(.Card { user: who.clone() })
+    m.act(.PopOut)
+    let .Some(open) = m.channel else { std.test.fail_msg("no channel"); return }
+    let other = open.clone()
+    other.channel.user.id = lurkn.core.UserId { text: "99" }
+    open_channel(mut m, other, false)
+    assert m.popout is .None
+    m.act(.Card { user: who })
+    m.act(.PopOut)
+    m.act(.Logout)
+    assert m.popout is .None && m.card is .None
 }

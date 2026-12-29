@@ -19,6 +19,8 @@ pub struct App {
     pictures: Map<str, Picture>
     /// The ones on the graphics card.
     placed: Map<str, Placed> = Map.new()
+    /// The same for the window of a chatter's card.
+    card_placed: Map<str, Placed> = Map.new()
     /// The reader did something since the pictures were last looked through.
     stirred: bool = false
     clock_ms: u64 = 0
@@ -36,6 +38,7 @@ pub struct App {
     tray: bool = false
     /// The window is up. Its first title becomes its class, which has to stay the same.
     opened: bool = false
+    card_opened: bool = false
     /// The caret is in the message field.
     typing: bool = false
 }
@@ -182,7 +185,11 @@ fn chosen(mut v: ui.View<Ui>, key: str, label: str, on: bool, l: Look, msg: lurk
 }
 
 fn picture(mut v: ui.View<Ui>, key: str, app: App, url: str, w: f32, h: f32, l: Look, radius: f32) {
-    if app.placed.lookup(url) is .Some(p) && !p.id.is_none() {
+    picture_in(mut v, key, app.placed, url, w, h, l, radius)
+}
+
+fn picture_in(mut v: ui.View<Ui>, key: str, placed: Map<str, Placed>, url: str, w: f32, h: f32, l: Look, radius: f32) {
+    if placed.lookup(url) is .Some(p) && !p.id.is_none() {
         let st = v.style(ui.Style { radius })
         v.image_styled(key, ui.Size { w, h }, p.id, st)
         return

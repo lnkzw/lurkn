@@ -139,36 +139,52 @@ pub fn grayed(rgba: Vec<u8>) -> Vec<u8> {
 
 /// Gives the graphics card what the window shows, nearest first, and takes back the rest.
 pub fn place(mut app: App, mut r: ui.app.Runner<Win, Ui>) needs { ui.WindowHost } {
-    let near = first_of(app.m.pictures(), PLACES, { url => if app.pictures.get_view_str(url) is .Some(p) { p.is_here() } else { false } })
+    // A picture belongs to one window.
+    choose(app.m.pictures(), app.pictures, .Main, mut app.placed, mut r)
+    choose(app.m.popout_pictures(), app.pictures, .Card, mut app.card_placed, mut r)
+    let _ = advance(mut app, mut r)
+}
+
+priv fn choose(urls: Vec<str>, pictures: Map<str, Picture>, win: Win, mut placed: Map<str, Placed>, mut r: ui.app.Runner<Win, Ui>)
+needs { ui.WindowHost } {
+    let near = first_of(urls, PLACES, { url => if pictures.get_view_str(url) is .Some(p) { p.is_here() } else { false } })
     let keep: Map<str, bool> = Map.new()
     for url in near { keep.insert(url.clone(), true) }
-    for url in app.placed.keys() {
+    for url in placed.keys() {
         if keep.contains(url) { continue }
-        if app.placed.lookup(url) is .Some(old) { let _ = r.with_window(.Main) { mut w => w.release_image(old.id) } }
-        let _ = app.placed.remove(url)
+        if placed.lookup(url) is .Some(old) { let _ = r.with_window(win) { mut w => w.release_image(old.id) } }
+        let _ = placed.remove(url)
     }
-    for url in near { if !app.placed.contains(url) { app.placed.insert(url.clone(), Placed { id: ui.ImageId.none(), frame: 0, gray: false }) } }
-    let _ = advance(mut app, mut r)
+    for url in near { if !placed.contains(url) { placed.insert(url.clone(), Placed { id: ui.ImageId.none(), frame: 0, gray: false }) } }
 }
 
 /// Brings every placed picture to the frame of this moment. Answers whether any changed.
 pub fn advance(mut app: App, mut r: ui.app.Runner<Win, Ui>) -> bool needs { ui.WindowHost } {
     let off: Map<str, bool> = Map.new()
     for f in app.m.follows { if !f.is_live() && f.channel.user.avatar_url is .Some(u) { off.insert(u.clone(), true) } }
+    let main = turn(app.pictures, app.clock_ms, off, .Main, mut app.placed, mut r)
+    let card = turn(app.pictures, app.clock_ms, Map.new(), .Card, mut app.card_placed, mut r)
+    main || card
+}
+
+priv fn turn(
+    pictures: Map<str, Picture>, clock_ms: u64, off: Map<str, bool>, win: Win
+    mut placed: Map<str, Placed>, mut r: ui.app.Runner<Win, Ui>
+) -> bool needs { ui.WindowHost } {
     let changed = false
-    for url in app.placed.keys() {
-        let now = app.placed.lookup(url) ?? continue
-        let .Some(p) = app.pictures.get_view_str(url) else { continue }
+    for url in placed.keys() {
+        let now = placed.lookup(url) ?? continue
+        let .Some(p) = pictures.get_view_str(url) else { continue }
         if !p.is_here() { continue }
-        let frame = p.at(app.clock_ms)
+        let frame = p.at(clock_ms)
         let gray = off.contains(url)
         if !now.id.is_none() && now.frame == frame && now.gray == gray { continue }
         let (wide, high) = (p.art.w.to_u64(), p.art.h.to_u64())
         let pixels = if gray { grayed(p.art.frames[frame]) } else { p.art.frames[frame].clone() }
         let id = ui.ImageId.none()
-        let _ = r.with_window(.Main) { mut w => id = w.replace_image(now.id, pixels, wide, high) }
+        let _ = r.with_window(win) { mut w => id = w.replace_image(now.id, pixels, wide, high) }
         if id.is_none() { continue }
-        app.placed.insert(url.clone(), Placed { id, frame, gray })
+        placed.insert(url.clone(), Placed { id, frame, gray })
         changed = true
     }
     changed

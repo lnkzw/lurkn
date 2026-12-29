@@ -22,7 +22,9 @@ const PIN_POLL_MS: i64 = 30_000
 const FLASH_MS: i64 = 5_000
 const PIN_RETRY_MS: i64 = 300_000
 /// How many messages a card shows of a conversation.
-const MAX_EXCHANGE: u64 = 12
+pub const MAX_EXCHANGE: u64 = 12
+/// And how many the same in a window of its own.
+pub const MAX_POPPED: u64 = 100
 /// How far below a message the view ends after a jump to it, so that what followed shows too.
 const JUMP_CONTEXT: u64 = 3
 
@@ -97,6 +99,8 @@ pub struct Model {
     pub menu: Option<str>
     pub card: Option<lurkn.core.ChatAuthor>
     pub profile: Option<ProfileCard>
+    /// The card that has a window of its own.
+    pub popout: Option<Popout>
 
     pub search: str
     pub searching: bool
@@ -142,7 +146,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
         typed: [], recall: .None, popup: .None, history_end: .None, browsers: [], font_name: settings.chat.custom_font.clone()
         browser_line: if settings.browser.choice is .Command { line } { line.clone() } else { "" }, emote_query: ""
-        panel: .None, menu: .None, card: .None, profile: .None, search: "", searching: false, hits: []
+        panel: .None, menu: .None, card: .None, profile: .None, popout: .None, search: "", searching: false, hits: []
         whispers, peer: .None, whisper_draft: "", drafts: RuleDrafts {}, rule_error: "", overlay_url: "", key
         rules: lurkn.core.ChatRules.compile(settings), filters: filters_of(settings)
         global_sets: [], channel_sets: [], own_sets: []
@@ -226,8 +230,8 @@ pub fn Model.unread_at(m: Model) -> Option<u64> {
 }
 
 /// The conversation around one chatter, in the log's order: what they said, what they answered,
-/// and what answered them.
-pub fn Model.exchange(m: Model, who: lurkn.core.UserId) -> Vec<lurkn.core.ChatMessage> {
+/// and what answered them. The latest `most` of it.
+pub fn Model.exchange(m: Model, who: lurkn.core.UserId, most: u64) -> Vec<lurkn.core.ChatMessage> {
     let theirs: Vec<str> = []
     let answered: Vec<str> = []
     for x in m.log {
@@ -240,7 +244,7 @@ pub fn Model.exchange(m: Model, who: lurkn.core.UserId) -> Vec<lurkn.core.ChatMe
         let answers = if x.reply_to is .Some(id) { theirs.contains(id.text) } else { false }
         if answers || theirs.contains(x.id.text) || answered.contains(x.id.text) { out.push(x.clone()) }
     }
-    let from = if out.len() > MAX_EXCHANGE { out.len() - MAX_EXCHANGE } else { 0 }
+    let from = if out.len() > most { out.len() - most } else { 0 }
     out[from..out.len()].to_vec()
 }
 
@@ -287,6 +291,7 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
     let out: Vec<str> = []
     if m.channel is .Some(c) { if c.channel.user.avatar_url is .Some(u) { out.push(u.clone()) } }
     if m.profile is .Some(p) { if p.user.avatar_url is .Some(u) { out.push(u.clone()) } }
+    for u in m.popout_pictures() { out.push(u.clone()) }
     if m.offers_emotes() { for name in m.completions { if m.emotes.get(name) is .Some(e) { out.push(emote_url(e)) } } }
     // Upwards from the last message in view, for more than a window holds.
     let end = m.log.len()
@@ -304,6 +309,13 @@ pub fn Model.pictures(m: Model) -> Vec<str> {
     while i > 0 { i -= 1; pictures_of(m.log[i], mut out) }
     for later in end..m.log.len() { pictures_of(m.log[later], mut out) }
     out
+}
+
+/// What the card's own window draws.
+pub fn Model.popout_pictures(m: Model) -> Vec<str> {
+    let .Some(p) = m.popout else { return [] }
+    let .Some(card) = p.profile else { return [] }
+    if card.user.avatar_url is .Some(u) { [u.clone()] } else { [] }
 }
 
 /// Messages that surely cover a window from top to bottom.
@@ -381,6 +393,8 @@ priv fn open_channel(mut m: Model, target: lurkn.core.FollowedChannel, follow: b
     m.reply_to = .None
     m.menu = .None
     m.card = .None
+    // It is about this channel: who is banned there would be banned in the next one.
+    m.popout = .None
     m.error = ""
     m.channel_sets = []
     m.channel_badges = []

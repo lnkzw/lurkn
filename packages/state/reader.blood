@@ -71,6 +71,11 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             m.menu = .None
             if !user.id.text.is_empty() { m.jobs.push(.LoadProfile { id: user.id.clone() }) }
         }
+        .PopOut => if m.card is .Some(who) {
+            m.popout = .Some(Popout { who: who.clone(), profile: m.profile.clone() })
+            m.card = .None
+        }
+        .PopIn => m.popout = .None
         .Dismiss => dismiss(mut m)
         .Rest => ()
         .Copy { text } => { m.menu = .None; m.jobs.push(.Copy { text: text.clone() }) }
@@ -142,6 +147,8 @@ priv fn log_out(mut m: Model) {
     m.channel = .None
     m.peer = .None
     m.panel = .None
+    m.card = .None
+    m.popout = .None
     m.me = .None
     m.draft = ""
     m.joined = false

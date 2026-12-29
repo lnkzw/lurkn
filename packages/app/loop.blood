@@ -12,6 +12,15 @@ fn declare(app: App, mut sh: ui.app.Shell<Win, Ui>) {
     })
     sh.on_close(.CloseWindow)
     sh.on_change({ info => .Focused { on: info.focused } })
+    if app.m.popout is .Some(p) {
+        // Its first title names its class, so that a window manager can tell it from the chat.
+        let title = if app.card_opened { "${p.who.display_name} — Lurkn" } else { "Lurkn card" }
+        sh.window_with(.Card, title, ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.Size { w: 380.0, h: 560.0 }, min: .Some(ui.Size { w: 320.0, h: 240.0 }) }
+            theme: look_of(app.m).theme, capacity: 2048
+        })
+        sh.on_close(act(.PopIn))
+    }
     if app.lively { sh.every("frame", std.time.millis(100), .Frame) }
 }
 
@@ -35,7 +44,7 @@ fn window_loop(
     while r.next(
         mut app,
         { a, mut sh => declare(a, mut sh) },
-        { _w, a, mut v => draw(a, mut v) },
+        { w, a, mut v => draw_window(w, a, mut v) },
         { mut a, move msg, mut cmds => update(mut a, msg, mut cmds) },
     ) {
         if !seen {
@@ -43,6 +52,17 @@ fn window_loop(
             seen = r.is_open(.Main)
         }
         if r.is_open(.Main) != app.opened { app.opened = !app.opened; r.invalidate(.Main) }
+        if r.is_open(.Card) != app.card_opened {
+            app.card_opened = !app.card_opened
+            // Its pictures went with it, or are still to come.
+            app.card_placed = Map.new()
+            app.stirred = true
+        }
+        if app.m.popout is .Some && !app.card_opened && r.has_open_error(.Card) {
+            app.m.act(.PopIn)
+            app.m.hear(.Failed { why: "Could not open a window for the card" })
+            app.stirred = true
+        }
         if r.quit_requested() { break }
         let changed = take_news(mut app, mut pages, lines, mut r)
         if tray_said(mut app, lines, mut r) { changed = true }
@@ -57,7 +77,7 @@ fn window_loop(
             if look != shown { shown = look.clone(); let _ = lines.tray.send(look) }
             if !app.hidden {
                 order_pictures(mut app, lines, mut r)
-                r.invalidate(.Main)
+                r.invalidate_all()
             }
         }
         if clock != app.clock_ms {
@@ -66,6 +86,13 @@ fn window_loop(
         }
     }
     0
+}
+
+fn draw_window(win: Win, app: App, mut v: ui.View<Ui>) {
+    match win {
+        .Main => draw(app, mut v)
+        .Card => draw_card(app, mut v)
+    }
 }
 
 /// Registers the reader's chat font when it changed. Answers the family in use.

@@ -2,7 +2,7 @@
 /// `scripts/preview.sh`. The pictures are real emotes, so the providers are needed once.
 namespace lurkn.app.preview
 
-priv struct Shot { name: str, act: Vec<lurkn.state.Msg> }
+priv struct Shot { name: str, act: Vec<lurkn.state.Msg>, win: lurkn.app.Win = .Main }
 
 priv fn person(id: str, name: str) -> lurkn.core.User fails { lurkn.core.LoginError } {
     lurkn.core.User { id: lurkn.core.UserId { text: id.clone() }, login: lurkn.core.Login.parse(std.text.lower(name))?, display_name: name.clone() }
@@ -82,6 +82,7 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "rail", act: [.Flip { which: .LightTheme }, .Flip { which: .ListCollapsed }, .ListAt { position: .Right }, .Open { popup: .App }] }
         Shot { name: "top", act: [.Dismiss, .Dismiss, .ListAt { position: .Top }, .StatusBarAt { position: .Top }, .Open { popup: .Channel { login: "cozycorner" } }] }
         Shot { name: "reading", act: [.Dismiss, .Dismiss, .ListAt { position: .Left }, .Card { user: kai }, .Jump { id: "m1" }] }
+        Shot { name: "card", act: [.PopOut], win: .Card }
         Shot { name: "login", act: [.Logout] }
     ]
 }
@@ -99,11 +100,11 @@ pub fn main() -> u8 {
         while r.next(
             mut app,
             { a, mut sh => lurkn.app.declare(a, mut sh) },
-            { _w, a, mut v => lurkn.app.draw(a, mut v) },
+            { w, a, mut v => lurkn.app.draw_window(w, a, mut v) },
             { mut a, move msg, mut cmds => if msg is .Typing { on } { a.typing = on } else { a.typing = true; cmds.focus(lurkn.app.composer_id()) } },
         ) {
             let _ = app.m.take_jobs()
-            r.invalidate(.Main)
+            r.invalidate_all()
             {
                 for url in app.m.pictures() {
                     if app.pictures.contains(url) { continue }
@@ -117,12 +118,19 @@ pub fn main() -> u8 {
             if frames > 4 {
                 let path = "$dir/${list[at].name}.png"
                 let ok = false
-                let _ = r.with_window(.Main) { mut w => ok = w.screenshot(path) }
+                let _ = r.with_window(list[at].win) { mut w => ok = w.screenshot(path) }
                 std.sys.Stdio.eprintln("$path $ok")
                 at += 1
                 if at == list.len() { return 0 }
             }
             for msg in list[at].act { app.m.act(msg) }
+            // For the card, with an emote for a face.
+            let faces = app.m.picker()
+            if !faces.is_empty() {
+                let user = person("51", "Kai") ?? return 2
+                user.avatar_url = .Some(lurkn.state.emote_url(faces[1]))
+                app.m.hear(.Profile { card: lurkn.state.ProfileCard { user, description: "Speedruns and tea.", created_at_ms: .Some(1_500_000_000_000) } })
+            }
             app.m.hear(.Tick { now_ms: NOW })
         }
         1
