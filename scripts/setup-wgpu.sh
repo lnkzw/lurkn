@@ -26,7 +26,8 @@ cat > "$prefix/bin/wgpu-clang" <<'W'
 case "$*" in -v|--version|"-v "*) exec clang "$@";; esac
 prefix="$HOME/.local/wgpu-native"
 # -fno-vectorize: Clang 23.1 miscompiles some of Blood's loops when it vectorizes them.
-exec clang -fno-vectorize -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"
+# LURKN_RPATH: where a packaged program looks for the library, see scripts/package.sh.
+exec clang -fno-vectorize -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"${LURKN_RPATH:-$prefix/lib}" "$@"
 W
 chmod +x "$prefix/bin/wgpu-clang"
 echo "export BLOOD_CC=$prefix/bin/wgpu-clang"

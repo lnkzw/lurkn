@@ -1,0 +1,37 @@
+name: Release
+
+# A tag such as v0.2.0 builds the package into a draft release. Publishing the draft is a person's
+# click, after trying the download.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: System packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel clang lld git curl unzip nodejs python github-cli \
+            wayland wayland-protocols libxcb xcb-util-cursor libxkbcommon libxkbcommon-x11 \
+            freetype2 harfbuzz fontconfig vulkan-icd-loader vulkan-headers
+      - uses: actions/checkout@v5
+      - name: Blood
+        run: curl -fsSL https://blood-lang.org/install.sh | sh
+      - run: scripts/setup-wgpu.sh
+      - run: scripts/gates.sh
+      - run: scripts/package.sh "${GITHUB_REF_NAME#v}"
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md >build/dist/notes.md
+          [ -s build/dist/notes.md ] || { echo "CHANGELOG.md says nothing about $version"; exit 1; }
+          case "$version" in *-*) pre=--prerelease;; *) pre=;; esac
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft $pre --title "Lurkn $GITHUB_REF_NAME" \
+            --notes-file build/dist/notes.md build/dist/*.tar.gz build/dist/SHA256SUMS build/dist/PKGBUILD

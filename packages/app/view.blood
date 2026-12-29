@@ -251,7 +251,18 @@ fn picture_in(mut v: ui.View<Ui>, key: str, placed: Map<str, Placed>, url: str, 
     v.rect(key, ui.Box { style: st, w: .Fixed { pt: w }, h: .Fixed { pt: h } })
 }
 
-fn avatar(mut v: ui.View<Ui>, app: App, url: Option<str>, side: f32, l: Look) {
+/// The picture of `name`, or, until it is there, the first letter: a row of blank discs tells nobody apart.
+fn avatar(mut v: ui.View<Ui>, app: App, url: Option<str>, name: str, side: f32, l: Look) {
+    let there = if app.placed.lookup(url.clone() ?? "") is .Some(p) { !p.id.is_none() } else { false }
+    // A byte is a letter only in plain ASCII; other names keep the disc.
+    if !there && !name.is_empty() && name.byte(0) < 128 {
+        let st = v.style(ui.Style { bg: .Some(ink(l.p.border)), radius: side / 2.0 })
+        let letter = std.text.ascii_upper_str(name[0..1].clone())
+        v.col("avatar", ui.Box { style: st, w: .Fixed { pt: side }, h: .Fixed { pt: side }, align: .Center, justify: .Center }) { mut v =>
+            say(mut v, "letter", letter, lurkn.core.readable(l.p.text, l.p.border), side * 0.45, ui.FACE_SEMIBOLD)
+        }
+        return
+    }
     picture(mut v, "avatar", app, url.clone() ?? "", side, side, l, side / 2.0)
 }
 

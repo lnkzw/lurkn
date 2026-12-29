@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/lnkzw/lurkn/security/policy
+    about: Please report it as SECURITY.md describes, not in an issue.

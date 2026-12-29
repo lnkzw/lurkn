@@ -1,0 +1,31 @@
+name: Something is wrong
+description: Lurkn does something it should not, or does not do something it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version of Lurkn
+      description: The release you downloaded, or the commit you built
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Arch, KDE Plasma on Wayland, AMD graphics
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Settings, Account and system, Show log. It holds no chat and no tokens, but may name channels."

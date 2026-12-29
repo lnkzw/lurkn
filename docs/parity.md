@@ -44,6 +44,6 @@ connection that returns after a restart · `lurkn ctl` for scripts and `lurkn mc
 
 ## Missing because it was not ported
 
-- Update check and packages for distributions: the port is published nowhere
+- Update check. Packages are ready (`scripts/package.sh`, AUR), but nothing is published yet
 - What Twitch writes itself, such as "X subscribed", stays in English
 - The log is one file of the last 1000 lines rather than one a day

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lurkn
+GenericName=Twitch client
+Comment=Follow Twitch channels and their chat
+Comment[de]=Twitch-Kanälen und ihrem Chat folgen
+Exec=lurkn
+Icon=io.github.lnkzw.lurkn
+Terminal=false
+Categories=Network;Chat;
+Keywords=twitch;chat;stream;
+StartupWMClass=Lurkn

@@ -1,11 +1,16 @@
 # Security
 
+## Reporting a problem
+
+Use *Report a vulnerability* in the Security tab of the repository, not a public issue. Leave out
+tokens and other people's messages.
+
 ## The main risk
 
 Blood is pre-alpha, and its TLS, X.509 and cryptography packages have had no independent
 audit. Every connection of this program goes through them, including the ones that carry your
 Twitch access and refresh tokens. A flaw there could let someone on the network read or use
-them. If that worries you, use the original Lurkn. To withdraw access at any time, disconnect
+them. If that worries you, do not log in with it. To withdraw access at any time, disconnect
 Lurkn in Twitch's settings under *Connections*.
 
 ## What is held, and where

@@ -167,7 +167,7 @@ fn rail_picture(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: 
         v.on_click(act(.Pick { login: login.clone() }))
         v.describe_label(f.channel.user.display_name)
         v.col("ring", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: edge }) { mut v =>
-            avatar(mut v, app, f.channel.user.avatar_url, 28.0, l)
+            avatar(mut v, app, f.channel.user.avatar_url, f.channel.user.display_name, 28.0, l)
         }
     }
     menu_on(mut v, .Open { popup: .Channel { login: login.clone() } })
@@ -183,7 +183,7 @@ fn follow_row(mut v: ui.View<Ui>, app: App, f: lurkn.core.FollowedChannel, l: Lo
     })
     v.row(login, ui.Box { h: .Fixed { pt: 42.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(6.0, 0.0), style: st }) { mut v =>
         v.on_click(act(.Pick { login: login.clone() }))
-        avatar(mut v, app, f.channel.user.avatar_url, 28.0, l)
+        avatar(mut v, app, f.channel.user.avatar_url, f.channel.user.display_name, 28.0, l)
         let live = f.stream
         let viewers = if live is .Some(s) { "● ${viewers_text(s.viewer_count)}" } else { "" }
         let meta = if viewers.is_empty() { 0.0 } else { v.measure_text(viewers, ui.Font { size_pt: 11.5, face: 0, explicit_face: true }) + 9.0 }

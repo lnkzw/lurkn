@@ -105,6 +105,7 @@ priv fn shots() -> Vec<Shot> fails { lurkn.core.LoginError } {
         Shot { name: "russian-settings", act: [.Speak { language: .Ru }], win: .Settings }
         Shot { name: "french-card", act: [.Shut { panel: .Settings }, .Speak { language: .Fr }, .Card { user: kai }] }
         Shot { name: "russian", act: [.Dismiss, .Speak { language: .Ru }, .Menu { id: "m1" }] }
+        Shot { name: "readme", act: [.Dismiss, .Speak { language: .En }, .ListAt { position: .Right }, .StatusBarAt { position: .Bottom }, .Newest] }
         Shot { name: "login", act: [.Logout] }
     ]
 }
@@ -147,6 +148,11 @@ pub fn main() -> u8 {
                 if at == list.len() { return 0 }
             }
             for msg in list[at].act { app.m.act(msg) }
+            // The picture in the README: chat as it is, without the lines that test how they break.
+            if list[at].name == "readme" {
+                app.m.flash = .None
+                app.m.log = [x.clone() for x in app.m.log if x.id.text != "h1" && !(x.kind is .System) && !x.raw_text.contains("aaaa") && !x.raw_text.contains("🎉")]
+            }
             app.m.agent_changes = if list[at].name == "agent" { [lurkn.state.AgentChange { path: "chat.fontSize", before: "13" }] } else { [] }
             app.m.came_from = if list[at].name == "raided" { .Some(person("77", "Alice") ?? return 2) } else { .None }
             // 823 is the width of the chat in this window, less its margins.

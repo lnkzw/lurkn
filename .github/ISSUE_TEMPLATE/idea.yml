@@ -1,0 +1,9 @@
+name: An idea
+description: Something Lurkn could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do, and what is in the way today?
+    validations: { required: true }
