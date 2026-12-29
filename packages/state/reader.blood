@@ -125,6 +125,7 @@ pub fn Model.act(mut m: Model, msg: Msg) {
             let query = m.search.trim().clone()
             if query.is_empty() { m.jobs.push(.Suggest { follows: m.follows.clone() }) } else { m.jobs.push(.Search { query }) }
         }
+        .PickMine => { if m.panel is .Search { m.panel = .None }; open_mine(mut m) }
         .WhisperTo { peer } => {
             m.panel = .Whispers
             m.card = .None
@@ -175,6 +176,7 @@ priv fn log_out(mut m: Model) {
     m.log.clear()
     m.hits.clear()
     m.moderates.clear()
+    m.own_live = false
     m.last_seen = .None
     m.flash = .None
     m.pin = .None
@@ -449,6 +451,14 @@ priv fn flip(mut m: Model, which: Toggle) {
         .NotifyLive => m.settings.notifications.live = !m.settings.notifications.live
         .NotifyWhispers => m.settings.notifications.whispers = !m.settings.notifications.whispers
         .NotifyHighlights => m.settings.notifications.highlights = !m.settings.notifications.highlights
+        .FollowOwnStream => m.settings.broadcast.follow_own_stream = !m.settings.broadcast.follow_own_stream
+        .NotifyOwnStream => m.settings.broadcast.notify_own_stream = !m.settings.broadcast.notify_own_stream
+        .ActivitySubs => m.settings.activity.subs = !m.settings.activity.subs
+        .ActivityGifts => m.settings.activity.gifts = !m.settings.activity.gifts
+        .ActivityRaids => m.settings.activity.raids = !m.settings.activity.raids
+        .ActivityBits => m.settings.activity.bits = !m.settings.activity.bits
+        .ActivityAnnouncements => m.settings.activity.announcements = !m.settings.activity.announcements
+        .ActivityModerators => m.settings.activity.moderators = !m.settings.activity.moderators
         .NewWindow => m.settings.browser.new_window = !m.settings.browser.new_window
         .PlayerPage => m.settings.browser.page = if m.settings.browser.page is .Player { .Channel } else { .Player }
         .SyncWindow => m.settings.browser.sync_window = !m.settings.browser.sync_window

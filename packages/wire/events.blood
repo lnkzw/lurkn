@@ -10,6 +10,9 @@ pub const CHAT_DELETE: str = "channel.chat.message_delete"
 /// With an underscore: Twitch's name, not the `channel.chat.*` pattern.
 pub const CHAT_SETTINGS: str = "channel.chat_settings.update"
 pub const CHANNEL_RAID: str = "channel.raid"
+/// These two come for the reader's own channel only.
+pub const STREAM_ONLINE: str = "stream.online"
+pub const STREAM_OFFLINE: str = "stream.offline"
 pub const WHISPER: str = "user.whisper.message"
 
 @derive(std.Eq, std.Show)
@@ -29,6 +32,7 @@ pub enum ChatEvent {
     Room { channel: lurkn.core.UserId, state: lurkn.core.RoomState }
     Whispered { whisper: lurkn.core.Whisper }
     Raided { raid: Raid }
+    OwnStream { live: bool }
 }
 
 @derive(std.Json)
@@ -163,6 +167,8 @@ pub fn parse_event(kind: str, event: str, now_ms: i64) -> Option<ChatEvent> {
                 viewers: e.viewers
             }))
         }
+        "stream.online" => .Some(.OwnStream { live: true })
+        "stream.offline" => .Some(.OwnStream { live: false })
         "user.whisper.message" => {
             let e = std.json.decode<WhisperEvent>(event) ?? return .None
             let peer_login = lurkn.core.Login.parse(e.from_user_login) ?? return .None

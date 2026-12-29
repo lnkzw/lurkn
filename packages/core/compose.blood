@@ -306,5 +306,21 @@ priv fn after_words(text: str, count: u64) -> str {
     text[at..text.len()].trim().clone()
 }
 
-/// Whether a message belongs in the activity feed: a channel event, or bits.
-pub fn is_activity(m: ChatMessage) -> bool { m.event is .Some }
+/// Whether a message belongs in the activity list, as the reader wants it.
+pub fn is_activity(m: ChatMessage, wanted: ActivitySettings) -> bool {
+    let .Some(e) = m.event else { return wanted.moderators && !(m.kind is .System) && is_from_moderator(m) }
+    match e.kind {
+        .Sub | .Resub | .Upgrade => wanted.subs
+        .SubGift | .CommunityGift => wanted.gifts
+        .Raid => wanted.raids
+        .Cheer => wanted.bits
+        .Announcement => wanted.announcements
+        // Rare, and what such a list is for.
+        .Charity | .BitsBadge | .Other => true
+    }
+}
+
+priv fn is_from_moderator(m: ChatMessage) -> bool {
+    for b in m.author.badges { if b.set_id == "moderator" || b.set_id == "broadcaster" { return true } }
+    false
+}

@@ -52,6 +52,8 @@ pub struct Model {
     pub now_ms: i64
     pub settings: lurkn.core.Settings
 
+    /// Twitch has the reader's own stream.
+    pub own_live: bool
     pub follows: Vec<lurkn.core.FollowedChannel>
     pub loading: bool
     pub stale: str
@@ -149,7 +151,7 @@ pub fn Model.new(key: std.crypto.SipKey, settings: lurkn.core.Settings, move fol
         .None => .None
     }
     Model {
-        phase: .Starting, me: .None, now_ms: 0, settings: settings.clone(), follows, loading: false, stale: ""
+        phase: .Starting, me: .None, now_ms: 0, settings: settings.clone(), own_live: false, follows, loading: false, stale: ""
         channel, log: [], trimmed: 0, anchor: .None, unseen: 0, focused: true, last_seen: .None
         flash: .None, flash_ms: 0, pin: .None, folded: "", next_pin_ms: 0, joined: false, link: .Idle
         room: lurkn.core.RoomState {}, draft: "", reply_to: .None, completions: [], picked: 0, sending: false, error: ""
@@ -299,7 +301,7 @@ pub fn Model.activity(m: Model) -> Vec<lurkn.core.ChatMessage> {
     let i = m.log.len()
     while i > 0 && out.len() < 100 {
         i -= 1
-        if lurkn.core.is_activity(m.log[i]) { out.push(m.log[i].clone()) }
+        if lurkn.core.is_activity(m.log[i], m.settings.activity) { out.push(m.log[i].clone()) }
     }
     out
 }
@@ -427,6 +429,8 @@ priv fn listen(mut m: Model) {
     }
     m.jobs.push(.Listen { channels })
 }
+
+priv fn open_mine(mut m: Model) { if m.me is .Some(me) { open_channel(mut m, blank_channel(me), true) } }
 
 priv fn overlay_own(m: Model) -> bool { m.settings.overlay.enabled && m.settings.overlay.source is .Own }
 

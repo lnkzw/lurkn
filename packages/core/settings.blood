@@ -108,6 +108,28 @@ pub struct NotificationSettings {
     pub highlights: bool = false
 }
 
+/// What the activity list takes up.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ActivitySettings {
+    pub subs: bool = true
+    pub gifts: bool = true
+    pub raids: bool = true
+    pub bits: bool = true
+    pub announcements: bool = true
+    /// Whatever a moderator says. In a busy channel that is a second chat.
+    pub moderators: bool = false
+}
+
+/// The reader's own stream, as Twitch reports it.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct BroadcastSettings {
+    /// Opens the reader's own chat when their stream starts.
+    pub follow_own_stream: bool = false
+    pub notify_own_stream: bool = true
+}
+
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
 pub enum OverlayLayout { Bubbles, Plain }
@@ -211,6 +233,8 @@ pub struct Settings {
     pub chat: ChatSettings = ChatSettings {}
     pub sidebar: SidebarSettings = SidebarSettings {}
     pub notifications: NotificationSettings = NotificationSettings {}
+    pub activity: ActivitySettings = ActivitySettings {}
+    pub broadcast: BroadcastSettings = BroadcastSettings {}
     pub browser: BrowserSettings = BrowserSettings {}
     pub overlay: OverlaySettings = OverlaySettings {}
     pub highlights: HighlightSettings = HighlightSettings {}

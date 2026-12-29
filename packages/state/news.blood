@@ -234,6 +234,18 @@ priv fn chat(mut m: Model, event: lurkn.wire.ChatEvent) {
                 m.jobs.push(.Notify { title: m.t("Whisper from ${whisper.peer_name}"), body: whisper.body.clone() })
             }
         }
+        .OwnStream { live } => {
+            if m.own_live == live { return }
+            m.own_live = live
+            if m.settings.broadcast.notify_own_stream {
+                m.jobs.push(if live {
+                    .Notify { title: m.t("You are live"), body: m.t("Twitch has your stream.") }
+                } else {
+                    .Notify { title: m.t("Your stream ended"), body: m.t("Twitch no longer receives it.") }
+                })
+            }
+            if live && m.settings.broadcast.follow_own_stream { open_mine(mut m) }
+        }
         .Raided { raid } => {
             if !is_open(m, raid.from_id) { return }
             open_channel(mut m, blank_channel(raid.to), true)

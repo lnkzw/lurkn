@@ -57,6 +57,7 @@ test "each subscription names its channel the way Twitch wants it" {
     let chat = subscription_body(lurkn.wire.CHAT_MESSAGE, uid("1"), uid("42"), "S")
     assert chat == r#"{"type":"channel.chat.message","version":"1","condition":{"broadcaster_user_id":"1","user_id":"42"},"transport":{"method":"websocket","session_id":"S"}}"#
     assert subscription_body(lurkn.wire.CHANNEL_RAID, uid("1"), uid("42"), "S").contains(r#""condition":{"from_broadcaster_user_id":"1"}"#)
+    assert subscription_body(lurkn.wire.STREAM_ONLINE, uid("1"), uid("1"), "S").contains(r#""condition":{"broadcaster_user_id":"1"}"#)
     assert subscription_body(lurkn.wire.WHISPER, uid("1"), uid("42"), "S").contains(r#""condition":{"user_id":"42"}"#)
 }
 

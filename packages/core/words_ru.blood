@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const RUSSIAN: [(str, str); 276] = [
+const RUSSIAN: [(str, str); 292] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn больше не запущен, поэтому это окно за ним не следует. Стрим продолжается.")
     ("Dismiss", "Понятно")
     ("Lurkn is reading", "Lurkn читает")
@@ -278,4 +278,20 @@ const RUSSIAN: [(str, str); 276] = [
     ("{}: not a colour; write it as #rrggbb", "{}: не цвет; запишите его как #rrggbb")
     ("not in the themes folder", "нет в папке тем")
     ("line {} cannot be read", "строка {} не читается")
+    ("MY STREAM", "МОЙ СТРИМ")
+    ("Tell me when it starts and ends", "Сообщать о начале и конце")
+    ("Open my chat when I go live", "Открывать мой чат, когда я в эфире")
+    ("You are live", "Вы в эфире")
+    ("Twitch has your stream.", "Twitch получает ваш стрим.")
+    ("Your stream ended", "Ваш стрим завершён")
+    ("Twitch no longer receives it.", "Twitch больше его не получает.")
+    ("My channel", "Мой канал")
+    ("● My channel, live", "● Мой канал, в эфире")
+    ("ACTIVITY LIST", "СПИСОК СОБЫТИЙ")
+    ("Subs", "Подписки")
+    ("Gifted subs", "Подаренные подписки")
+    ("Raids", "Рейды")
+    ("Bits", "Bits")
+    ("Announcements", "Объявления")
+    ("Anything a moderator says", "Всё, что пишут модераторы")
 ]

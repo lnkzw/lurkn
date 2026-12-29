@@ -89,6 +89,9 @@ fn search(mut v: ui.View<Ui>, m: lurkn.state.Model, l: Look) {
     v.field("query", l.t("Channel name"), m.search, framed(mut v, l, 0.0), { move text => act(.SearchDraft { text }) })
     v.on_key(.Enter, ui.Mods {}, act(.Search))
     button(mut v, "go", if m.searching { "Searching…" } else { "Search" }, l, .Search)
+    if m.me is .Some {
+        button(mut v, "mine", if m.own_live { "● My channel, live" } else { "My channel" }, l, .PickMine)
+    }
     if m.search.trim().is_empty() && !m.hits.is_empty() { heading(mut v, "why", "Like what you follow", l) }
     let hover = v.style(ui.Style { hover_bg: .Some(ui.Color.over_srgb(ink(l.p.surface), ink(l.p.text), 0.06)), radius: l.radius })
     for h in m.hits {
@@ -131,10 +134,13 @@ fn activity(mut v: ui.View<Ui>, app: App, l: Look) {
     let list = m.activity()
     if list.is_empty() { say(mut v, "empty", l.t("Subs, raids and bits show up here."), l.p.text_dim, 13.0, 0) }
     for a in list {
-        let .Some(e) = a.event else { continue }
-        let what = if e.kind is .Cheer { "${a.author.display_name}: ${e.count ?? 0} bits" } else { e.text.clone() }
+        let who = a.author.display_name.clone()
+        let (what, color) = match a.event {
+            .Some(e) => (if e.kind is .Cheer { l.t(": ${e.count ?? 0} bits") } else { e.text.clone() }, event_ink(e.kind, l))
+            .None => (who, l.p.text_dim)
+        }
         v.col(a.id.text, ui.Box { gap: 2.0 }) { mut v =>
-            say(mut v, "what", "${clock_text(a.sent_at_ms, app.zone_s)} $what", event_ink(e.kind, l), 12.5, ui.FACE_SEMIBOLD)
+            say(mut v, "what", "${clock_text(a.sent_at_ms, app.zone_s)} $what", color, 12.5, ui.FACE_SEMIBOLD)
             if !a.raw_text.is_empty() { say(mut v, "text", a.raw_text, l.p.text, 12.5, 0) }
         }
     }
@@ -378,6 +384,16 @@ fn settings(mut v: ui.View<Ui>, app: App, l: Look) {
     switch(mut v, "n-live", "A channel goes live", s.notifications.live, l, .NotifyLive)
     switch(mut v, "n-whisper", "Whispers", s.notifications.whispers, l, .NotifyWhispers)
     switch(mut v, "n-high", "Highlights", s.notifications.highlights, l, .NotifyHighlights)
+    heading(mut v, "h-own", "MY STREAM", l)
+    switch(mut v, "own-notify", "Tell me when it starts and ends", s.broadcast.notify_own_stream, l, .NotifyOwnStream)
+    switch(mut v, "own-follow", "Open my chat when I go live", s.broadcast.follow_own_stream, l, .FollowOwnStream)
+    heading(mut v, "h-activity", "ACTIVITY LIST", l)
+    switch(mut v, "a-subs", "Subs", s.activity.subs, l, .ActivitySubs)
+    switch(mut v, "a-gifts", "Gifted subs", s.activity.gifts, l, .ActivityGifts)
+    switch(mut v, "a-raids", "Raids", s.activity.raids, l, .ActivityRaids)
+    switch(mut v, "a-bits", "Bits", s.activity.bits, l, .ActivityBits)
+    switch(mut v, "a-news", "Announcements", s.activity.announcements, l, .ActivityAnnouncements)
+    switch(mut v, "a-mods", "Anything a moderator says", s.activity.moderators, l, .ActivityModerators)
     heading(mut v, "h-browser", "BROWSER FOR STREAMS", l)
     browsers(mut v, m, l)
     heading(mut v, "h-watch", "WATCHING", l)

@@ -155,6 +155,8 @@ needs { http.Client, Session, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.
     let talk = Talk { id, patience_ns, heard_ns: std.sys.Clock.now(), joined: [], subscriptions: [], dedupe: Dedupe.new() }
     // Refused when the reader has not granted the scope; chat goes on without whispers.
     if whispers { let _ = try subscribe(lurkn.wire.WHISPER, me, me, talk.id) }
+    // Without these the reader only misses word of their own stream.
+    for kind in [lurkn.wire.STREAM_ONLINE, lurkn.wire.STREAM_OFFLINE] { let _ = try subscribe(kind, me, me, talk.id) }
     let _ = say.send(.Link(.Connected))
     let ending = Ending.Stop
     while true {

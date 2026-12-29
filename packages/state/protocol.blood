@@ -26,6 +26,14 @@ pub enum Toggle {
     NotifyLive
     NotifyWhispers
     NotifyHighlights
+    FollowOwnStream
+    NotifyOwnStream
+    ActivitySubs
+    ActivityGifts
+    ActivityRaids
+    ActivityBits
+    ActivityAnnouncements
+    ActivityModerators
     NewWindow
     PlayerPage
     SyncWindow
@@ -136,6 +144,8 @@ pub enum Msg {
     Show { panel: Panel }
     SearchDraft { text: str }
     Search
+    /// Opens the reader's own chat.
+    PickMine
     WhisperTo { peer: lurkn.core.User }
     WhisperList
     WhisperDraft { text: str }

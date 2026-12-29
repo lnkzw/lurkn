@@ -726,3 +726,36 @@ test "the look follows the system, a choice, or a theme file" {
     m.act(.UseTheme { theme: .System })
     assert m.palette() == lurkn.core.LIGHT && m.theme_problems.is_empty()
 }
+
+test "the reader's own stream: told once, and followed only when they want it" {
+    let m = ready()?
+    let _ = m.take_jobs()
+    m.hear(.Chat { event: .OwnStream { live: true } })
+    m.hear(.Chat { event: .OwnStream { live: true } })
+    let told: u64 = 0
+    for j in m.take_jobs() { if j is .Notify { told += 1 } }
+    assert told == 1 && m.own_live
+    if m.channel is .Some(c) { assert c.channel.user.id.text == "10" }
+    m.act(.Flip { which: .FollowOwnStream })
+    m.act(.Flip { which: .NotifyOwnStream })
+    m.hear(.Chat { event: .OwnStream { live: false } })
+    m.hear(.Chat { event: .OwnStream { live: true } })
+    for j in m.take_jobs() { assert !(j is .Notify) }
+    let .Some(c) = m.channel else { std.test.fail_msg("no channel"); return }
+    assert c.channel.user.id.text == "1"
+}
+
+test "the activity list holds the kinds the reader wants" {
+    let m = ready()?
+    let sub = line("s", "10", "5", "chatter", "")?
+    sub.event = .Some(lurkn.core.ChannelEvent { kind: .Resub, text: "chatter subscribed" })
+    say_in(mut m, sub)
+    let mod = line("m", "10", "6", "helper", "be nice")?
+    mod.author.badges.push(lurkn.core.Badge { set_id: "moderator", version: "1" })
+    say_in(mut m, mod)
+    assert m.activity().len() == 1
+    m.act(.Flip { which: .ActivityModerators })
+    assert m.activity().len() == 2
+    m.act(.Flip { which: .ActivitySubs })
+    assert m.activity().len() == 1 && m.activity()[0].id.text == "m"
+}

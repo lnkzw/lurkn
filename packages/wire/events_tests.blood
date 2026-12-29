@@ -88,3 +88,8 @@ test "a reconnect is followed only to Twitch, only over TLS" {
         if is_twitch_socket(bad) { std.test.fail_msg(bad) }
     }
 }
+
+test "the start and the end of the reader's own stream" {
+    assert parse_event(STREAM_ONLINE, "{}", NOW) == .Some(.OwnStream { live: true })
+    assert parse_event(STREAM_OFFLINE, "{}", NOW) == .Some(.OwnStream { live: false })
+}

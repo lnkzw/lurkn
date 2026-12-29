@@ -1,7 +1,7 @@
 namespace lurkn.core
 
 /// The same keys as `GERMAN`, in the same order.
-const ITALIAN: [(str, str); 276] = [
+const ITALIAN: [(str, str); 292] = [
     ("Lurkn is no longer running, so this window has stopped following it. The stream keeps playing.", "Lurkn non è più in esecuzione, quindi questa finestra non lo segue più. Lo stream continua.")
     ("Dismiss", "Ho capito")
     ("Lurkn is reading", "Lurkn legge")
@@ -278,4 +278,20 @@ const ITALIAN: [(str, str); 276] = [
     ("{}: not a colour; write it as #rrggbb", "{}: non è un colore; scrivilo come #rrggbb")
     ("not in the themes folder", "non è nella cartella dei temi")
     ("line {} cannot be read", "la riga {} non è leggibile")
+    ("MY STREAM", "IL MIO STREAM")
+    ("Tell me when it starts and ends", "Avvisami quando inizia e finisce")
+    ("Open my chat when I go live", "Apri la mia chat quando vado in diretta")
+    ("You are live", "Sei in diretta")
+    ("Twitch has your stream.", "Twitch riceve il tuo stream.")
+    ("Your stream ended", "Il tuo stream è finito")
+    ("Twitch no longer receives it.", "Twitch non lo riceve più.")
+    ("My channel", "Il mio canale")
+    ("● My channel, live", "● Il mio canale, in diretta")
+    ("ACTIVITY LIST", "ELENCO ATTIVITÀ")
+    ("Subs", "Abbonamenti")
+    ("Gifted subs", "Abbonamenti regalati")
+    ("Raids", "Raid")
+    ("Bits", "Bit")
+    ("Announcements", "Annunci")
+    ("Anything a moderator says", "Tutto ciò che dice un moderatore")
 ]

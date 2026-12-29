@@ -476,6 +476,8 @@ priv fn subscription_body(kind: str, channel: lurkn.core.UserId, me: lurkn.core.
         Condition { user_id: .Some(me.text.clone()) }
     } else if kind == lurkn.wire.CHANNEL_RAID {
         Condition { from_broadcaster_user_id: .Some(channel.text.clone()) }
+    } else if kind == lurkn.wire.STREAM_ONLINE || kind == lurkn.wire.STREAM_OFFLINE {
+        Condition { broadcaster_user_id: .Some(channel.text.clone()) }
     } else {
         Condition { broadcaster_user_id: .Some(channel.text.clone()), user_id: .Some(me.text.clone()) }
     }
