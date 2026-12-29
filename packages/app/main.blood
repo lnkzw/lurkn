@@ -46,6 +46,7 @@ pub fn main() -> u8 {
                     // Closed channels still hand out what is queued, so every save is written; cancelling
                     // ends what waits for the network.
                     std.sync.Shared.with_mutex(wanted) { mut w => w.stop = true }
+                    let _ = round.fetch_add(1, .AcqRel)
                     let _ = lines.watch_news.send(.Stop)
                     let _ = lines.overlay_news.send(.Stop)
                     lines.work.close()

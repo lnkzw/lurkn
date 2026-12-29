@@ -23,7 +23,7 @@ priv fn failed(to: std.sync.Sink<Inbox>, e: lurkn.net.NetError) { tell(to, .Fail
 
 /// Runs orders until the channel closes. Several of these share one channel.
 pub fn worker(orders: std.sync.Channel<Work>, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
-needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process } {
+needs { http.Client, lurkn.net.Session, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
     while true {
         let order = orders.recv() ?? return
         match order {
@@ -53,7 +53,7 @@ priv fn welcome(id: lurkn.net.Identity, to: std.sync.Sink<Inbox>) needs { http.C
 }
 
 priv fn log_in(mine: u64, round: std.sync.Atomic<u64>, to: std.sync.Sink<Inbox>)
-needs { http.Client, lurkn.net.Session, std.sys.Clock } {
+needs { http.Client, lurkn.net.Session, std.sys.Clock, std.tasks.Tasks } {
     let extra: Vec<str> = []
     for s in lurkn.core.WHISPER_SCOPES { extra.push(s.clone()) }
     for s in lurkn.core.MODERATION_SCOPES { extra.push(s.clone()) }
@@ -62,7 +62,7 @@ needs { http.Client, lurkn.net.Session, std.sys.Clock } {
     tell(to, .LoginCode { code: prompt.user_code.clone(), url: prompt.verification_uri.clone() })
     let pause = prompt.interval_s
     while true {
-        std.sys.Clock.sleep(std.time.seconds(pause.to_i64()))
+        std.tasks.sleep(std.time.seconds(pause.to_i64())) ?? return
         // Cancelled, or replaced by a newer attempt.
         if round.load(.Acquire) != mine { return }
         let step = lurkn.net.poll_login(prompt) catch {
